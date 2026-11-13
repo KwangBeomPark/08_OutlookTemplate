@@ -45,7 +45,6 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   checks, cascading renames, the Outlook recipient-string parser and undo,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
   content change, lost extra columns, mistakes validation does not block),
-  `TabProbe.ahk` the markers and answer-to-setting mapping for the Tab-count test,
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so
   two apps cannot read the same manifest differently),
   `UpdatePlan.ahk` every judgement about updating — version comparison, channel rules, which

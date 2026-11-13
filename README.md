@@ -30,7 +30,7 @@ In routine administration, people retype the same recipient lists, forget mandat
    - The four tables are replaced together. If that is interrupted, the app finishes the job on the next start before it uses the settings.
    - **Automatic backup & restore** (이전 설정으로 되돌리기, in the 일반/General tab): a copy is taken automatically before every change (the last 10 are kept); pick one and see what it reverts before adopting it.
    - **HTML Bodies** are edited in the app: built-in editor, browser preview, and one-click capture of formatting copied from Outlook.
-   - **Tab-Move Test**: fills a draft with findable markers so you can tell the app how many Tab presses your Outlook layout needs, instead of guessing.
+   - **Step-by-step forwarding timing**: the settings window's 일반 (General) tab lists the macro in the order it runs (open forward → To → Cc → body → clipboard), one row per step with the key it presses and its own wait time, so you only adjust the step that misbehaves.
 4. **Action Types**:
    - `forward`: forward draft with recipients and body.
    - `pastesnippet`: pastes a rich HTML snippet at the cursor.

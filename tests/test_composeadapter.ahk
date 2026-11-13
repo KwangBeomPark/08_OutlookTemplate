@@ -17,7 +17,10 @@
 ; ==============================================================================
 
 #Include TestHarness.ahk
+#Include ..\src\infra\CsvStore.ahk
 #Include ..\src\infra\WindowDriver.ahk
+; 가짜 설정이 실제 프리셋 표(SettingsStore.Presets)를 쓴다 - 숫자를 베껴 두지 않으려고
+#Include ..\src\app\SettingsStore.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\app\ComposeAdapter.ahk
 #Include fixtures\FakeWindowDriver.ahk
@@ -31,13 +34,13 @@ T.Init("ComposeAdapter")
 class FakeSettings {
     _vals := ""
     Preset := "Balanced"
+    CustomProfile := ""     ; Preset 이 Custom 이면 이것을 돌려준다
 
     __New(overrides := "") {
         v := Map()
         v.CaseSense := "Off"
         v["ForwardKey"] := "^f"
         v["CcToBodyTabs"] := 2
-        v["BccVisibleExtraTab"] := 0
         v["RestoreClipboard"] := true
         v["TimingPreset"] := "Balanced"
         v["OutlookProfile"] := "NewOutlook"
@@ -61,18 +64,15 @@ class FakeSettings {
             this.Preset := value
     }
 
+    ; 실제 프리셋 표를 쓴다 - 여기에 숫자를 베껴 두면 어긋난다.
     TimingProfile() {
-        switch this.Preset {
-            case "Fast":
-                return { ForwardOpenMs: 600, FieldPasteMs: 30, FieldCommitMs: 120,
-                         TabTransitionMs: 150, BodyReadyMs: 400, ClipboardRestoreMs: 500 }
-            case "Safe":
-                return { ForwardOpenMs: 1500, FieldPasteMs: 100, FieldCommitMs: 350,
-                         TabTransitionMs: 450, BodyReadyMs: 1000, ClipboardRestoreMs: 1200 }
-            default:
-                return { ForwardOpenMs: 900, FieldPasteMs: 50, FieldCommitMs: 200,
-                         TabTransitionMs: 250, BodyReadyMs: 600, ClipboardRestoreMs: 800 }
-        }
+        if (this.Preset = "Custom" && IsObject(this.CustomProfile))
+            return this.CustomProfile
+        src := SettingsStore.Presets[StrLower(this.Preset)]
+        out := {}
+        for key in SettingsStore.TimingKeys
+            out.%key% := src.%key%
+        return out
     }
 }
 
@@ -250,15 +250,19 @@ CaseTabCountDefault() {
 }
 T.Case("기본값이면 Tab 이 3번 나간다", "F-103", CaseTabCountDefault)
 
-CaseTabCountWithVisibleBcc() {
-    ov := Map()
-    ov["BccVisibleExtraTab"] := 1
-    s := MakeSetup(ov)
-    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
-    T.Equal(CountKeys(s.Drv, "{Tab}"), 4,
-        "Bcc 칸이 보이는 환경 보정이 적용되지 않았습니다")
+; ★ 1.4.1: 숨은 참조(Bcc) 보정을 Tab 횟수 하나로 합쳤다. 본문까지의 Tab 은
+;   CcToBodyTabs 그대로다 - 다른 설정이 더해지지 않는다.
+CaseTabCountIsOneSetting() {
+    src := FileRead(A_ScriptDir . "\..\src\app\ComposeAdapter.ahk", "UTF-8")
+    code := ""
+    for line in StrSplit(src, "`n") {
+        if (SubStr(Trim(line), 1, 1) = ";")
+            continue
+        code .= line . "`n"
+    }
+    T.False(InStr(code, "BccVisibleExtraTab") > 0, "★ 지운 Bcc 보정을 아직 읽습니다")
 }
-T.Case("Bcc 보정값이 Tab 횟수에 더해진다", "F-103", CaseTabCountWithVisibleBcc)
+T.Case("★ 본문까지 Tab 은 설정 하나다 (Bcc 보정 없음)", "F-103", CaseTabCountIsOneSetting)
 
 CaseTabCountConfigurable() {
     ov := Map()
@@ -303,6 +307,41 @@ CaseRestoreHappensAfterBodyPaste() {
         "본문 붙여넣기와 복원 사이 대기가 부족합니다 (" . waitBetween . "ms). WebView2 가 아직 읽는 중일 수 있습니다")
 }
 T.Case("본문 붙여넣기 뒤 충분히 기다린 다음 복원한다", "F-104", CaseRestoreHappensAfterBodyPaste)
+
+; ★ 1.4.1: 단계마다 자기 대기 값을 쓴다. 전에는 붙여넣기 · 확정 · 칸 이동 대기를 받는 사람 ·
+;   참조 · 본문이 돌려 썼다. 값마다 다른 숫자를 주고, 대기가 매크로 순서대로 그 값으로
+;   나가는지 본다. 순서: 창 열림 → 받는 사람(붙여넣기 전 · 뒤 · Enter 뒤) → 참조 칸 이동
+;   → 참조(붙여넣기 전 · 뒤 · Enter 뒤) → 본문 Tab × 2 → 본문 준비 → 붙여넣기 전 → 복원 전
+CaseEachStepWaitsItsOwnValue() {
+    ov := Map()
+    ov["TimingPreset"] := "Custom"
+    s := MakeSetup(ov)
+    s.Settings.CustomProfile := { ForwardOpenMs: 901, ToPasteMs: 11, ToCommitMs: 12, CcTabMs: 13
+        , CcPasteMs: 14, CcCommitMs: 15, BodyTabMs: 16, BodyReadyMs: 17, BodyPasteMs: 18
+        , ClipboardRestoreMs: 802 }
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+
+    got := []
+    for e in s.Timeline {
+        if (e.Src = "drv" && e.Op = "Wait")
+            got.Push(e.Ms)
+    }
+    want := [901, 11, 12, 12, 13, 14, 15, 15, 16, 16, 17, 18, 802]
+    ; got 안에서 want 가 순서대로 나타나는가 (다른 대기가 사이에 있어도 된다)
+    i := 1
+    for ms in got {
+        if (i <= want.Length && ms = want[i])
+            i++
+    }
+    T.Equal(i - 1, want.Length, "★ 단계별 대기가 순서대로 그 값으로 나가지 않았습니다. 실제: " . JoinNums(got))
+}
+JoinNums(arr) {
+    out := ""
+    for n in arr
+        out .= (out = "" ? "" : ",") . n
+    return out
+}
+T.Case("★ 단계마다 자기 대기 값을 쓴다", "F-104", CaseEachStepWaitsItsOwnValue)
 
 CaseRestoreCanBeDisabled() {
     ov := Map()

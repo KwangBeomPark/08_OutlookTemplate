@@ -30,7 +30,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Cztery tabele są podmieniane razem. Jeśli zostanie to przerwane, program dokończy zmianę przy następnym uruchomieniu, zanim użyje ustawień.
    - **Automatyczna kopia i przywracanie** (이전 설정으로 되돌리기, w zakładce 일반/Ogólne): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
    - **Treści HTML** edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i przechwytywanie formatowania skopiowanego z Outlooka jednym kliknięciem.
-   - **Test przesunięcia Tab**: wypełnia szkic rozpoznawalnymi znacznikami, dzięki czemu wiadomo, ile naciśnięć Tab wymaga dany układ Outlooka — bez zgadywania.
+   - **Przekazywanie krok po kroku**: zakładka 일반 (Ogólne) w oknie ustawień pokazuje makro w kolejności działania (otwarcie przekazania → Do → DW → treść → schowek), jeden wiersz na krok z naciskanym klawiszem i własnym czasem oczekiwania — poprawia się tylko krok, który zawodzi.
 4. **Typy akcji**:
    - `forward`: szkic przekazania z odbiorcami i treścią.
    - `pastesnippet`: wkleja sformatowany fragment HTML w miejscu kursora.

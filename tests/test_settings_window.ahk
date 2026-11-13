@@ -29,7 +29,6 @@
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
-#Include ..\src\domain\TabProbe.ahk
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\domain\WorkbookSchema.ahk
@@ -565,8 +564,8 @@ CaseMacroTableFollowsComposeOrder() {
             h.W._setCtrls[key].GetPos(&x, &y, &w, &hh)
             return x
         }
-        order := ["ForwardOpenMs", "FieldPasteMs", "FieldCommitMs", "TabTransitionMs"
-            , "CcToBodyTabs", "BodyReadyMs", "ClipboardRestoreMs"]
+        ; 1.4.1: 대기는 단계마다 따로다 - TimingKeys 순서 그대로 위에서 아래로 놓인다
+        order := SettingsStore.TimingKeys
         loop order.Length - 1 {
             a := order[A_Index], b := order[A_Index + 1]
             T.True(PosY(a) < PosY(b), "★ 매크로 순서가 아닙니다: " . a . " 가 " . b . " 보다 위여야 합니다")
@@ -574,20 +573,101 @@ CaseMacroTableFollowsComposeOrder() {
         ; 같은 단계는 같은 줄이다
         ; (드롭다운과 입력 칸은 높이가 달라 1~2px 어긋나 놓인다 - 같은 줄로 본다)
         T.True(Abs(PosY("ForwardKey") - PosY("ForwardOpenMs")) <= 3, "전달 키와 창 열림 대기가 다른 줄입니다")
-        T.True(Abs(PosY("CcToBodyTabs") - PosY("BccVisibleExtraTab")) <= 3, "Tab 횟수와 Bcc 보정이 다른 줄입니다")
+        T.True(Abs(PosY("CcToBodyTabs") - PosY("BodyTabMs")) <= 3, "본문까지 Tab 횟수와 그 대기가 다른 줄입니다")
+        T.False(h.W._setCtrls.Has("BccVisibleExtraTab"), "★ 지운 Bcc 보정 칸이 남아 있습니다")
         T.True(Abs(PosY("RestoreClipboard") - PosY("ClipboardRestoreMs")) <= 2, "클립보드 되돌리기와 그 대기가 다른 줄입니다")
         ; ⏱ 대기는 한 열에 맞춘다
         for key in SettingsStore.TimingKeys
             T.Equal(PosX(key), PosX("ForwardOpenMs"), "★ 대기 칸이 한 열에 맞지 않습니다: " . key)
-        ; 여러 단계가 같이 쓰는 값은 그렇다고 적는다
+        ; 1.4.1: 같이 쓰는 대기가 없으니 "(②와 같은 값)" 표시도, Tab 이동 테스트도 없다
+        ;   (주석에는 옛 이야기로 남아 있으므로 코드 줄만 본다)
         src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
-        T.Contains(src, "②와 같은 값", "같이 쓰는 대기 값을 알려 주지 않습니다")
-        T.Contains(src, "③과 같은 값")
+        code := ""
+        for line in StrSplit(src, "`n") {
+            if (SubStr(Trim(line), 1, 1) = ";")
+                continue
+            code .= line . "`n"
+        }
+        T.False(InStr(code, "②와 같은 값") > 0, "같이 쓰지 않는 값을 같다고 적었습니다")
+        T.False(InStr(code, "_RunTabProbe") > 0, "★ 지운 Tab 이동 테스트가 남아 있습니다")
+        T.False(InStr(code, "참조가 없으면 건너뜀") > 0, "뺀 설명이 남아 있습니다")
     } finally {
         h.W.Destroy()
     }
 }
 T.Case("★ 전달 동작은 매크로 순서대로, 대기는 한 열에", "MGR-32", CaseMacroTableFollowsComposeOrder)
+
+; ★ ⏱ 대기 앞에 그 단계의 번호가 붙는다 (사장님 제안). 대기 열이 단계 이름에서 멀어서
+;   어느 단계의 대기인지 한눈에 안 보였다. 번호가 틀리면 엉뚱한 줄을 고치게 된다.
+;   대기가 두 줄인 단계(②④⑥)는 첫 줄에만 번호가 있다 - 되풀이하지 않는다.
+CaseEachWaitShowsItsStepNumber() {
+    src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
+    want := Map("ForwardOpenMs", "①", "ToPasteMs", "②", "CcTabMs", "③"
+        , "CcPasteMs", "④", "BodyTabMs", "⑤", "BodyReadyMs", "⑥", "ClipboardRestoreMs", "⑦")
+    second := ["ToCommitMs", "CcCommitMs", "BodyPasteMs"]
+    for key in SettingsStore.TimingKeys {
+        if want.Has(key) {
+            T.Contains(src, '_WaitCell(g, y, "' . key . '", "' . want[key] . '")'
+                , "★ " . key . " 앞에 단계 번호 " . want[key] . " 가 없습니다")
+            continue
+        }
+        isSecond := false
+        for one in second
+            isSecond := isSecond || (one = key)
+        T.True(isSecond, "번호를 정하지 않은 대기가 있습니다: " . key)
+        T.Contains(src, '_WaitCell(g, y, "' . key . '")'
+            , "★ 두 번째 줄 " . key . " 에 번호가 되풀이됩니다")
+    }
+}
+T.Case("★ ⏱ 대기 앞에 단계 번호가 붙는다", "MGR-32", CaseEachWaitShowsItsStepNumber)
+
+; ★ 화면 값이 저장된 값과 다르면 [설정 저장] 이 파래진다 (사장님 제안). 숫자를 고쳐도,
+;   프리셋을 바꿔도, [기본값으로] 를 눌러도 그렇다. 저장하면 다시 회색이다.
+CaseSaveButtonTurnsBlueWhenChanged() {
+    h := OpenWindowWithSettings(NewDataDir())
+    try {
+        w := h.W
+        T.False(w.SettingsDirty, "열자마자 바뀐 것이 있다고 합니다")
+        T.Equal(w.SaveButtonText, "설정 저장")
+
+        ; 프리셋을 바꾼다 (화면에서 고른 것처럼)
+        w._setCtrls["TimingPreset"].Text := "Safe"
+        w._OnPresetChange()
+        T.True(w.SettingsDirty, "★ 프리셋을 바꿨는데 바뀐 것이 없다고 합니다")
+        T.Contains(w.SaveButtonText, "●", "★ [설정 저장] 이 바뀐 모양이 아닙니다")
+
+        ; 되돌리면 다시 깨끗하다
+        w._setCtrls["TimingPreset"].Text := "Balanced"
+        w._OnPresetChange()
+        T.False(w.SettingsDirty, "원래 값으로 되돌렸는데 바뀌었다고 합니다")
+
+        ; 숫자 칸 하나를 고친다
+        w._setCtrls["CcToBodyTabs"].Value := "3"
+        w._UpdateSaveButton()
+        T.True(w.SettingsDirty, "★ Tab 횟수를 고쳤는데 바뀐 것이 없다고 합니다")
+
+        ; 저장하면 회색으로 돌아온다 (알림은 notes 로 받는다 - 창이 뜨지 않게)
+        w._notify := (text) => 0
+        w._SaveSettings()
+        T.False(w.SettingsDirty, "저장했는데 아직 바뀐 것이 있다고 합니다")
+        T.Equal(w.SaveButtonText, "설정 저장")
+        T.Equal(h.S.Get("CcToBodyTabs"), 3, "저장이 파일에 반영되지 않았습니다")
+    } finally {
+        h.W.Destroy()
+    }
+}
+T.Case("★ 바꾸면 [설정 저장] 이 파래지고, 저장하면 돌아온다", "MGR-32", CaseSaveButtonTurnsBlueWhenChanged)
+
+; 저장하지 않은 채 닫으려 하면 묻는다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
+CaseCloseAsksWhenSettingsUnsaved() {
+    src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
+    a := InStr(src, "    _OnClose(*) {")
+    T.True(a > 0, "닫기 처리를 찾지 못했습니다")
+    body := SubStr(src, a, 900)
+    T.Contains(body, "SettingsDirty", "★ 저장하지 않은 설정이 있어도 묻지 않고 닫습니다")
+    T.Contains(body, "YesNoCancel", "저장 · 버림 · 취소를 고를 수 없습니다")
+}
+T.Case("★ 저장하지 않은 설정이 있으면 닫기 전에 묻는다", "MGR-32", CaseCloseAsksWhenSettingsUnsaved)
 
 CasePeekPartsDoesNotCommit() {
     dir := NewDataDir()

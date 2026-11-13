@@ -32,7 +32,6 @@
 #Include domain\ActionRegistry.ahk
 #Include domain\EditSession.ahk
 #Include domain\TableDiff.ahk
-#Include domain\TabProbe.ahk
 #Include domain\ReleaseJson.ahk
 #Include domain\UpdatePlan.ahk
 ; --- L2 응용 -------------------------------------------------------------------
@@ -488,7 +487,6 @@ BuildEngine() {
         Clip: clip,
         Shell: shell,
         Settings: AppSettings,
-        Composer: composer,
         OnApplied: ApplyManagerChanges,
         Version: AppVersion
     })

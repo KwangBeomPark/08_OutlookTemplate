@@ -53,8 +53,11 @@ class SettingsStore {
         { key: "OutlookProfile", section: "Automation", type: "enum", options: ["NewOutlook"], default: "NewOutlook", label: "Outlook 종류" },
         { key: "ForwardKey", section: "Automation", type: "key", default: "^f", label: "전달 열기 키" },
         { key: "TimingPreset", section: "Automation", type: "enum", options: ["Fast", "Balanced", "Safe", "Custom"], default: "Balanced", label: "입력 속도" },
-        { key: "CcToBodyTabs", section: "Automation", type: "int", min: 0, max: 6, default: 2, label: "Cc에서 본문까지 Tab 횟수" },
-        { key: "BccVisibleExtraTab", section: "Automation", type: "int", min: 0, max: 2, default: 0, label: "Bcc 칸이 보일 때 추가 Tab" },
+        ; 참조 칸에서 본문 칸까지 Tab 을 몇 번 누르는가. Outlook 화면에 숨은 참조(Bcc) 칸을
+        ; 펼쳐 두셨다면 칸이 하나 더 있으니 하나 더 크게 적는다.
+        ; ★ 1.4.1 에서 BccVisibleExtraTab(추가 Tab) 을 이 값 하나로 합쳤다. 옛 settings.ini 에
+        ;   그 줄이 0 보다 크게 남아 있으면 Load 가 이 값에 더하고 그 줄을 지운다 (_Migrate).
+        { key: "CcToBodyTabs", section: "Automation", type: "int", min: 0, max: 8, default: 2, label: "참조에서 본문까지 Tab 횟수" },
         { key: "RestoreClipboard", section: "Automation", type: "bool", default: true, label: "클립보드 복원" },
         ; MultiPressWindowMs 는 두지 않는다.
         ; 결재 단계 선택은 Win+Shift 를 **누르고 있는 동안** Z 를 반복하는 방식이라
@@ -62,20 +65,39 @@ class SettingsStore {
         ; 천천히 누르는 사용자를 중간에 끊어버리는 부작용만 생긴다.
         ; 아무도 읽지 않는 설정은 조정해도 효과가 없어 사용자를 헷갈리게 하므로 남기지 않는다.
 
-        ; Custom 프리셋일 때만 쓰이는 단계별 지연값
-        { key: "ForwardOpenMs", section: "Timing", type: "int", min: 0, max: 60000, default: 900, label: "전달 창 열림 대기" },
-        { key: "FieldPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "붙여넣기 후 대기" },
-        { key: "FieldCommitMs", section: "Timing", type: "int", min: 0, max: 60000, default: 200, label: "수신자 확정 후 대기" },
-        { key: "TabTransitionMs", section: "Timing", type: "int", min: 0, max: 60000, default: 250, label: "칸 이동 후 대기" },
-        { key: "BodyReadyMs", section: "Timing", type: "int", min: 0, max: 60000, default: 600, label: "본문 준비 대기" },
-        { key: "ClipboardRestoreMs", section: "Timing", type: "int", min: 0, max: 60000, default: 800, label: "클립보드 복원 전 대기" }
+        ; Custom 프리셋일 때만 쓰이는 단계별 지연값. **매크로가 도는 순서**다 (ComposeAdapter).
+        ; short 는 설정 창 표의 ⏱ 칸 옆에 붙는 짧은 이름이다 (단계 이름이 앞에 있으므로).
+        ; ★ 이름은 코드가 **실제로 기다리는 자리**를 말한다. 받는 사람 · 참조 칸은
+        ;   클립보드에 올림 → [붙여넣기 전] → 붙여넣기 → [뒤] → Enter → [뒤] 순서다.
+        ;   1.4.0 까지 "붙여넣기 후 대기" 라고 적혀 있었지만 실제로는 붙여넣기 **전**이었다.
+        ;
+        ; ★ 1.4.1: 전에는 6개를 여러 단계가 돌려 썼다 (붙여넣기 후 · 확정 후 · 칸 이동 후 를
+        ;   받는 사람 · 참조 · 본문이 같이). 사장님이 단계마다 따로 고치고 싶다고 하셔서
+        ;   단계마다 하나씩 10개로 나눴다. 옛 이름(FieldPasteMs · FieldCommitMs ·
+        ;   TabTransitionMs)이 적힌 settings.ini 는 Load 가 새 이름으로 이어받는다 (_Migrate).
+        { key: "ForwardOpenMs", section: "Timing", type: "int", min: 0, max: 60000, default: 900, label: "전달 창 열림 대기", short: "창 열림" },
+        { key: "ToPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "받는 사람 붙여넣기 전 대기", short: "붙여넣기 전" },
+        { key: "ToCommitMs", section: "Timing", type: "int", min: 0, max: 60000, default: 200, label: "받는 사람 붙여넣기 · Enter 뒤 대기", short: "붙여넣기 · Enter 뒤" },
+        { key: "CcTabMs", section: "Timing", type: "int", min: 0, max: 60000, default: 250, label: "참조 칸으로 이동 후 대기", short: "이동 후" },
+        { key: "CcPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "참조 붙여넣기 전 대기", short: "붙여넣기 전" },
+        { key: "CcCommitMs", section: "Timing", type: "int", min: 0, max: 60000, default: 200, label: "참조 붙여넣기 · Enter 뒤 대기", short: "붙여넣기 · Enter 뒤" },
+        { key: "BodyTabMs", section: "Timing", type: "int", min: 0, max: 60000, default: 250, label: "본문 칸으로 Tab 한 번마다 대기", short: "Tab 한 번마다" },
+        { key: "BodyReadyMs", section: "Timing", type: "int", min: 0, max: 60000, default: 600, label: "본문 준비 대기", short: "본문 칸 준비" },
+        { key: "BodyPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "본문 붙여넣기 전 대기", short: "붙여넣기 전" },
+        { key: "ClipboardRestoreMs", section: "Timing", type: "int", min: 0, max: 60000, default: 800, label: "클립보드 복원 전 대기", short: "되돌리기 전" }
     ]
+
+    ; 옛 [Timing] 이름 -> 그 값을 이어받는 새 이름들 (1.4.1). 새 이름이 파일에 없을 때만 쓴다.
+    static LegacyTimingSources := Map(
+        "ToPasteMs", "FieldPasteMs", "CcPasteMs", "FieldPasteMs", "BodyPasteMs", "FieldPasteMs",
+        "ToCommitMs", "FieldCommitMs", "CcCommitMs", "FieldCommitMs",
+        "CcTabMs", "TabTransitionMs", "BodyTabMs", "TabTransitionMs"
+    )
 
     ; 한 설정의 정의. 없는 키면 "".
     ;
-    ; ★ 범위(min·max)를 쓰는 쪽이 둘 이상 생겼다 (TabProbe 가 추가 Tab 값을
-    ;   한계 안으로 자른다). 숫자를 저쪽에 베껴 두면 어긋나고, 어긋나면
-    ;   "바꿉니다" 라고 말한 뒤 거부당한다 - 사람은 영문을 모른다.
+    ; 범위(min·max)를 화면이 읽을 때 쓴다. 숫자를 저쪽에 베껴 두면 어긋나고,
+    ; 어긋나면 "바꿉니다" 라고 말한 뒤 거부당한다 - 사람은 영문을 모른다.
     static SpecFor(key) {
         want := Trim(String(key))
         for s in SettingsStore.Schema {
@@ -88,15 +110,19 @@ class SettingsStore {
     ; "key" 타입이 받는 값. 전달 계열뿐이다. 소문자로 비교하고 이 표기로 저장한다.
     static AllowedKeys := ["^f", "^+f"]
 
-    ; TimingProfile 이 돌려주는 필드 (= [Timing] 섹션의 키)
-    static TimingKeys := ["ForwardOpenMs", "FieldPasteMs", "FieldCommitMs"
-        , "TabTransitionMs", "BodyReadyMs", "ClipboardRestoreMs"]
+    ; TimingProfile 이 돌려주는 필드 (= [Timing] 섹션의 키). 매크로 순서다.
+    static TimingKeys := ["ForwardOpenMs", "ToPasteMs", "ToCommitMs", "CcTabMs"
+        , "CcPasteMs", "CcCommitMs", "BodyTabMs", "BodyReadyMs", "BodyPasteMs", "ClipboardRestoreMs"]
 
     ; 프리셋 표 (소문자 이름 -> 값). Custom 은 여기 없고 [Timing] 을 쓴다.
     static Presets := Map(
-        "fast", { ForwardOpenMs: 600, FieldPasteMs: 30, FieldCommitMs: 120, TabTransitionMs: 150, BodyReadyMs: 400, ClipboardRestoreMs: 500 },
-        "balanced", { ForwardOpenMs: 900, FieldPasteMs: 50, FieldCommitMs: 200, TabTransitionMs: 250, BodyReadyMs: 600, ClipboardRestoreMs: 800 },
-        "safe", { ForwardOpenMs: 1500, FieldPasteMs: 100, FieldCommitMs: 350, TabTransitionMs: 450, BodyReadyMs: 1000, ClipboardRestoreMs: 1200 }
+        ; 값은 1.4.0 의 프리셋 그대로다 - 나누기만 했다. 단계마다 같은 숫자로 시작한다.
+        "fast", { ForwardOpenMs: 600, ToPasteMs: 30, ToCommitMs: 120, CcTabMs: 150
+            , CcPasteMs: 30, CcCommitMs: 120, BodyTabMs: 150, BodyReadyMs: 400, BodyPasteMs: 30, ClipboardRestoreMs: 500 },
+        "balanced", { ForwardOpenMs: 900, ToPasteMs: 50, ToCommitMs: 200, CcTabMs: 250
+            , CcPasteMs: 50, CcCommitMs: 200, BodyTabMs: 250, BodyReadyMs: 600, BodyPasteMs: 50, ClipboardRestoreMs: 800 },
+        "safe", { ForwardOpenMs: 1500, ToPasteMs: 100, ToCommitMs: 350, CcTabMs: 450
+            , CcPasteMs: 100, CcCommitMs: 350, BodyTabMs: 450, BodyReadyMs: 1000, BodyPasteMs: 100, ClipboardRestoreMs: 1200 }
     )
 
     ; --------------------------------------------------------------------------
@@ -218,6 +244,57 @@ class SettingsStore {
 
         text := CsvStore.ReadText(this._path)
         this._ParseText(text)
+        this._Migrate()
+    }
+
+    ; 옛 settings.ini 를 지금 이름으로 이어받는다 (1.4.1). 사용자가 잘못한 것이 아니므로
+    ; 경고를 올리지 않는다. 다음 [설정 저장] 때 새 이름으로 쓰인다.
+    ;
+    ;   1. 나눈 대기: 새 이름이 파일에 없고 옛 이름(FieldPasteMs 등)이 있으면 그 값을 쓴다.
+    ;      옛 줄은 모르는 키로 남는다 - 새 이름이 생긴 뒤에는 다시 읽히지 않는다
+    ;   2. BccVisibleExtraTab: 0 보다 크면 CcToBodyTabs 에 더하고 **그 줄을 지운다.**
+    ;      남겨 두면 다음 Load 가 또 더해서 Tab 이 계속 늘어난다
+    _Migrate() {
+        present := Map()
+        present.CaseSense := "Off"
+        legacy := Map()
+        legacy.CaseSense := "Off"
+        for ln in this._lines {
+            if (ln.t != "kv")
+                continue
+            if ln.known
+                present[ln.key] := true
+            else
+                legacy[ln.key] := { sec: ln.sec, text: ln.text }
+        }
+
+        for newKey, oldKey in SettingsStore.LegacyTimingSources {
+            if (present.Has(newKey) || !legacy.Has(oldKey))
+                continue
+            if (StrLower(legacy[oldKey].sec) != "timing")
+                continue
+            raw := Trim(SubStr(legacy[oldKey].text, InStr(legacy[oldKey].text, "=") + 1))
+            res := SettingsStore._Coerce(SettingsStore._FindItem(newKey), raw, false)
+            if (res.msg = "")
+                this._values[newKey] := res.value
+        }
+
+        if legacy.Has("BccVisibleExtraTab") {
+            ln := legacy["BccVisibleExtraTab"]
+            extra := 0
+            try extra := Integer(Trim(SubStr(ln.text, InStr(ln.text, "=") + 1)))
+            if (extra > 0) {
+                item := SettingsStore._FindItem("CcToBodyTabs")
+                this._values["CcToBodyTabs"] := Min(item.max, Integer(this._values["CcToBodyTabs"]) + extra)
+            }
+            kept := []
+            for one in this._lines {
+                if (one.t = "kv" && !one.known && StrLower(one.key) = "bccvisibleextratab")
+                    continue
+                kept.Push(one)
+            }
+            this._lines := kept
+        }
     }
 
     _ApplyDefaults() {

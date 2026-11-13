@@ -17,7 +17,6 @@
 #Include ..\src\infra\WindowDriver.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\domain\Models.ahk
-#Include ..\src\domain\TabProbe.ahk
 
 T.Init("SettingsStore")
 
@@ -85,7 +84,9 @@ T.Case("스키마에 없는 키를 읽으면 던진다", "F-110", CaseUnknownKey
 
 CaseIntClamped() {
     st := LoadIni("[Automation]`nCcToBodyTabs=99`n")
-    T.Equal(st.Get("CcToBodyTabs"), 6, "범위를 벗어난 값을 클램핑하지 않았습니다")
+    ; 한도는 스키마에서 읽는다 (1.4.1 에 Bcc 보정을 합치며 6 -> 8 로 늘었다)
+    T.Equal(st.Get("CcToBodyTabs"), SettingsStore.SpecFor("CcToBodyTabs").max
+        , "범위를 벗어난 값을 클램핑하지 않았습니다")
     T.True(HasWarningAbout(st, "CcToBodyTabs"), "클램핑을 알리지 않았습니다")
 }
 T.Case("범위를 벗어난 정수는 클램핑하고 알린다", "F-111", CaseIntClamped)
@@ -229,14 +230,14 @@ CaseSaveLoadRoundTrip() {
     a.Load()
     a.Set("TimingPreset", "Safe")
     a.Set("CcToBodyTabs", 3)
-    a.Set("BccVisibleExtraTab", 1)
+    a.Set("CcTabMs", 345)
     a.Save()
 
     b := SettingsStore(path)
     b.Load()
     T.Equal(b.Get("TimingPreset"), "Safe")
     T.Equal(b.Get("CcToBodyTabs"), 3)
-    T.Equal(b.Get("BccVisibleExtraTab"), 1)
+    T.Equal(b.Get("CcTabMs"), 345)
     T.Equal(b.Warnings.Length, 0, "자기가 쓴 파일을 다시 읽는데 경고가 났습니다")
 }
 T.Case("저장하고 다시 읽으면 값이 보존된다", "F-114", CaseSaveLoadRoundTrip)
@@ -272,18 +273,58 @@ T.Case("L2 계층 규칙을 지킨다", "F-115", CaseLayerRules)
 ; ------------------------------------------------------------------------------
 ; 설정 범위를 두 번 적지 않는다 (F-115)
 ;
-; ★ TabProbe 가 추가 Tab 값을 설정 한계 안으로 자른다. 그 숫자를 저쪽에
-;   베껴 두면 어긋나고, 어긋나면 "바꿉니다" 라고 말한 뒤 SettingsStore 가
-;   거부한다 - 사람은 영문을 모른다.
-; ------------------------------------------------------------------------------
-CaseTabProbeSharesTheSettingRange() {
-    spec := SettingsStore.SpecFor("BccVisibleExtraTab")
-    T.True(IsObject(spec), "BccVisibleExtraTab 정의를 찾지 못했습니다")
-    T.Equal(TabProbe.MinExtra, spec.min, "TabProbe 의 최솟값이 설정 정의와 다릅니다")
-    T.Equal(TabProbe.MaxExtra, spec.max, "TabProbe 의 최댓값이 설정 정의와 다릅니다")
+; ★ 1.4.1: 옛 settings.ini 를 이어받는다.
+;   - 나눈 대기: 옛 FieldPasteMs · FieldCommitMs · TabTransitionMs 값이 새 이름들로 간다
+;   - BccVisibleExtraTab 은 CcToBodyTabs 에 더하고 그 줄을 지운다. 지우지 않으면 저장 뒤
+;     다시 읽을 때 또 더해져 Tab 이 계속 늘어난다
+CaseLegacyTimingCarriesOver() {
+    st := LoadIni("[Automation]`nTimingPreset=Custom`n[Timing]`nForwardOpenMs=700`nFieldPasteMs=40`nFieldCommitMs=300`nTabTransitionMs=333`n")
+    T.Equal(st.Get("ForwardOpenMs"), 700)
+    for key in ["ToPasteMs", "CcPasteMs", "BodyPasteMs"]
+        T.Equal(st.Get(key), 40, "★ 옛 붙여넣기 대기를 이어받지 않았습니다: " . key)
+    for key in ["ToCommitMs", "CcCommitMs"]
+        T.Equal(st.Get(key), 300, "★ 옛 확정 대기를 이어받지 않았습니다: " . key)
+    for key in ["CcTabMs", "BodyTabMs"]
+        T.Equal(st.Get(key), 333, "★ 옛 칸 이동 대기를 이어받지 않았습니다: " . key)
+    T.Equal(st.Warnings.Length, 0, "사용자 잘못이 아닌데 경고를 올렸습니다")
+
+    ; 새 이름이 이미 있으면 옛 값으로 덮지 않는다
+    st2 := LoadIni("[Timing]`nFieldPasteMs=40`nToPasteMs=77`n")
+    T.Equal(st2.Get("ToPasteMs"), 77, "새 값을 옛 값으로 덮었습니다")
+    T.Equal(st2.Get("CcPasteMs"), 40)
 }
-T.Case("Tab 이동 테스트가 설정 범위를 따로 들고 있지 않다", "F-115",
-    CaseTabProbeSharesTheSettingRange)
+T.Case("★ 옛 대기 값을 단계별 새 이름으로 이어받는다", "F-151", CaseLegacyTimingCarriesOver)
+
+CaseLegacyBccFoldsIntoTabCountOnce() {
+    dir := T.TempDir() . "\bcc-fold"
+    DirCreate(dir)
+    path := dir . "\settings.ini"
+    FileAppend("[Automation]`nCcToBodyTabs=2`nBccVisibleExtraTab=1`n", path, "UTF-8")
+    st := SettingsStore(path)
+    st.Load()
+    T.Equal(st.Get("CcToBodyTabs"), 3, "★ Bcc 보정을 Tab 횟수에 더하지 않았습니다")
+    st.Save()
+    T.False(InStr(FileRead(path, "UTF-8"), "BccVisibleExtraTab") > 0, "★ 저장 뒤에도 옛 Bcc 줄이 남아 있습니다")
+    again := SettingsStore(path)
+    again.Load()
+    T.Equal(again.Get("CcToBodyTabs"), 3, "★ 다시 읽을 때 Bcc 를 또 더했습니다")
+
+    zero := LoadIni("[Automation]`nCcToBodyTabs=2`nBccVisibleExtraTab=0`n")
+    T.Equal(zero.Get("CcToBodyTabs"), 2)
+}
+T.Case("★ 옛 Bcc 보정은 Tab 횟수에 한 번만 더해진다", "F-151", CaseLegacyBccFoldsIntoTabCountOnce)
+
+; 프리셋마다 단계별 대기 10개가 다 있다. 하나라도 빠지면 그 단계가 0ms 로 돈다.
+CasePresetsCoverEveryStep() {
+    T.Equal(SettingsStore.TimingKeys.Length, 10)
+    for name in ["fast", "balanced", "safe"] {
+        p := SettingsStore.Presets[name]
+        for key in SettingsStore.TimingKeys
+            T.True(p.HasOwnProp(key), "★ 프리셋 " . name . " 에 " . key . " 가 없습니다")
+    }
+    T.False(IsObject(SettingsStore.SpecFor("BccVisibleExtraTab")), "지운 Bcc 설정이 스키마에 남아 있습니다")
+}
+T.Case("★ 프리셋은 단계별 대기를 전부 정한다", "F-151", CasePresetsCoverEveryStep)
 
 ; ------------------------------------------------------------------------------
 ; F-151. 문서가 **없는 설정**을 설명하지 않는다

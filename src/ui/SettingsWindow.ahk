@@ -224,7 +224,9 @@ class SettingsWindow {
     _shell := ""
     _onApplied := ""
     _settings := ""      ; SettingsStore (이 PC 설정 탭)
-    _composer := ""      ; ComposerBridge (Tab 이동 테스트에서만 쓴다)
+    _saveBtn := ""       ; [설정 저장] 글자 (누르기를 받는다) - 일반 탭
+    _saveBg := ""        ; [설정 저장] 색을 칠하는 Progress
+    _settingsBaseline := ""   ; 마지막으로 읽거나 저장한 이 PC 설정 (화면 모양 그대로)
 
     ; 창 제목에 붙일 버전. L3 는 전역을 읽지 않으므로 조립 루트가 넣어 준다.
     ; 비어 있으면 제목에 아무것도 붙지 않는다 (테스트와 옛 호출자가 그렇다).
@@ -277,7 +279,7 @@ class SettingsWindow {
         return (v = "") ? "Outlook Template 설정" : ("Outlook Template 설정 (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Composer, Notify, Version }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version }
     __New(deps) {
         this._notify := deps.HasProp("Notify") ? deps.Notify : ""
         this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
@@ -287,7 +289,6 @@ class SettingsWindow {
         this._shell := deps.HasProp("Shell") ? deps.Shell : ""
         this._onApplied := deps.HasProp("OnApplied") ? deps.OnApplied : ""
         this._settings := deps.HasProp("Settings") ? deps.Settings : ""
-        this._composer := deps.HasProp("Composer") ? deps.Composer : ""
         this._version := deps.HasProp("Version") ? Trim(String(deps.Version)) : ""
         this._setCtrls := Map()
         this._setCtrls.CaseSense := "Off"
@@ -342,6 +343,9 @@ class SettingsWindow {
         try this._gui.Destroy()
         this._gui := ""
         this._ses := ""
+        this._saveBtn := ""
+        this._saveBg := ""
+        this._settingsBaseline := ""
     }
 
     ; 테스트가 들여다볼 수 있는 현재 상태. 화면을 띄우지 않고 확인하기 위한 것이다.
@@ -487,19 +491,24 @@ class SettingsWindow {
     ; --------------------------------------------------------------------------
     ; 탭 4: 일반 - 전달 동작(이 PC, settings.ini) · 자동 백업
     ;
-    ; ★ 전달 동작은 **매크로가 실제로 도는 순서**로 한 줄씩 적는다 (1.4.1, 사장님 제안).
+    ; ★ 전달 동작은 **매크로가 실제로 도는 순서**로 칸마다 한 줄씩 적는다 (1.4.1, 사장님 제안).
     ;   전달이 어느 단계에서 막히면 그 줄의 값만 고치면 된다. 줄마다
     ;     단계 | 누르는 키 · 값 | ⏱ 대기
     ;   로 나누고, 대기는 세로 구분선 오른쪽 한 열에 맞춘다.
     ;
-    ;   순서는 ComposeAdapter 가 하는 그대로다:
-    ;     전달 키 → 창 열림 대기 → 받는 사람 붙여넣기 · Enter → Tab → 참조 붙여넣기 ·
-    ;     Enter → Tab × (CcToBodyTabs + BccVisibleExtraTab) → 본문 준비 → 본문 붙여넣기
-    ;     → 클립보드 복원 전 대기 → 클립보드 되돌리기
+    ;   순서는 ComposeAdapter 가 하는 그대로다 (SettingsStore.TimingKeys 도 같은 순서):
+    ;     Ctrl+F → [창 열림] → 받는 사람: [붙여넣기 전] 붙여넣기 [뒤] Enter [뒤]
+    ;     → Tab → [이동 후] → 참조: [붙여넣기 전] 붙여넣기 [뒤] Enter [뒤]
+    ;     → Tab × n (한 번마다 [대기]) → [본문 칸 준비] → [붙여넣기 전] 본문 붙여넣기
+    ;     → [되돌리기 전] → 클립보드 되돌리기
     ;
-    ; ★★ 대기 값 몇 개는 **여러 단계가 같이 쓴다** (붙여넣기 후 · 확정 후 · 칸 이동 후).
-    ;    단계마다 고칠 칸을 그리면 ④를 고쳤는데 ②도 바뀌어 헷갈린다. 그래서 처음 나오는
-    ;    줄에서만 고치게 하고, 다시 쓰이는 줄에는 회색으로 "(②와 같은 값)" 이라고 적는다.
+    ; ★ 1.4.1 에서 대기 값을 단계마다 따로 두었다. 전에는 6개를 여러 단계가 돌려 써서
+    ;   "(②와 같은 값)" 같은 표시가 필요했다. 숨은 참조(Bcc) 보정과 [Tab 이동 테스트] 는
+    ;   뺐다 - 본문까지의 Tab 횟수 하나로 충분하다 (Bcc 칸을 펼쳐 두었으면 하나 더 적는다).
+    ;
+    ; ★ [설정 저장] 은 **화면 값이 저장된 값과 다르면 파란색**이 된다 (사장님 제안). 윈도우
+    ;   기본 버튼은 배경색을 바꿀 수 없어서(Windows 11 테마가 무시한다) 누를 수 있는 색
+    ;   칸으로 만들었다. 저장하지 않은 채 창을 닫으려 하면 한 번 묻는다.
     ;
     ; 자동 백업은 **팀이 같이 쓰는 표와 본문**을 되돌린다 - 이 PC 설정이 아니다. 누르면
     ; 바로 실행된다. [설정 저장] 과 헷갈리지 않게 구분선으로 떼어 둔다.
@@ -508,17 +517,34 @@ class SettingsWindow {
     ; 스키마를 고쳤을 때 화면이 조용히 어긋난다.
     ; --------------------------------------------------------------------------
 
-    ; 표의 열 위치
+    ; 표의 열 위치. 열 경계(머리줄 · 세로 줄)는 ColAction · ColRule 이고, 칸 안의 내용은
+    ; Indent 만큼 들여 쓴다 (사장님 제안 - 경계에 붙어 있으면 표가 답답해 보였다).
     static ColStep := 25
     static ColAction := 205
     static ColRule := 600
     static ColWait := 615
+    static Indent := 30
+
+    ; [설정 저장] 색 칸의 두 모양
+    static SaveIdleBg := "E6E6E6"
+    static SaveDirtyBg := "0F6CBD"
+
+    ; 표의 색: 머리 띠 · 머리 아래 줄(진하게) · 단계 사이 줄 · 마지막 줄(옅게)
+    static HeadBg := "E3EAF3"
+    static HeadLine := "8A9BB0"
+    static RowLine := "E4E4E4"
+    static LastLine := "CFCFCF"
+
+    ; 자동 백업 묶음은 탭 아래쪽에 둔다. 표가 짧아도 이 위로는 올라오지 않는다 -
+    ; 전달 동작과 붙어 있으면 한 묶음처럼 보인다 (사장님 지적).
+    static BackupTop := 524
 
     _BuildTabGeneral(g) {
         this._tab.UseTab(4)
 
+        y := 130
         if IsObject(this._settings) {
-            this._BuildMacroTable(g)
+            y := this._BuildMacroTable(g)
         } else {
             this._SectionTitle(g, 25, 54, "전달 동작 (이 PC)")
             g.SetFont("s9 c707070")
@@ -527,19 +553,21 @@ class SettingsWindow {
                 . " 아래 자동 백업은 그대로 쓸 수 있습니다.")
             g.SetFont("s9 c000000")
         }
-        this._BuildBackupSection(g, 480)
+        ; 표와 자동 백업 사이를 띄운다 (적어도 28px, 그리고 탭 아래쪽)
+        this._BuildBackupSection(g, Max(y + 28, SettingsWindow.BackupTop))
     }
 
+    ; 표를 그리고, 그 아래 다음 묶음이 시작할 y 를 돌려준다.
     _BuildMacroTable(g) {
         cs := SettingsWindow.ColStep, ca := SettingsWindow.ColAction
         cr := SettingsWindow.ColRule, cw := SettingsWindow.ColWait
 
         this._SectionTitle(g, 25, 44, "전달 동작 (이 PC)")
-        this._Btn(g, "x700 y40 w110 h26", "설정 저장", (*) => this._SaveSettings())
+        this._AddSaveButton(g, 700, 40, 110, 26)
         this._Btn(g, "x816 y40 w120 h26", "기본값으로", (*) => this._ResetSettings())
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y66 w660 h16",
-            "이 PC 에만 적용됩니다 (settings.ini). 고친 뒤 [설정 저장] 을 눌러야 반영됩니다.")
+            "이 PC 에만 적용됩니다 (settings.ini). 값을 바꾸면 [설정 저장] 이 파랗게 바뀝니다 - 눌러야 반영됩니다.")
         g.SetFont("s9 c000000")
 
         ; 입력 속도 프리셋 - 아래 ⏱ 칸 전부를 정한다
@@ -549,76 +577,111 @@ class SettingsWindow {
         this._setCtrls["TimingPreset"] := ddp
         this._Hint(g, ca + 160, 94, 560, "Custom 일 때만 ⏱ 칸을 고칠 수 있습니다. 전달이 어긋나면 Safe 로 올려 보세요")
 
-        ; 머리줄
-        g.SetFont("s8 bold c505050")
-        g.Add("Text", "x" . cs . " y126 w170 h16", "단계")
-        g.Add("Text", "x" . ca . " y126 w380 h16", "누르는 키 · 값")
-        g.Add("Text", "x" . cw . " y126 w320 h16", "⏱ 대기")
+        ; 머리줄 - 옅은 바탕에 굵은 글씨, 열마다 가운데. 아래 줄은 단계 사이 줄보다 진하다.
+        ; (색은 Progress 가 칠한다 - Tab3 안에서는 Text 배경색이 칠해지지 않는다)
+        this._Fill(g, 25, 118, 910, 24, SettingsWindow.HeadBg)
+        g.SetFont("s9 bold c303030")
+        g.Add("Text", "x25 y118 w" . (ca - 25) . " h24 Center 0x200 BackgroundTrans", "단계")
+        g.Add("Text", "x" . ca . " y118 w" . (cr - ca) . " h24 Center 0x200 BackgroundTrans", "누르는 키 · 값")
+        g.Add("Text", "x" . cr . " y118 w" . (935 - cr) . " h24 Center 0x200 BackgroundTrans", "⏱ 대기")
         g.SetFont("s9 norm c000000")
-        g.Add("Text", "x25 y144 w910 h1 0x10")
+        this._Fill(g, 25, 142, 910, 1, SettingsWindow.HeadLine)
 
-        y := 152
-        rh := 30
+        y := 148
+        rh := 27
+        ka := ca + SettingsWindow.Indent      ; 누르는 키 · 값 칸의 내용이 시작하는 곳
+        kw := cr - ka - 12                    ; 그 칸에서 쓸 수 있는 폭 (세로 줄 앞까지)
         ; ① 전달 창 열기
         this._StepName(g, y, "① 전달 창 열기")
-        dd := g.Add("DropDownList", "x" . ca . " y" . (y - 2) . " w150", SettingsWindow.KeyChoices())
+        dd := g.Add("DropDownList", "x" . ka . " y" . (y - 2) . " w150", SettingsWindow.KeyChoices())
+        dd.OnEvent("Change", (*) => this._UpdateSaveButton())
         this._setCtrls["ForwardKey"] := dd
-        this._StepNote(g, ca + 160, y, 220, "Outlook 의 전달 키")
-        this._WaitCell(g, y, "ForwardOpenMs")
+        this._StepNote(g, ka + 160, y, kw - 160, "Outlook 의 전달 키")
+        this._WaitCell(g, y, "ForwardOpenMs", "①")
         y += rh
-        ; ② 받는 사람 넣기 (붙여넣기 → Enter)
-        this._StepName(g, y, "② 받는 사람 넣기")
-        this._StepNote(g, ca, y, 380, "붙여넣기 → Enter (확정)", false)
-        this._WaitCell(g, y, "FieldPasteMs")
+        ; ② 받는 사람
+        this._StepRule(g, y)
+        this._StepName(g, y, "② 받는 사람")
+        this._StepNote(g, ka, y, kw, "붙여넣기 → Enter (확정)", false)
+        this._WaitCell(g, y, "ToPasteMs", "②")
         y += rh
-        this._WaitCell(g, y, "FieldCommitMs")
+        this._WaitCell(g, y, "ToCommitMs")
         y += rh
-        ; ③ 참조 칸으로 (Tab 한 번)
+        ; ③ 참조 칸으로
+        this._StepRule(g, y)
         this._StepName(g, y, "③ 참조 칸으로")
-        this._StepNote(g, ca, y, 380, "Tab × 1", false)
-        this._WaitCell(g, y, "TabTransitionMs")
+        this._StepNote(g, ka, y, kw, "Tab", false)
+        this._WaitCell(g, y, "CcTabMs", "③")
         y += rh
-        ; ④ 참조 넣기 - 대기는 ② 와 같은 값
-        this._StepName(g, y, "④ 참조 넣기")
-        this._StepNote(g, ca, y, 380, "붙여넣기 → Enter (확정) · 참조가 없으면 건너뜀", false)
-        this._SameAs(g, y, "②와 같은 값 (붙여넣기 후 · 확정 후)")
+        ; ④ 참조
+        this._StepRule(g, y)
+        this._StepName(g, y, "④ 참조")
+        this._StepNote(g, ka, y, kw, "붙여넣기 → Enter (확정)", false)
+        this._WaitCell(g, y, "CcPasteMs", "④")
         y += rh
-        ; ⑤ 본문 칸으로 - Tab × (참조→본문 + Bcc 보정), 대기는 ③ 과 같은 값
+        this._WaitCell(g, y, "CcCommitMs")
+        y += rh
+        ; ⑤ 본문 칸으로 - Tab 을 몇 번
+        this._StepRule(g, y)
         this._StepName(g, y, "⑤ 본문 칸으로")
-        g.Add("Text", "x" . ca . " y" . (y + 3) . " w44 h20", "Tab ×")
-        this._setCtrls["CcToBodyTabs"] := g.Add("Edit", "x" . (ca + 44) . " y" . (y - 1) . " w40 h24 Number")
-        g.Add("Text", "x" . (ca + 90) . " y" . (y + 3) . " w82 h20", "+ Bcc 보정")
-        this._setCtrls["BccVisibleExtraTab"] := g.Add("Edit", "x" . (ca + 172) . " y" . (y - 1) . " w40 h24 Number")
-        this._Btn(g, "x" . (ca + 220) . " y" . (y - 2) . " w150 h26", "Tab 이동 테스트", (*) => this._RunTabProbe())
-        this._SameAs(g, y, "③과 같은 값 (Tab 한 번마다)")
+        g.Add("Text", "x" . ka . " y" . (y + 3) . " w44 h20", "Tab ×")
+        tabs := g.Add("Edit", "x" . (ka + 44) . " y" . (y - 1) . " w40 h24 Number")
+        tabs.OnEvent("Change", (*) => this._UpdateSaveButton())
+        this._setCtrls["CcToBodyTabs"] := tabs
+        this._StepNote(g, ka + 94, y, kw - 94, "Bcc 칸을 펼쳐 두셨다면 하나 더")
+        this._WaitCell(g, y, "BodyTabMs", "⑤")
         y += rh
-        ; ⑥ 본문 넣기 - 본문 준비 대기 뒤 붙여넣기 (붙여넣기 대기는 ② 와 같은 값)
-        this._StepName(g, y, "⑥ 본문 넣기")
-        this._StepNote(g, ca, y, 380, "본문 붙여넣기 (그 직전 대기는 ②와 같은 값)", false)
-        this._WaitCell(g, y, "BodyReadyMs")
+        ; ⑥ 본문
+        this._StepRule(g, y)
+        this._StepName(g, y, "⑥ 본문")
+        this._StepNote(g, ka, y, kw, "붙여넣기", false)
+        this._WaitCell(g, y, "BodyReadyMs", "⑥")
+        y += rh
+        this._WaitCell(g, y, "BodyPasteMs")
         y += rh
         ; ⑦ 클립보드 되돌리기
+        this._StepRule(g, y)
         this._StepName(g, y, "⑦ 클립보드 되돌리기")
-        chk := g.Add("CheckBox", "x" . ca . " y" . y . " w380 h22", "작업이 끝나면 클립보드를 되돌린다")
+        chk := g.Add("CheckBox", "x" . ka . " y" . y . " w" . kw . " h22", "작업이 끝나면 클립보드를 되돌린다")
+        chk.OnEvent("Click", (*) => this._UpdateSaveButton())
         this._setCtrls["RestoreClipboard"] := chk
-        this._WaitCell(g, y, "ClipboardRestoreMs")
+        this._WaitCell(g, y, "ClipboardRestoreMs", "⑦")
         y += rh
 
-        ; 세로 구분선: 키 · 값 열과 ⏱ 대기 열 사이
-        g.Add("Text", "x" . cr . " y122 w1 h" . (y - 122) . " 0x11")
-        g.Add("Text", "x25 y" . (y + 2) . " w910 h1 0x10")
+        ; 세로 구분선 둘(단계 | 키 · 값, 키 · 값 | ⏱ 대기)과 표의 마지막 줄 - 전부 옅게
+        this._Fill(g, ca, 143, 1, y - 147, SettingsWindow.RowLine)
+        this._Fill(g, cr, 143, 1, y - 147, SettingsWindow.RowLine)
+        this._Fill(g, 25, y - 4, 910, 1, SettingsWindow.LastLine)
 
         g.SetFont("s8 c707070")
-        ; 줄을 직접 나눈다 - 한 줄로 길게 두면 창 오른쪽에서 잘린다 (미리보기에서 확인)
-        g.Add("Text", "x25 y" . (y + 10) . " w900 h48",
-            "Bcc 보정: 숨은 참조(Bcc) 칸을 펼쳐 두면 칸이 하나 더 있어 Tab 이 밀립니다. 그만큼 더합니다.`n"
-            . "[Tab 이동 테스트] 는 표식을 넣은 초안을 하나 만들어, 본문이 어느 칸에 들어가는지 직접 보게 합니다.`n"
-            . "표식 주소는 존재하지 않는 도메인이고, 이 프로그램은 메일을 보내지 않습니다.")
+        g.Add("Text", "x25 y" . (y + 4) . " w900 h32",
+            "본문이 다른 칸(제목 등)에 들어가면 ⑤의 Tab 횟수를 하나 늘리거나 줄이세요.`n"
+            . "받는 사람 · 참조 칸은 붙여넣기 전 · 붙여넣은 뒤 · Enter 뒤에 기다립니다 (붙여넣기 · Enter 뒤는 같은 값).")
         g.SetFont("s9 c000000")
+        return y + 36
     }
 
+    ; 단계와 단계 사이의 옅은 줄. ②④⑥ 처럼 대기가 두 줄인 단계가 한 덩어리로 보이게 한다.
+    _StepRule(g, y) {
+        this._Fill(g, 25, y - 4, 910, 1, SettingsWindow.RowLine)
+    }
+
+    ; 색을 칠한 사각형 (줄 · 띠). Progress 를 100 으로 채워 쓴다 - Tab3 안에서도 칠해진다.
+    _Fill(g, x, y, w, h, color) {
+        return g.Add("Progress", "x" . x . " y" . y . " w" . w . " h" . h
+            . " Smooth Disabled c" . color . " Background" . color, 100)
+    }
+
+    ; 단계 이름. 앞의 ①~⑦ 은 맑은 고딕으로 크게 쓴다 - Segoe UI 에는 동그라미 숫자가 없어
+    ; 다른 글꼴로 대신 그리는데, 그때 아주 작게 나와 읽기 어려웠다 (미리보기에서 확인).
     _StepName(g, y, text) {
-        g.Add("Text", "x" . SettingsWindow.ColStep . " y" . (y + 3) . " w175 h20", text)
+        mark := SubStr(text, 1, 1)
+        rest := LTrim(SubStr(text, 2))
+        cs := SettingsWindow.ColStep + SettingsWindow.Indent
+        g.SetFont("s11 bold c0F6CBD", "Malgun Gothic")
+        g.Add("Text", "x" . cs . " y" . (y + 1) . " w22 h22", mark)
+        g.SetFont("s9 norm c000000", "Segoe UI")
+        g.Add("Text", "x" . (cs + 24) . " y" . (y + 3) . " w" . (SettingsWindow.ColAction - cs - 28) . " h20", rest)
     }
 
     _StepNote(g, x, y, w, text, grey := true) {
@@ -628,23 +691,95 @@ class SettingsWindow {
         g.SetFont("s9 c000000")
     }
 
-    ; ⏱ [값] ms  라벨(스키마)
-    _WaitCell(g, y, key) {
+    ; ②⏱ [값] ms  짧은 이름(스키마의 short)
+    ;
+    ; ★ 앞에 단계 번호를 붙인다 (사장님 제안). ⏱ 열이 단계 이름에서 멀리 떨어져 있어서
+    ;   "이 대기가 어느 단계 것인가" 가 한눈에 안 보였다. 대기가 두 줄인 단계(②④⑥)는
+    ;   **첫 줄에만** 번호를 단다 - 단계 사이 줄이 이미 묶어 주므로 되풀이하면 어지럽다.
+    ;   번호가 없어도 ⏱ 와 칸 위치는 같다 (열이 맞는다).
+    _WaitCell(g, y, key, mark := "") {
         cw := SettingsWindow.ColWait
-        g.Add("Text", "x" . cw . " y" . (y + 3) . " w18 h20", "⏱")
-        this._setCtrls[key] := g.Add("Edit", "x" . (cw + 20) . " y" . (y - 1) . " w60 h24 Number Right")
+        if (mark != "") {
+            g.SetFont("s11 bold c0F6CBD", "Malgun Gothic")
+            g.Add("Text", "x" . cw . " y" . (y + 1) . " w20 h22", mark)
+            g.SetFont("s9 norm c000000", "Segoe UI")
+        }
+        g.Add("Text", "x" . (cw + 20) . " y" . (y + 3) . " w18 h20", "⏱")
+        ctl := g.Add("Edit", "x" . (cw + 40) . " y" . (y - 1) . " w60 h24 Number Right")
+        ctl.OnEvent("Change", (*) => this._UpdateSaveButton())
+        this._setCtrls[key] := ctl
         g.SetFont("s8 c707070")
-        g.Add("Text", "x" . (cw + 84) . " y" . (y + 5) . " w24 h18", "ms")
+        g.Add("Text", "x" . (cw + 104) . " y" . (y + 5) . " w24 h18", "ms")
         g.SetFont("s9 c000000")
         label := key
-        try label := SettingsStore.Describe(key).label
-        g.Add("Text", "x" . (cw + 110) . " y" . (y + 3) . " w210 h20", label)
+        try {
+            spec := SettingsStore.Describe(key)
+            label := spec.HasProp("short") ? spec.short : spec.label
+        }
+        g.Add("Text", "x" . (cw + 130) . " y" . (y + 3) . " w190 h20", label)
     }
 
-    _SameAs(g, y, text) {
-        g.SetFont("s8 c909090")
-        g.Add("Text", "x" . (SettingsWindow.ColWait + 20) . " y" . (y + 5) . " w300 h18", "(" . text . ")")
-        g.SetFont("s9 c000000")
+    ; [설정 저장] - 누를 수 있는 색 칸. 바뀐 값이 있으면 파랗게, 없으면 회색이다.
+    ;
+    ; ★ 색은 Progress 컨트롤이 칠하고, 글자는 그 위의 투명한 Text 가 쓴다 (누르기도 Text 가
+    ;   받는다). Text 에 직접 Background 를 주면 Tab3 안에서는 칠해지지 않는다 - 탭이
+    ;   테마 배경을 그려서다. 처음엔 그렇게 했다가 미리보기에서 흰 칸에 흰 글씨가 된 것을 봤다.
+    _AddSaveButton(g, x, y, w, h) {
+        pos := "x" . x . " y" . y . " w" . w . " h" . h
+        this._saveBg := g.Add("Progress", pos . " Smooth Disabled", 100)
+        ctl := g.Add("Text", pos . " Center 0x200 BackgroundTrans", "설정 저장")
+        ctl.OnEvent("Click", (*) => this._SaveSettings())
+        this._saveBtn := ctl
+        this._PaintSaveButton(false)
+    }
+
+    _PaintSaveButton(dirty) {
+        if (this._saveBtn = "")
+            return
+        try {
+            bg := dirty ? SettingsWindow.SaveDirtyBg : SettingsWindow.SaveIdleBg
+            if IsObject(this._saveBg)
+                this._saveBg.Opt("c" . bg . " Background" . bg)
+            if dirty {
+                this._saveBtn.SetFont("s9 bold cFFFFFF")
+                this._saveBtn.Text := "● 설정 저장"
+            } else {
+                this._saveBtn.SetFont("s9 norm c303030")
+                this._saveBtn.Text := "설정 저장"
+            }
+            if IsObject(this._saveBg)
+                this._saveBg.Redraw()
+            this._saveBtn.Redraw()
+        }
+    }
+
+    ; 화면의 이 PC 설정 값들을 한 줄로. 저장된 값과 견주는 데 쓴다.
+    _SettingsView() {
+        if (this._setCtrls.Count = 0)
+            return ""
+        out := ""
+        for key in ["ForwardKey", "TimingPreset", "CcToBodyTabs"] {
+            if this._setCtrls.Has(key)
+                out .= key . "=" . Trim(this._setCtrls[key].Text) . "|"
+        }
+        if this._setCtrls.Has("RestoreClipboard")
+            out .= "RestoreClipboard=" . (this._setCtrls["RestoreClipboard"].Value ? 1 : 0) . "|"
+        for key in SettingsStore.TimingKeys {
+            if this._setCtrls.Has(key)
+                out .= key . "=" . Trim(this._setCtrls[key].Text) . "|"
+        }
+        return out
+    }
+
+    ; 저장하지 않은 이 PC 설정이 있는가 (화면 값이 마지막으로 읽거나 저장한 값과 다르다)
+    SettingsDirty => (this._setCtrls.Count > 0 && this._settingsBaseline != ""
+        && this._SettingsView() != this._settingsBaseline)
+
+    ; 테스트가 읽는다
+    SaveButtonText => (this._saveBtn = "") ? "" : this._saveBtn.Text
+
+    _UpdateSaveButton() {
+        this._PaintSaveButton(this.SettingsDirty)
     }
 
     ; 자동 백업 - 팀이 같이 쓰는 표 네 장과 본문을 덮어쓰기 직전마다 남긴 것
@@ -699,8 +834,7 @@ class SettingsWindow {
 
         this._SetCtrlValue("ForwardKey", SettingsWindow.KeyLabel(this._settings.Get("ForwardKey")))
         this._SetCtrlValue("TimingPreset", String(this._settings.Get("TimingPreset")))
-        for key in ["CcToBodyTabs", "BccVisibleExtraTab"]
-            this._SetCtrlValue(key, String(this._settings.Get(key)))
+        this._SetCtrlValue("CcToBodyTabs", String(this._settings.Get("CcToBodyTabs")))
 
         if this._setCtrls.Has("RestoreClipboard")
             this._setCtrls["RestoreClipboard"].Value := this._settings.Get("RestoreClipboard") ? 1 : 0
@@ -712,6 +846,9 @@ class SettingsWindow {
             this._SetCtrlValue(key, String(prof.%key%))
 
         this._ApplyPresetLock()
+        ; 지금 화면이 곧 저장된 값이다 - 이것과 달라지면 [설정 저장] 이 파래진다
+        this._settingsBaseline := this._SettingsView()
+        this._UpdateSaveButton()
     }
 
     _SetCtrlValue(key, value) {
@@ -747,6 +884,7 @@ class SettingsWindow {
                 this._SetCtrlValue(key, String(src.%key%))
         }
         this._ApplyPresetLock()
+        this._UpdateSaveButton()
     }
 
     RefreshLevels() {
@@ -1222,8 +1360,7 @@ class SettingsWindow {
         wanted.CaseSense := "Off"
         wanted["ForwardKey"] := SettingsWindow.KeyFromLabel(this._setCtrls["ForwardKey"].Text)
         wanted["TimingPreset"] := Trim(this._setCtrls["TimingPreset"].Text)
-        for key in ["CcToBodyTabs", "BccVisibleExtraTab"]
-            wanted[key] := Trim(this._setCtrls[key].Text)
+        wanted["CcToBodyTabs"] := Trim(this._setCtrls["CcToBodyTabs"].Text)
         wanted["RestoreClipboard"] := this._setCtrls["RestoreClipboard"].Value ? "1" : "0"
 
         ; Custom 일 때만 타이밍 숫자를 받는다. 다른 프리셋에서는 화면 숫자가
@@ -1286,89 +1423,12 @@ class SettingsWindow {
             this._SetCtrlValue(item.key, String(item.default))
         }
         this._ApplyPresetLock()
+        this._UpdateSaveButton()
         this._Note("기본값을 넣었습니다. [설정 저장] 을 누르면 기록됩니다.")
     }
 
-    ; --------------------------------------------------------------------------
-    ; Tab 이동 테스트 (SPEC §5.7, F-1b)
-    ;
-    ; 표식을 넣은 초안을 하나 만들고, 본문이 어느 칸에 들어갔는지 사용자가 고른다.
-    ; 그 답에서 BccVisibleExtraTab 값이 나온다.
-    ; --------------------------------------------------------------------------
-    _RunTabProbe() {
-        if (!IsObject(this._composer) || !IsObject(this._settings)) {
-            this._Note("이 창에서는 Tab 이동 테스트를 할 수 없습니다."
-                . "`n`n프로그램 안에서 연 설정 화면에서만 됩니다 (초안을 만들 상대가 필요합니다).")
-            return
-        }
-
-        if (MsgBox(TabProbe.BeforeText(), "Tab 이동 테스트", "OKCancel Icon? Default2") != "OK")
-            return
-
-        ; 사용자가 Outlook 창을 클릭할 시간을 준다. 이 창이 활성인 채로 키를 보내면
-        ; 설정 화면에 타이핑된다.
-        this._gui.Hide()
-        Sleep(3000)
-
-        failed := ""
-        try {
-            this._composer.FillDraft(TabProbe.Draft())
-        } catch as err {
-            failed := err.Message
-        }
-        this._gui.Show()
-
-        if (failed != "") {
-            MsgBox("초안을 만들지 못해 테스트를 끝내지 못했습니다.`n`n" . failed
-                . "`n`nOutlook 에서 전달할 메일을 선택한 상태였는지 확인해 주세요.",
-                "Tab 이동 테스트", "Icon!")
-            return
-        }
-
-        pick := this._AskChoice("Tab 이동 테스트", TabProbe.QuestionText(),
-            TabProbe.AnswerLabels(), 1)
-        if (pick = 0) {
-            this._Note("테스트를 취소했습니다. 설정은 바꾸지 않았습니다."
-                . "`n`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
-            return
-        }
-
-        ; ★ 답은 "몇 칸이 맞는가" 가 아니라 "지금 설정이 몇 칸 모자랐는가" 다.
-        ;   표식 초안을 지금 설정으로 만들었으므로 그렇다. TabProbe 가 그 계산을 한다.
-        answerId := TabProbe.Answers[pick].Id
-        cur := Integer(this._settings.Get("BccVisibleExtraTab"))
-        want := TabProbe.NewExtraTabs(answerId, cur)
-        explain := TabProbe.Explain(answerId, cur)
-
-        if (want < 0) {
-            this._Note(explain)
-            return
-        }
-        ; ★ 한도를 넘어 자른 경우는 "바꿀 것이 없다" 가 아니다. explain 이 왜
-        ;   이 설정만으로 안 되는지 말하므로 그것을 그대로 보여주고 끝낸다.
-        if (want = cur) {
-            this._Note(explain . "`n`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
-            return
-        }
-        if (MsgBox(explain . "`n`n이대로 설정을 바꾸겠습니까?", "Tab 이동 테스트",
-            "YesNo Icon? Default1") != "Yes")
-            return
-
-        try {
-            this._settings.Set("BccVisibleExtraTab", String(want))
-            this._settings.Save()
-        } catch as err {
-            MsgBox("설정을 저장하지 못했습니다.`n`n" . err.Message, "Tab 이동 테스트", "Icon!")
-            return
-        }
-        this.RefreshSettingsTab()
-        this._Note("저장했습니다. 추가 Tab = " . want
-            . "`n`n한 번 더 테스트해서 본문 칸에 들어가는지 확인해 보세요."
-            . "`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
-    }
-
-
-
+    ; (1.4.1 에 [Tab 이동 테스트] 를 지웠다. 본문까지의 Tab 횟수 하나로 충분하다 -
+    ;  본문이 다른 칸에 들어가면 ⑤의 횟수를 하나 늘리거나 줄인다.)
 
     ; ==========================================================================
     ; 프리셋 불러오기
@@ -1900,10 +1960,23 @@ class SettingsWindow {
     ; ★ 닫을 때 묻지 않는다. 이 창은 표를 고치지 않으므로 **잃을 것이 없다.**
     ;   (이 PC 설정 탭은 자기 [설정 저장] 을 갖고 있고, 그쪽은 눌러야 저장된다 -
     ;    전에도 그랬다)
-    _OnClose() {
-        try this._gui.Destroy()
-        this._gui := ""
-        this._ses := ""
+    ; 창을 닫는다. ★ 저장하지 않은 이 PC 설정이 있으면 한 번 묻는다 (1.4.1).
+    ;   표는 작업 사본이 없어 잃을 것이 없지만, [일반] 탭의 전달 동작 값은 [설정 저장] 을
+    ;   눌러야 기록된다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
+    ;   돌려주는 true 는 "닫지 않는다" 다 (Gui Close 의 기본 동작을 막는다).
+    _OnClose(*) {
+        if this.SettingsDirty {
+            ans := MsgBox("저장하지 않은 전달 동작 설정이 있습니다.`n`n저장하고 닫을까요?"
+                , "설정", "YesNoCancel Icon? Default1")
+            if (ans = "Cancel")
+                return true
+            if (ans = "Yes") {
+                this._SaveSettings()
+                if this.SettingsDirty
+                    return true       ; 저장하지 못했다 - 창을 그대로 둔다
+            }
+        }
+        this.Destroy()
     }
 
 

@@ -11,7 +11,13 @@
 ; 기존 OutlookForwarder.ahk 의 치명적 버그 3개를 여기서 고친다.
 ;   A. 팝아웃 작성 창을 놓침   -> ^f 직후 활성 창을 다시 해석해 그 hwnd 로만 입력한다.
 ;                                 포커스를 되찾는 Activate 는 어디서도 부르지 않는다.
-;   B. Bcc 가 보이면 Tab 이 밀림 -> Tab 횟수를 설정값(CcToBodyTabs + BccVisibleExtraTab)으로 뺀다.
+;   B. Bcc 가 보이면 Tab 이 밀림 -> Tab 횟수를 설정값(CcToBodyTabs)으로 뺀다.
+;      (1.4.1 에 BccVisibleExtraTab 을 이 값 하나로 합쳤다 - Bcc 칸을 펼쳐 두면 하나 더 적는다)
+;
+; 기다리는 시간은 **단계마다 따로**다 (1.4.1). 순서와 이름은 SettingsStore.TimingKeys 그대로:
+;   ForwardOpenMs → 받는 사람(ToPasteMs · ToCommitMs) → Tab(CcTabMs)
+;   → 참조(CcPasteMs · CcCommitMs) → Tab × n(BodyTabMs) → BodyReadyMs → BodyPasteMs
+;   → 붙여넣기 → ClipboardRestoreMs
 ;   C. WebView2 의 비동기 붙여넣기 중 클립보드를 복원함 -> 복원 전에 ClipboardRestoreMs 만큼 기다린다.
 ;
 ; 확인하는 것과 확인하지 못하는 것:
@@ -102,7 +108,7 @@ class NewOutlookAdapter {
         ; 설정값 검증도 키를 보내기 전에 끝낸다 (중간에 숫자 오류로 멈추지 않도록)
         try {
             forwardKey := String(this._settings.Get("ForwardKey"))
-            tabCount := Integer(this._settings.Get("CcToBodyTabs")) + Integer(this._settings.Get("BccVisibleExtraTab"))
+            tabCount := Integer(this._settings.Get("CcToBodyTabs"))
             t := this._settings.TimingProfile()
         } catch as cfgErr {
             this._Fail("Precheck", "설정값을 읽을 수 없습니다: " . cfgErr.Message, 0, false, cfgErr)
@@ -142,22 +148,22 @@ class NewOutlookAdapter {
 
             ; ---- 8. To ----
             stage := "To"
-            this._FillRecipientField(composeHwnd, session, draft.To, t)
+            this._FillRecipientField(composeHwnd, session, draft.To, t.ToPasteMs, t.ToCommitMs)
 
             ; ---- 9. To -> Cc ----
             stage := "Cc"
             this._driver.SendKeys(composeHwnd, "{Tab}")
-            this._driver.Wait(t.TabTransitionMs, composeHwnd)
+            this._driver.Wait(t.CcTabMs, composeHwnd)
 
             ; ---- 10. Cc (없으면 붙여넣기와 확정을 건너뛴다. Tab 이동은 그대로) ----
             if (this._CountNonEmpty(draft.Cc) > 0)
-                this._FillRecipientField(composeHwnd, session, draft.Cc, t)
+                this._FillRecipientField(composeHwnd, session, draft.Cc, t.CcPasteMs, t.CcCommitMs)
 
             ; ---- 11. 버그 B 수정: 본문까지 Tab (설정값) ----
             stage := "NavigateBody"
             loop tabCount {
                 this._driver.SendKeys(composeHwnd, "{Tab}")
-                this._driver.Wait(t.TabTransitionMs, composeHwnd)
+                this._driver.Wait(t.BodyTabMs, composeHwnd)
             }
 
             ; ---- 12. 본문 에디터 안착 대기 ----
@@ -178,7 +184,7 @@ class NewOutlookAdapter {
                     this._clipboard.PublishHtml(session, html, plain)
                 else
                     this._clipboard.PublishText(session, plain)
-                this._driver.Wait(t.FieldPasteMs, composeHwnd)
+                this._driver.Wait(t.BodyPasteMs, composeHwnd)
                 this._driver.Paste(composeHwnd)
                 ; 버그 C 수정: WebView2 가 붙여넣기를 끝낼 때까지 복원하지 않고 기다린다
                 this._driver.Wait(t.ClipboardRestoreMs, composeHwnd)
@@ -209,15 +215,16 @@ class NewOutlookAdapter {
         return this._Result(true, "Completed", msg, composeHwnd, false)
     }
 
-    ; 받는 사람 칸 하나를 채우고 칩을 확정한다 (To / Cc 공용).
+    ; 받는 사람 칸 하나를 채우고 칩을 확정한다 (To / Cc 공용, 대기 값은 칸마다 따로).
     ; SendCommit 은 칩 확정용 {Enter} 의 유일하게 허용된 경로다.
-    _FillRecipientField(composeHwnd, session, addresses, t) {
+    ;   클립보드에 올림 → pasteMs → 붙여넣기 → commitMs → Enter → commitMs
+    _FillRecipientField(composeHwnd, session, addresses, pasteMs, commitMs) {
         this._clipboard.PublishText(session, this._JoinList(addresses, "; "))
-        this._driver.Wait(t.FieldPasteMs)
+        this._driver.Wait(pasteMs)
         this._driver.Paste(composeHwnd)
-        this._driver.Wait(t.FieldCommitMs)
+        this._driver.Wait(commitMs)
         this._driver.SendCommit(composeHwnd)
-        this._driver.Wait(t.FieldCommitMs, composeHwnd)
+        this._driver.Wait(commitMs, composeHwnd)
     }
 
     ; 현재 활성 창을 살펴 { Hwnd, Class, Problem } 으로 돌려준다. Problem 이 "" 이면 지원 대상.
