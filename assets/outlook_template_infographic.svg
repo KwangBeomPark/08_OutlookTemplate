@@ -70,8 +70,8 @@
     <text x="0" y="46" fill="#ffffff" font-size="22" font-weight="800" letter-spacing="-0.5">
       Outlook Template <tspan fill="#94a3b8" font-size="16" font-weight="500">(Pre-configured Recipients &amp; Rich HTML Body Helper)</tspan>
     </text>
-    <text x="750" y="38" fill="#64748b" font-size="12" font-weight="500" text-anchor="end">
-      Dual-Host Outlook Support &amp; Standardized Operations Workflow
+    <text x="0" y="68" fill="#64748b" font-size="12" font-weight="500">
+      Keyboard-first forward drafts for New Outlook — the app never sends mail
     </text>
   </g>
 
@@ -119,15 +119,15 @@
       <rect width="182" height="68" rx="9" fill="url(#subcard-grad)" stroke="#1e293b" stroke-width="1"/>
       <circle cx="24" cy="24" r="12" fill="#06b6d4" fill-opacity="0.15"/>
       <text x="24" y="28" fill="#22d3ee" font-size="11" font-weight="700" text-anchor="middle">⚡</text>
-      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Hotkey Invocator</text>
-      <text x="44" y="40" fill="#94a3b8" font-size="10">Global: <tspan fill="#38bdf8" font-weight="600">Ctrl+Shift+T</tspan></text>
-      <text x="44" y="54" fill="#64748b" font-size="9.5">Sub-millisecond launch</text>
+      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Hotkey Popup</text>
+      <text x="44" y="40" fill="#94a3b8" font-size="10">Global: <tspan fill="#38bdf8" font-weight="600">Win+Shift+Z</tspan></text>
+      <text x="44" y="54" fill="#64748b" font-size="9.5">Presses pick the level</text>
     </g>
 
     <!-- Bottom Status Note -->
     <rect x="14" y="450" width="182" height="48" rx="7" fill="#082f49" fill-opacity="0.5" stroke="#0284c7" stroke-width="0.8"/>
-    <text x="24" y="468" fill="#38bdf8" font-size="10" font-weight="700">⌨️ Pure Keyboard Focus</text>
-    <text x="24" y="484" fill="#bae6fd" font-size="9">Zero mouse interaction required</text>
+    <text x="24" y="468" fill="#38bdf8" font-size="10" font-weight="700">⌨️ Keyboard First</text>
+    <text x="24" y="484" fill="#bae6fd" font-size="9">Menus open without the mouse</text>
   </g>
 
   <!-- Flow Connector 1 -> 2 -->
@@ -140,66 +140,66 @@
     <rect x="18" y="14" width="70" height="18" rx="9" fill="#8b5cf6" fill-opacity="0.2"/>
     <text x="53" y="27" fill="#c084fc" font-size="9.5" font-weight="800" text-anchor="middle">STAGE 2</text>
     <text x="18" y="52" fill="#f8fafc" font-size="15" font-weight="700">COMPOSITION &amp; SAFETY ENGINE</text>
-    <text x="18" y="68" fill="#64748b" font-size="10.5">Dual-Host Architecture &amp; Enterprise Pre-Flight Quality Guards</text>
+    <text x="18" y="68" fill="#64748b" font-size="10.5">New Outlook Automation with Guard Rails</text>
 
-    <!-- Top Dual-Host Bridge -->
+    <!-- Top: New Outlook driver -->
     <g transform="translate(18, 85)">
       <rect width="394" height="66" rx="9" fill="#1e1b4b" fill-opacity="0.6" stroke="#6366f1" stroke-width="1.2"/>
-      <text x="16" y="26" fill="#a5b4fc" font-size="12.5" font-weight="700">🔄 Dual Compatibility Host Bridge</text>
-      <text x="16" y="44" fill="#cbd5e1" font-size="10.5">Supports New Outlook (Outlook Host / WebView2) &amp; Classic Desktop Outlook (Win32)</text>
-      <text x="16" y="57" fill="#818cf8" font-size="9.5">Dynamically routes COM dispatch vs Windows UI Automation without user configuration</text>
+      <text x="16" y="26" fill="#a5b4fc" font-size="12.5" font-weight="700">🔄 New Outlook Window Driver</text>
+      <text x="16" y="44" fill="#cbd5e1" font-size="10.5">Opens Forward (Ctrl+F) on the selected mail in New Outlook</text>
+      <text x="16" y="57" fill="#818cf8" font-size="9.5">Fills To, Cc and body by keyboard; clipboard restored after</text>
     </g>
 
     <!-- Dual Subsystem Cards -->
     <g transform="translate(18, 163)">
-      <!-- Left: Variable Synthesizer -->
+      <!-- Left: Recipient groups -->
       <rect width="190" height="96" rx="9" fill="url(#subcard-grad)" stroke="#312e81" stroke-width="1"/>
       <rect x="12" y="12" width="22" height="22" rx="4" fill="#8b5cf6" fill-opacity="0.2"/>
       <text x="23" y="27" fill="#c084fc" font-size="12" font-weight="700" text-anchor="middle">{x}</text>
-      <text x="42" y="24" fill="#f8fafc" font-size="12" font-weight="600">Variable Synthesizer</text>
-      <text x="42" y="38" fill="#94a3b8" font-size="10">Dynamic Token Evaluator</text>
-      <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• {Date}, {Approver}, {Dept}</text>
-      <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Auto-increments serial ref</text>
-      <text x="12" y="86" fill="#a78bfa" font-size="9">Dynamic HTML table rendering</text>
+      <text x="42" y="24" fill="#f8fafc" font-size="12" font-weight="600">Recipient Groups</text>
+      <text x="42" y="38" fill="#94a3b8" font-size="10">Group tokens → addresses</text>
+      <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• EmailTo1;Common_1;Team_A</text>
+      <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Groups and addresses mix</text>
+      <text x="12" y="86" fill="#a78bfa" font-size="9">One row = one menu item</text>
 
-      <!-- Right: Pre-Flight Safety -->
+      <!-- Right: Validation -->
       <g transform="translate(204, 0)">
         <rect width="190" height="96" rx="9" fill="url(#subcard-grad)" stroke="#1e3a8a" stroke-width="1"/>
         <rect x="12" y="12" width="22" height="22" rx="4" fill="#3b82f6" fill-opacity="0.2"/>
         <text x="23" y="27" fill="#60a5fa" font-size="12" font-weight="700" text-anchor="middle">🛡️</text>
-        <text x="42" y="24" fill="#f8fafc" font-size="12" font-weight="600">Pre-Flight Safety Guard</text>
-        <text x="42" y="38" fill="#94a3b8" font-size="10">Error Prevention Check</text>
-        <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• Missing attachment alert</text>
-        <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Blank field warning gate</text>
-        <text x="12" y="86" fill="#93c5fd" font-size="9">Prevents accidental early sends</text>
+        <text x="42" y="24" fill="#f8fafc" font-size="12" font-weight="600">Checked Before Use</text>
+        <text x="42" y="38" fill="#94a3b8" font-size="10">Validated on import</text>
+        <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• Unknown groups refused</text>
+        <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Missing bodies refused</text>
+        <text x="12" y="86" fill="#93c5fd" font-size="9">Send keys are never pressed</text>
       </g>
     </g>
 
-    <!-- Template Catalog & Search -->
+    <!-- Popup menu -->
     <g transform="translate(18, 271)">
       <rect width="394" height="60" rx="9" fill="url(#subcard-grad)" stroke="#374151" stroke-width="1"/>
       <circle cx="26" cy="30" r="12" fill="#ec4899" fill-opacity="0.15"/>
       <text x="26" y="34" fill="#f472b6" font-size="11" font-weight="700" text-anchor="middle">⚡</text>
-      <text x="46" y="26" fill="#f8fafc" font-size="12" font-weight="600">Fuzzy Search Template Catalog</text>
-      <text x="46" y="42" fill="#94a3b8" font-size="10">Type-ahead instant filtering across categorized corporate approval templates</text>
-      <text x="46" y="54" fill="#64748b" font-size="9">Arrow key navigation with live HTML preview pane on the side</text>
+      <text x="46" y="26" fill="#f8fafc" font-size="12" font-weight="600">Two-Level Popup Menu</text>
+      <text x="46" y="42" fill="#94a3b8" font-size="10">Built per approval level from your settings workbook</text>
+      <text x="46" y="54" fill="#64748b" font-size="9">Preview window lists every To, Cc and body before use</text>
     </g>
 
-    <!-- Injection & UI Automation Core -->
+    <!-- HTML body -->
     <g transform="translate(18, 343)">
       <rect width="394" height="88" rx="9" fill="url(#subcard-grad)" stroke="#4338ca" stroke-width="1"/>
       <rect x="14" y="14" width="22" height="22" rx="4" fill="#6366f1" fill-opacity="0.2"/>
       <text x="25" y="29" fill="#a5b4fc" font-size="12" font-weight="700" text-anchor="middle">⚙️</text>
-      <text x="46" y="26" fill="#f8fafc" font-size="12" font-weight="600">Windows UI Automation &amp; COM Dispatch</text>
-      <text x="46" y="42" fill="#94a3b8" font-size="10.5">• Injects formatted HTML content directly into active Outlook inspector window</text>
-      <text x="46" y="58" fill="#94a3b8" font-size="10.5">• Automatically sets To, CC, BCC, Importance flag, and customized Subject line</text>
-      <text x="46" y="74" fill="#94a3b8" font-size="10.5">• Preserves user's default company email signature automatically</text>
+      <text x="46" y="26" fill="#f8fafc" font-size="12" font-weight="600">Rich HTML Body</text>
+      <text x="46" y="42" fill="#94a3b8" font-size="10.5">• Pastes the stored HTML body with its formatting intact</text>
+      <text x="46" y="58" fill="#94a3b8" font-size="10.5">• Fills To and Cc only; subject and Bcc are left untouched</text>
+      <text x="46" y="74" fill="#94a3b8" font-size="10.5">• Body captured straight from Outlook formatting (Ctrl+C)</text>
     </g>
 
     <!-- Bottom Engine Status -->
     <rect x="18" y="445" width="394" height="53" rx="7" fill="#1e1b4b" fill-opacity="0.5" stroke="#4f46e5" stroke-width="0.8"/>
-    <text x="30" y="466" fill="#a5b4fc" font-size="10.5" font-weight="700">🔒 Zero Mail Interception Risk</text>
-    <text x="30" y="483" fill="#cbd5e1" font-size="9.5">Local desktop execution only — no external mail servers or credential storage</text>
+    <text x="30" y="466" fill="#a5b4fc" font-size="10.5" font-weight="700">🔒 Draft Only, Local Only</text>
+    <text x="30" y="483" fill="#cbd5e1" font-size="9.5">Runs on your PC; never sends mail, never contacts a mail server</text>
   </g>
 
   <!-- Flow Connector 2 -> 3 -->
@@ -212,7 +212,7 @@
     <rect x="14" y="14" width="70" height="18" rx="9" fill="#3b82f6" fill-opacity="0.2"/>
     <text x="49" y="27" fill="#60a5fa" font-size="9.5" font-weight="800" text-anchor="middle">STAGE 3</text>
     <text x="14" y="52" fill="#f8fafc" font-size="15" font-weight="700">DELIVERED OUTPUTS</text>
-    <text x="14" y="68" fill="#64748b" font-size="10.5">Ready-to-Send Compositions</text>
+    <text x="14" y="68" fill="#64748b" font-size="10.5">Forward Drafts, Ready for Review</text>
 
     <!-- Item 1: Standard HTML Body -->
     <g transform="translate(14, 85)">
@@ -230,18 +230,18 @@
       <circle cx="24" cy="24" r="12" fill="#10b981" fill-opacity="0.15"/>
       <text x="24" y="28" fill="#34d399" font-size="11" font-weight="700" text-anchor="middle">👥</text>
       <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Prefilled Headers</text>
-      <text x="44" y="40" fill="#94a3b8" font-size="10">TO / CC / Priority</text>
+      <text x="44" y="40" fill="#94a3b8" font-size="10">TO / CC</text>
       <text x="44" y="54" fill="#64748b" font-size="9.5">Prevents missing key approvers</text>
     </g>
 
-    <!-- Item 3: Attachment Guard -->
+    <!-- Item 3: Attachments -->
     <g transform="translate(14, 241)">
       <rect width="182" height="68" rx="9" fill="url(#subcard-grad)" stroke="#1e293b" stroke-width="1"/>
       <circle cx="24" cy="24" r="12" fill="#ef4444" fill-opacity="0.15"/>
       <text x="24" y="28" fill="#f87171" font-size="11" font-weight="700" text-anchor="middle">📎</text>
-      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Attachment Safety</text>
-      <text x="44" y="40" fill="#94a3b8" font-size="10">Pre-Flight Verified</text>
-      <text x="44" y="54" fill="#64748b" font-size="9.5">Guaranteed file inclusion</text>
+      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Original Attachments</text>
+      <text x="44" y="40" fill="#94a3b8" font-size="10">Kept by Outlook Forward</text>
+      <text x="44" y="54" fill="#64748b" font-size="9.5">Nothing to re-attach</text>
     </g>
 
     <!-- Item 4: Instant Action -->
@@ -249,9 +249,9 @@
       <rect width="182" height="68" rx="9" fill="url(#subcard-grad)" stroke="#1e293b" stroke-width="1"/>
       <circle cx="24" cy="24" r="12" fill="#06b6d4" fill-opacity="0.15"/>
       <text x="24" y="28" fill="#22d3ee" font-size="11" font-weight="700" text-anchor="middle">🚀</text>
-      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">Draft or Direct Send</text>
-      <text x="44" y="40" fill="#94a3b8" font-size="10">User Control Gate</text>
-      <text x="44" y="54" fill="#64748b" font-size="9.5">One-click execution</text>
+      <text x="44" y="24" fill="#f1f5f9" font-size="12" font-weight="600">You Press Send</text>
+      <text x="44" y="40" fill="#94a3b8" font-size="10">Draft stays open</text>
+      <text x="44" y="54" fill="#64748b" font-size="9.5">The app never sends</text>
     </g>
 
     <!-- Bottom Output Status -->
@@ -270,7 +270,7 @@
     <rect x="12" y="14" width="70" height="18" rx="9" fill="#10b981" fill-opacity="0.2"/>
     <text x="47" y="27" fill="#34d399" font-size="9.5" font-weight="800" text-anchor="middle">STAGE 4</text>
     <text x="12" y="52" fill="#f8fafc" font-size="13.5" font-weight="700">BUSINESS VALUE</text>
-    <text x="12" y="68" fill="#64748b" font-size="10">Recruiter Highlights</text>
+    <text x="12" y="68" fill="#64748b" font-size="10">At a Glance</text>
 
     <!-- Metric 1: Preset To/CC -->
     <g transform="translate(12, 85)">
@@ -288,26 +288,26 @@
       <text x="14" y="66" fill="#94a3b8" font-size="9.5">Rich HTML prefilled</text>
     </g>
 
-    <!-- Metric 3: Error Free -->
+    <!-- Metric 3: Safer CCs -->
     <g transform="translate(12, 285)">
       <rect width="146" height="88" rx="9" fill="url(#subcard-grad)" stroke="#065f46" stroke-width="1"/>
-      <text x="14" y="32" fill="#34d399" font-size="20" font-weight="800">Error Free</text>
+      <text x="14" y="32" fill="#34d399" font-size="20" font-weight="800">Safer CCs</text>
       <text x="14" y="50" fill="#f1f5f9" font-size="11" font-weight="600">Prevents Missed CCs</text>
       <text x="14" y="66" fill="#94a3b8" font-size="9.5">Key members always kept</text>
     </g>
 
-    <!-- Metric 4: Dual Host -->
+    <!-- Metric 4: Excel-edited -->
     <g transform="translate(12, 385)">
       <rect width="146" height="88" rx="9" fill="url(#subcard-grad)" stroke="#065f46" stroke-width="1"/>
-      <text x="14" y="32" fill="#34d399" font-size="20" font-weight="800">Dual Host</text>
-      <text x="14" y="50" fill="#f1f5f9" font-size="11" font-weight="600">New &amp; Classic Outlook</text>
-      <text x="14" y="66" fill="#94a3b8" font-size="9.5">Seamless Office support</text>
+      <text x="14" y="32" fill="#34d399" font-size="20" font-weight="800">Excel-Edited</text>
+      <text x="14" y="50" fill="#f1f5f9" font-size="11" font-weight="600">Bulk edit in Excel</text>
+      <text x="14" y="66" fill="#94a3b8" font-size="9.5">AppSetting.xlsx</text>
     </g>
 
     <!-- Tech Stack Pill -->
     <g transform="translate(12, 485)">
       <rect width="146" height="20" rx="5" fill="#1e293b"/>
-      <text x="73" y="14" fill="#94a3b8" font-size="9" font-weight="600" text-anchor="middle">Win32 • UI Automation • COM</text>
+      <text x="73" y="14" fill="#94a3b8" font-size="9" font-weight="600" text-anchor="middle">AutoHotkey v2 • New Outlook</text>
     </g>
   </g>
 </svg>
