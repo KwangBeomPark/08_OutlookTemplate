@@ -2,7 +2,9 @@
 
 All notable changes to Outlook Template are documented here.
 
-## 다음 판 — 아직 내지 않음
+## 1.4.1 — 화면 정리 · 전달 동작 단계별 조절
+
+릴리즈 노트: [docs/release-notes/v1.4.1.md](docs/release-notes/v1.4.1.md)
 
 ### 설정 창을 정리했습니다
 
