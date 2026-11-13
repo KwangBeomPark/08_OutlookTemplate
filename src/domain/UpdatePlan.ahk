@@ -146,7 +146,8 @@ class UpdatePlan {
 
     ; "소유자/이름" -> 릴리즈 페이지 주소. 모양이 틀리면 "" 를 돌려준다 (던지지 않는다).
     ;
-    ; ★ 트레이의 [깃허브에서 새 버전 보기] 가 쓴다. 주소를 글자로 이어 붙이는 일이
+    ; ★ 업데이트 창의 [릴리즈 페이지 열기] 와, 업데이터가 못 떴을 때 트레이가 쓴다.
+    ;   주소를 글자로 이어 붙이는 일이
     ;   L1 에 있는 이유는, 설정에서 온 값이 그대로 Run 으로 가지 않게 하려는 것이다.
     ;   여기서 모양을 통과한 것만 https://github.com/<소유자>/<이름>/releases 가 된다.
     static ReleasesUrl(repository) {
@@ -369,4 +370,20 @@ class UpdatePlan {
             return false
         return (state.Status = "available" || state.Status = "auth")
     }
+
+    ; 트레이 업데이트 항목의 글자. 할 일이 있을 때만 말이 달라진다.
+    ;
+    ; ★ 모르는 것은 말하지 않는다. 확인하지 않았거나 실패했으면 "새 버전 없음" 이 아니라
+    ;   그냥 [업데이트] 다. 상태를 말하는 글자가 틀리면 없느니만 못하다 (1.1.4 교훈).
+    static TrayLabel(state) {
+        if UpdatePlan.NeedsAttention(state) {
+            if (state.Status = "available") {
+                latest := state.HasProp("LatestVersion") ? Trim(String(state.LatestVersion)) : ""
+                return (latest != "") ? ("⬆ 새 버전 v" . latest . " 설치하기") : "⬆ 새 버전 설치하기"
+            }
+            return "⚠ 업데이트 확인 권한 문제"
+        }
+        return UpdatePlan.TrayLabelDefault
+    }
+    static TrayLabelDefault := "⬆ 업데이트..."
 }

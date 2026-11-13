@@ -213,7 +213,7 @@ MakeGit(opts := "") {
         ExePath: A_ScriptFullPath,
         DefaultRepository: defRepo,
         Http: http, Cred: cred, Hasher: hasher, Verifier: verifier,
-        Launch: (path) => 0
+        Launch: (path, args := "") => 0
     })
     return { Mgr: mgr, Http: http, Cred: cred, Hasher: hasher
         , Verifier: verifier, Settings: settings }
@@ -521,7 +521,7 @@ MakeShare(opts := "") {
         Settings: settings, CurrentVersion: "1.0.1",
         StatePath: T.TempDir() . "\UpdateState2.ini",
         Http: http, Cred: FakeCred(""), Hasher: FakeHasher(GoodSha),
-        Verifier: FakeVerifier(), Launch: (path) => 0
+        Verifier: FakeVerifier(), Launch: (path, args := "") => 0
     })
     return { Mgr: mgr, Dir: dir, Http: http }
 }
@@ -818,5 +818,27 @@ CaseSecondRedirectIsRefused() {
     T.Equal(c.Calls.Length, 2, "두 번까지만 가야 합니다")
 }
 T.Case("★ 두 번째 되돌림은 거부한다", "F-230", CaseSecondRedirectIsRefused)
+
+; ★ 설치 프로그램을 마법사 없이, 취소 없이 띄우고, 끝나면 앱을 다시 켜 달라고 한다 (1.4.0).
+;   인자가 빠지면 마법사에서 [취소] 를 눌렀을 때 앱이 꺼진 채로 남는다.
+CaseHandOffPassesSilentRelaunchArgs() {
+    got := []
+    mgr := UpdateManager({
+        Settings: FakeSettings(Map("Channel", "GitHub")), CurrentVersion: "1.0.1",
+        StatePath: T.TempDir() . "\UpdateState3.ini",
+        Http: FakeHttp(), Cred: FakeCred(""), Hasher: FakeHasher(GoodSha),
+        Verifier: FakeVerifier(), Launch: (path, args := "") => got.Push(path, args)
+    })
+    exe := T.TempDir() . "\handoff-setup.exe"
+    FileAppend("fake", exe, "UTF-8-RAW")
+    T.True(mgr.HandOffTo(exe), "넘기지 못했습니다")
+    T.Equal(got.Length, 2, "설치 프로그램을 띄우지 않았습니다")
+    T.Equal(got[1], exe)
+    T.Equal(got[2], UpdateManager.InstallerArgs, "★ 설치 인자를 넘기지 않았습니다")
+    for one in ["/SILENT", "/NOCANCEL", "/NORESTART", "/UPDATE=1"]
+        T.True(InStr(got[2], one) > 0, "★ 설치 인자에 " . one . " 가 없습니다")
+    T.Throws(() => mgr.HandOffTo(T.TempDir() . "\nope.exe"), "", "없는 파일을 넘겼습니다")
+}
+T.Case("★ 설치는 조용히, 취소 없이, 끝나면 다시 켠다", "F-214", CaseHandOffPassesSilentRelaunchArgs)
 
 ExitApp T.Summary()

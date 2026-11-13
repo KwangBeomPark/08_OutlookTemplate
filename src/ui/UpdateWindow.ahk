@@ -26,14 +26,19 @@ class UpdateWindow {
     _settings := ""
     _shell := ""
     _onInstall := ""
+    _beforeInstall := ""
+    _onChanged := ""
     _gui := ""
     _ctrls := ""
     _statusTxt := ""
     _tokenTxt := ""
     _busy := false
 
-    ; opts: { Manager, Settings, Shell?, OnInstall? }
+    ; opts: { Manager, Settings, Shell?, OnInstall?, BeforeInstall?, OnChanged? }
     ;   OnInstall: 설치 파일을 넘긴 뒤 호출된다. 앱을 끝내는 일은 조립 루트가 한다.
+    ;   BeforeInstall: 설치를 막을 까닭을 돌려준다 ("" 이면 막지 않는다). **내려받기 전에**
+    ;     묻는다 - 설치하면 앱이 닫히므로, 닫히면 잃는 것이 있는지는 루트만 안다.
+    ;   OnChanged: 확인 · 설정 저장 · 토큰 변경 뒤에 불린다 (루트가 트레이 글자를 다시 그린다).
     __New(opts) {
         if !IsObject(opts) || !opts.HasProp("Manager")
             throw Error("UpdateWindow: UpdateManager 가 필요합니다.")
@@ -41,6 +46,8 @@ class UpdateWindow {
         this._settings := opts.HasProp("Settings") ? opts.Settings : 0
         this._shell := opts.HasProp("Shell") ? opts.Shell : 0
         this._onInstall := opts.HasProp("OnInstall") ? opts.OnInstall : 0
+        this._beforeInstall := opts.HasProp("BeforeInstall") ? opts.BeforeInstall : 0
+        this._onChanged := opts.HasProp("OnChanged") ? opts.OnChanged : 0
         this._ctrls := Map()
         this._ctrls.CaseSense := "Off"
     }
@@ -250,6 +257,24 @@ class UpdateWindow {
         } finally {
             this._busy := false
         }
+        this._Changed()
+    }
+
+    ; 설치를 막을 까닭. 콜백이 없으면 막지 않는다. 콜백이 던지면 **막는다** -
+    ; 물어볼 수 없었던 것을 "괜찮다" 로 읽으면 고치던 것을 말없이 잃는다.
+    InstallBlocker() {
+        if !IsObject(this._beforeInstall)
+            return ""
+        try {
+            return Trim(String(this._beforeInstall.Call()))
+        } catch as err {
+            return "설치해도 되는지 확인하지 못했습니다.`n`n" . err.Message
+        }
+    }
+
+    _Changed() {
+        if IsObject(this._onChanged)
+            try this._onChanged.Call()
     }
 
     ; ★ 설치는 되돌리기 어려운 동작이다. 무엇을 받았고 무엇을 확인했는지 보여주고
@@ -263,10 +288,16 @@ class UpdateWindow {
             return
         }
 
+        blocker := this.InstallBlocker()
+        if (blocker != "") {
+            this._Note(blocker)
+            return
+        }
+
         if (MsgBox("v" . state.LatestVersion . " 를 내려받아 설치할까요?"
             . "`n`n받은 뒤 크기 · SHA-256 · 서명(게시자)을 확인하고,"
             . " 하나라도 맞지 않으면 설치하지 않습니다."
-            . "`n`n설치 프로그램이 뜨면 이 프로그램은 닫힙니다."
+            . "`n`n설치하는 동안 이 프로그램은 닫혔다가, 끝나면 저절로 다시 켜집니다."
             . " 설정 폴더(UserSetting)는 그대로 보존됩니다."
             , "업데이트 설치", "YesNo Icon? Default2") != "Yes")
             return
@@ -296,14 +327,13 @@ class UpdateWindow {
             this._onInstall.Call(path)
     }
 
+    ; ★ 저장소 칸이 비어 있으면 기본 저장소다 (업데이터가 확인하는 곳과 같은 곳).
+    ;   전에는 칸의 글자만 읽어서, 칸을 비워 둔 보통의 경우에 이 버튼이 실패했다.
     _OnOpenRelease() {
-        if !IsObject(this._settings) {
-            this._Note("설정을 읽을 수 없습니다.")
-            return
-        }
         try {
-            repo := UpdatePlan.ValidateRepository(this._settings.Get("Repository"))
-            url := "https://github.com/" . repo.Owner . "/" . repo.Name . "/releases/latest"
+            url := UpdatePlan.ReleasesUrl(this._mgr.EffectiveRepository)
+            if (url = "")
+                throw Error("저장소 이름이 소유자/이름 모양이 아닙니다.")
             if !IsObject(this._shell)
                 throw Error("브라우저를 열 수 없습니다.")
             this._shell.OpenUrl(url)
@@ -349,6 +379,7 @@ class UpdateWindow {
             return
         }
         this.Refresh()
+        this._Changed()
         this._Note("저장했습니다.")
     }
 
@@ -369,6 +400,7 @@ class UpdateWindow {
         }
         value := ""
         this._FillStatus()
+        this._Changed()
         this._Note("토큰을 저장했습니다.")
     }
 
@@ -378,6 +410,7 @@ class UpdateWindow {
         this._mgr.ClearToken()
         this._FillStatus()
         this._ApplyEnabled()
+        this._Changed()
     }
 
     _Note(text) {

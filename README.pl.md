@@ -47,6 +47,8 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. Program nie przechowuje odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.
    - Token tylko do odczytu jest potrzebny wyłącznie dla prywatnego repozytorium. Przechowywany jest wyłącznie w Menedżerze poświadczeń systemu Windows — nigdy w kodzie, pliku wykonywalnym, konfiguracji ani w zasobach wydania.
    - Sprawdzanie przebiega w tle i z opóźnieniem, a instalację zawsze wybiera użytkownik. Aktualizacja nie zapisuje niczego w `UserSetting`.
+   - Pozycja **[업데이트...]** (Aktualizacja) w menu zasobnika służy do wyboru kanału, sprawdzania i instalacji. Przy pierwszym uruchomieniu program raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
+   - Instalacja zamyka program, uruchamia instalator z samym paskiem postępu i **ponownie uruchamia program**. Jeśli okno ustawień jest otwarte, program poprosi o jego zamknięcie. Aktualizacja nie zmienia ustawienia autostartu.
 
 ---
 

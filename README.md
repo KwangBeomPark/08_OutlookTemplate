@@ -47,6 +47,8 @@ In routine administration, people retype the same recipient lists, forget mandat
    - The downloaded installer must be signed by the **same publisher as the running app**. The app stores no certificate thumbprint; a publisher change stops automatic updates until a release is installed by hand.
    - A read-only token is only needed if you point the updater at a private repository. It is kept in Windows Credential Manager only: never in the source, the executable, the settings file, or a release asset.
    - Checking is quiet and deferred; installing is always your choice. `UserSetting` is never written to by an update.
+   - The tray menu's **[업데이트...]** (Update) item picks the channel, checks, and installs. On first run the app asks once whether to check for new versions (it never asks again, whatever the answer). When a new version exists only the tray label changes; no window pops up.
+   - Installing closes the app, runs the installer with a progress bar only, and **starts the app again** afterwards. If the settings window is open you are asked to close it first. An update leaves your autostart setting as it was.
 
 ---
 

@@ -23,7 +23,7 @@ class MenuPresenter {
 
     ; cat: Catalog, cbs: { OnSelect, OnOpenManager, OnPreview, OnReload,
     ;   OnOpenDataDir, OnToggleAutoStart, IsAutoStart -> bool,
-    ;   OnUpdate, OnAbout, OnExit }
+    ;   OnUpdate, UpdateLabel -> string, OnAbout, OnExit }
     ; 없는 콜백은 해당 항목이 비활성화되거나 아무 일도 하지 않는다.
     __New(cat, cbs) {
         this._cat := cat
@@ -241,16 +241,23 @@ class MenuPresenter {
         this._AddUtility(A_TrayMenu, "× 종료", "OnExit")
     }
 
-    ; 업데이트. **깃허브 릴리즈 페이지를 브라우저로 열어 줄 뿐이다.**
+    ; 업데이트 창을 연다 (1.4.0 에 다시 배선했다. 1.1.4 ~ 1.3.x 는 릴리즈 페이지만 열었다).
     ;
-    ; 예전에는 창을 띄워 채널을 고르고 토큰을 넣고 내려받아 설치까지 했다. 쓰는 사람이
-    ; 한 명이고 설치 파일은 어차피 깃허브에 올라가므로, 보러 가는 길만 남긴다.
-    ;
-    ; ★ 글자를 루트가 주던 것도 없앴다. 새 버전이 있는지 **모르는 채로** 여는 것이
-    ;   지금 동작이고, 상태를 말하는 글자를 달아 두면 그것이 거짓말이 된다.
+    ; ★ 프레젠터는 업데이트 상태를 **모른다.** 글자는 루트가 UpdateLabel 로 준다 -
+    ;   판단은 L1 에 있다. 콜백이 없거나 던지면 고정 글자다.
+    ;   그래서 업데이터가 못 떴어도 트레이는 그려진다.
     _AddUpdateItem() {
-        this._AddUtility(A_TrayMenu, "⬆ 깃허브에서 새 버전 보기", "OnUpdate")
+        label := MenuPresenter.UpdateLabelDefault
+        if HasProp(this._cbs, "UpdateLabel") {
+            try {
+                got := Trim(String(this._cbs.UpdateLabel.Call()))
+                if (got != "")
+                    label := got
+            }
+        }
+        this._AddUtility(A_TrayMenu, label, "OnUpdate")
     }
+    static UpdateLabelDefault := "⬆ 업데이트..."
 
     ; 체크 표시는 콜백이 알려주는 **실제 상태**로 그린다. 토글한 뒤에는 루트가
     ; RefreshTray() 를 불러 다시 짓는다 - 표시와 실제가 어긋난 메뉴는 없느니만 못하다.

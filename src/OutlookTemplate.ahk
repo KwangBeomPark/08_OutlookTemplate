@@ -67,6 +67,8 @@ global Engine := 0           ; 조립된 엔진. 설정 검증에 실패하면 0
 global PreviewWin := 0       ; 전달 미리보기 창 (처음 열 때 만든다)
 global Updater := 0          ; UpdateManager. **엔진과 따로 산다** (아래 StartUpdater 참고)
 global UpdateWin := 0        ; 업데이트 창 (처음 열 때 만든다)
+global UpdateCheckPeriodMs := 3600000    ; 확인 일정의 주기. 네트워크 간격은 따로다 (RunUpdateCheck)
+global LastUpdateTrayLabel := UpdatePlan.TrayLabelDefault   ; 트레이에 지금 그려진 글자
 ; 설정 화면은 Engine.Manager 가 들고 있다. 전역을 따로 두지 않는다.
 
 ; ★ 설치본에는 VERSION 파일이 **없다.** installer/setup.iss 는 exe · data · assets
@@ -176,7 +178,8 @@ OfferLegacyTidy()
 StartUpdater()
 StartEngine()
 ApplyAppIcon()
-ScheduleStartupUpdateCheck()
+OfferUpdateCheck()
+ScheduleUpdateChecks()
 
 ; ==============================================================================
 ; 4. 설정 폴더 준비
@@ -329,25 +332,96 @@ StartUpdater() {
     }
 }
 
-; 시작 5초 뒤에 **한 번** 확인한다 (SPEC §7.0: 확인과 설치를 분리한다).
-; 시작하자마자 네트워크를 건드리면 로그온 직후 느린 구간과 겹친다.
-; CheckNow 는 던지지 않고 결과를 상태에 적으므로, 실패해도 조용히 지나간다.
-ScheduleStartupUpdateCheck() {
-    global Updater
-    if (Updater = 0 || !Updater.IsEnabled)
-        return
-    SetTimer(RunStartupUpdateCheck, -5000)
+; 처음 한 번만 묻는다: "새 버전을 확인할까요?" (1.4.0)
+;
+; ★ 기본값은 그대로 Off 다. 묻기 전에는 네트워크로 한 번도 나가지 않는다.
+;   그런데 Off 를 켜는 길이 [업데이트] 창 하나뿐이면 사실상 아무도 켜지 않는다 -
+;   설치해 쓰시는 분은 새 판이 나온 줄도 모르고 옛 판을 쓴다. 그래서 한 번 묻는다.
+; ★ 한 번 물은 뒤에는 답과 상관없이 다시 묻지 않는다 (OfferLegacyTidy 와 같은 규칙).
+; ★ 이미 켜 둔 PC(GitHub · LocalShare)에는 묻지 않는다. 고른 것을 바꾸지 않는다.
+; ★ 소스로 돌릴 때는 묻지 않는다. 설치 파일로 바꿔 끼울 exe 가 없다.
+; 설치는 여기서도 언제나 사용자가 고른다 - 켜는 것은 **확인**뿐이다.
+OfferUpdateCheck() {
+    global Updater, AppSettings
+    try {
+        if (Updater = 0 || AppSettings = 0 || !A_IsCompiled)
+            return
+        if Updater.IsEnabled
+            return
+        if AppSettings.Get("UpdateAsked")
+            return
+
+        ans := MsgBox("새 버전이 나왔는지 하루에 한 번 깃허브에서 확인할까요?"
+            . "`n`n새 버전이 있으면 트레이 메뉴의 글자만 바뀝니다. 창을 띄우지 않고,"
+            . " **설치는 언제나 직접 고르십니다.**"
+            . "`n`n확인할 때 보내는 것은 '최신 버전이 무엇인가' 하는 요청뿐입니다."
+            . " 설정 · 주소록 · 메일은 어디에도 보내지 않습니다."
+            . "`n`n나중에 트레이의 [업데이트] 에서 언제든 바꿀 수 있습니다."
+            . "`n(이 질문은 다시 뜨지 않습니다)",
+            AppName, "YesNo Icon? Default1")
+
+        try AppSettings.Set("UpdateAsked", true)
+        if (ans = "Yes")
+            try AppSettings.Set("Channel", "GitHub")
+        try AppSettings.Save()
+    } catch {
+        ; 묻는 것은 편의 기능이다. 실패해도 앱을 세우지 않는다.
+    }
 }
 
-RunStartupUpdateCheck() {
-    global Updater, Engine
+; 확인 일정 (SPEC §7.0: 확인과 설치를 분리한다).
+;
+; 시작 5초 뒤에 처음 보고, 그 뒤로는 **한 시간마다** 다시 본다. 앱은 로그온부터
+; 하루 종일 떠 있으므로 시작할 때 한 번만 보면 며칠씩 새 판을 모른다.
+; 한 시간마다 네트워크로 나가는 것은 **아니다** - CheckNow(false) 가 확인 간격
+; (CheckIntervalHours, 기본 24시간)을 보고, 간격이 안 지났으면 기록만 읽는다.
+;
+; ★ 꺼져 있어도 일정은 건다. 업데이트 창에서 켠 뒤에 앱을 다시 켜지 않아도
+;   돌게 하려는 것이다. 꺼져 있으면 RunUpdateCheck 가 아무것도 하지 않는다.
+; (주기 UpdateCheckPeriodMs 는 맨 위 전역에 있다 - 아래에 두면 시작 질문 창이
+;  떠 있는 동안 타이머가 먼저 돌아 값이 아직 없다)
+ScheduleUpdateChecks() {
+    global Updater
     if (Updater = 0)
+        return
+    SetTimer(RunUpdateCheck, -5000)
+}
+
+; 시작하자마자 네트워크를 건드리면 로그온 직후 느린 구간과 겹친다.
+; CheckNow 는 던지지 않고 결과를 상태에 적으므로, 실패해도 조용히 지나간다.
+RunUpdateCheck() {
+    global Updater, UpdateWin, UpdateCheckPeriodMs
+    ; 다음 차례를 먼저 건다. 아래에서 무슨 일이 생겨도 일정이 끊기지 않는다.
+    SetTimer(RunUpdateCheck, UpdateCheckPeriodMs)
+    if (Updater = 0 || !Updater.IsEnabled)
+        return
+    ; 사람이 업데이트 창을 보고 있으면 끼어들지 않는다 - 창이 상태를 직접 다룬다.
+    if (UpdateWin != 0 && UpdateWin.IsOpen)
         return
     Updater.CheckNow(false)
     ; 새 버전이 있으면 트레이 글자가 바뀐다. 알림 창은 띄우지 않는다 -
     ; 일하는 중에 끼어드는 창이 가장 싫은 종류의 방해다.
+    RefreshUpdateTray()
+}
+
+; 트레이의 업데이트 항목 글자. 판단은 L1(UpdatePlan.TrayLabel)이 한다.
+UpdateTrayLabel() {
+    global Updater
+    if (Updater = 0)
+        return UpdatePlan.TrayLabelDefault
+    return UpdatePlan.TrayLabel(Updater.State)
+}
+
+; 글자가 달라졌을 때만 트레이를 다시 그린다. 한 시간마다 메뉴를 새로 짓다가
+; 사람이 그 메뉴를 열고 있는 순간과 겹칠 까닭이 없다.
+RefreshUpdateTray() {
+    global Engine, LastUpdateTrayLabel
+    label := UpdateTrayLabel()
+    if (label == LastUpdateTrayLabel)
+        return
+    LastUpdateTrayLabel := label
     if (Engine != 0)
-        Engine.Presenter.RefreshTray()
+        try Engine.Presenter.RefreshTray()
 }
 
 ; ==============================================================================
@@ -403,7 +477,8 @@ BuildEngine() {
         OnOpenDataDir: (*) => OpenDataDir(),
         OnToggleAutoStart: (*) => ToggleAutoStart(),
         IsAutoStart: (*) => StartupManager.IsEnabled(),
-        OnUpdate: (*) => OpenReleasesPage(),
+        OnUpdate: (*) => ShowUpdateWindow(),
+        UpdateLabel: (*) => UpdateTrayLabel(),
         OnAbout: (*) => ShowAbout(),
         OnExit: (*) => QuitApp()
     })
@@ -593,8 +668,8 @@ OpenDataDir() {
     }
 }
 
-; 업데이트 창. 엔진이 못 떴어도 열린다 - 고칠 내용이 새 버전에 있을 수 있다.
-; 깃허브 릴리즈 페이지를 브라우저로 연다.
+; 깃허브 릴리즈 페이지를 브라우저로 연다. **업데이터가 뜨지 못했을 때** 트레이의
+; [업데이트] 가 여기로 온다 - 고칠 내용이 새 버전에 있을 수 있으니 길을 끊지 않는다.
 ;
 ; 설정에 저장소가 적혀 있으면 그것을, 없으면 이 앱이 사는 곳을 쓴다.
 ; 주소를 만드는 일은 L1(UpdatePlan.ReleasesUrl)이 한다 - 설정에서 온 글자가
@@ -628,20 +703,18 @@ OpenReleasesPage() {
     }
 }
 
-; ★★ 1.1.4 부터 **아무도 부르지 않는다.** 트레이의 업데이트 항목은
-;   OpenReleasesPage() 로 바뀜고, 채널을 켜는 화면은 이 창뿐이므로
-;   자동 업데이트는 이제 켠 수 없다 (기본값 Channel=Off 고정).
+; 업데이트 창. 트레이의 [업데이트] 가 연다.
 ;
-;   남겨 둔 이유는 하나다 — 지우는 것이 7단계 전체(UpdateManager ·
-;   UpdatePlan · HttpClient · CredentialStore · SignatureVerifier · FileHasher ·
-;   테스트 4개 · Verify-UpdateInstaller.ps1)를 걸고 들어지기 때문이다.
-;   사용자가 지울지 정할 때까지 둘 중 하나여야 한다:
-;   **다시 배선하거나, 통째로 지우거나.** 그냥 두면 썽는다
-;   (ARCHITECTURE.md §3.1 "쓰이지 않는 코드가 조용히 썽는다").
+; 1.1.4 ~ 1.3.x 에는 아무도 이 함수를 부르지 않았다 (트레이는 릴리즈 페이지만 열었다).
+; 비공개 저장소라 받을 곳이 마땅치 않아 얼려 두었고, 공개 저장소로 옮긴 1.4.0 에
+; 다시 배선했다 (CODE_MAP.md). ★ 그동안 실제 릴리즈로 돌려 본 적이 없으므로
+; **검증된 코드가 아니라 검증할 코드**로 다룬다 - 설치 검수에서 종단으로 확인한다.
+;
+; 업데이터가 뜨지 못했으면 릴리즈 페이지로 보낸다. 막다른 창을 띄우지 않는다.
 ShowUpdateWindow() {
     global Updater, UpdateWin
     if (Updater = 0) {
-        MsgBox("업데이트 기능을 시작하지 못했습니다.", AppName, "Icon!")
+        OpenReleasesPage()
         return
     }
     try {
@@ -650,6 +723,8 @@ ShowUpdateWindow() {
                 Manager: Updater,
                 Settings: AppSettings,
                 Shell: ShellRunner(ConfirmRunCommand),
+                BeforeInstall: (*) => InstallBlocker(),
+                OnChanged: (*) => RefreshUpdateTray(),
                 OnInstall: (*) => FinishForInstall()
             })
         }
@@ -659,10 +734,27 @@ ShowUpdateWindow() {
     }
 }
 
+; 설치하면 앱이 닫힌다. 닫혀서 잃는 것이 있으면 그 까닭을 돌려준다 ("" 이면 괜찮다).
+;
+; ★ 설정 화면이 열려 있으면 막는다. 그 창에서는 본문 글과 이 PC 설정을 고치는데,
+;   CloseAllWindows 는 묻지 않고 닫는다 - 고치던 것이 말없이 사라진다.
+;   "저장하지 않은 변경이 있는가" 를 따로 세지 않고 **창이 열려 있는가**로 본다.
+;   닫는 것은 사람이 한 번 누르면 되고, 세는 쪽은 틀릴 수 있다.
+;   (SPEC §7.0-3: 저장되지 않은 설정 편집이 있으면 보류한다)
+InstallBlocker() {
+    global Engine
+    if (Engine != 0 && Engine.Manager.IsOpen)
+        return "설정 화면이 열려 있습니다."
+            . "`n`n설치하는 동안 프로그램이 닫히므로, 고치던 것이 있으면 저장하고"
+            . " 설정 화면을 닫은 뒤 다시 [내려받아 설치] 를 눌러 주세요."
+    return ""
+}
+
 ; 설치 프로그램을 띄운 직후에 들어온다.
 ; ★ 곧바로 비켜선다. 우리가 exe 를 쥐고 있으면 설치 프로그램이 교체하지 못한다.
 ;   단축키를 내리고 창을 닫은 뒤 끝낸다. 뮤텍스는 프로세스가 끝나면서 풀린다.
-;   설치가 끝나면 설치 프로그램의 [Run] 항목이 앱을 다시 띄운다 (setup.iss).
+;   설치가 끝나면 설치 프로그램의 [Run] 항목이 앱을 다시 띄운다 (setup.iss 의
+;   /UPDATE=1 항목. UpdateManager.InstallerArgs 가 그 인자를 준다).
 FinishForInstall() {
     CloseAllWindows()
     ExitApp(0)

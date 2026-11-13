@@ -39,6 +39,7 @@ class StubManager {
     }
 
     CurrentVersion => "1.0.1"
+    EffectiveRepository := "Owner/Repo"
     State => this._state
     StatusText => UpdatePlan.StatusText(this._state)
     IsEnabled => true
@@ -208,6 +209,78 @@ CaseFillsSettingsFromStore() {
     kit.Win.Destroy()
 }
 T.Case("설정값을 칸에 채운다", "F-212", CaseFillsSettingsFromStore)
+
+; ------------------------------------------------------------------------------
+; 3.5 설치 전 확인 · 트레이 알림 · 릴리즈 페이지 (1.4.0 재배선)
+; ------------------------------------------------------------------------------
+
+ThrowingBlocker(*) {
+    throw Error("볼 수 없음")
+}
+
+; ★ 설치하면 앱이 닫힌다. 루트가 "잃을 것이 있다" 고 하면 막는다. 물어볼 수 없었으면
+;   그것도 막는다 - 모르는 것을 "괜찮다" 로 읽지 않는다.
+CaseInstallBlockerRules() {
+    none := MakeWindow("available", "1.0.2")
+    T.Equal(none.Win.InstallBlocker(), "", "콜백이 없는데 막습니다")
+    none.Win.Destroy()
+
+    mgr := StubManager("available", "1.0.2")
+    win := UpdateWindow({ Manager: mgr, Settings: StubSettings("GitHub")
+        , BeforeInstall: (*) => "설정 화면이 열려 있습니다." })
+    T.Contains(win.InstallBlocker(), "설정 화면", "루트가 준 까닭을 버렸습니다")
+
+    ok := UpdateWindow({ Manager: mgr, Settings: StubSettings("GitHub")
+        , BeforeInstall: (*) => "" })
+    T.Equal(ok.InstallBlocker(), "", "괜찮다는데 막습니다")
+
+    bad := UpdateWindow({ Manager: mgr, Settings: StubSettings("GitHub")
+        , BeforeInstall: ThrowingBlocker })
+    T.True(bad.InstallBlocker() != "", "★ 확인이 실패했는데 설치를 허락합니다")
+
+    ; 설치 버튼은 내려받기(PrepareInstall)보다 먼저 묻는다
+    src := FileRead(WindowSrc, "UTF-8")
+    iAsk := InStr(src, "blocker := this.InstallBlocker()")
+    iPrep := InStr(src, "this._mgr.PrepareInstall()")
+    T.True(iAsk > 0 && iAsk < iPrep, "★ 내려받은 뒤에야 막을지 묻습니다")
+}
+T.Case("★ 설치 전에 잃을 것이 있는지 묻는다", "F-212", CaseInstallBlockerRules)
+
+; 확인한 결과가 트레이 글자에 반영되도록 루트에 알린다.
+CaseCheckNotifiesRoot() {
+    mgr := StubManager("available", "1.0.2")
+    calls := []
+    win := UpdateWindow({ Manager: mgr, Settings: StubSettings("GitHub")
+        , OnChanged: (*) => calls.Push(1) })
+    win.Show(false)
+    win._OnCheck()
+    T.Equal(mgr.Checked, 1, "확인하지 않았습니다")
+    T.Equal(calls.Length, 1, "확인한 뒤 루트에 알리지 않았습니다")
+    win.Destroy()
+}
+T.Case("확인하면 루트에 알린다", "F-212", CaseCheckNotifiesRoot)
+
+class StubShell {
+    Opened := ""
+    OpenUrl(url) {
+        this.Opened := url
+    }
+}
+
+; ★ 저장소 칸이 비어 있어도(보통의 공개 사용자) 릴리즈 페이지가 열린다.
+;   전에는 칸의 글자만 읽어서 이 경우에 실패했다.
+CaseOpenReleaseUsesEffectiveRepository() {
+    mgr := StubManager()
+    mgr.EffectiveRepository := "KwangBeomPark/08_OutlookTemplate"
+    settings := StubSettings("GitHub")
+    settings.Set("Repository", "")
+    shell := StubShell()
+    win := UpdateWindow({ Manager: mgr, Settings: settings, Shell: shell })
+    win._OnOpenRelease()
+    T.Equal(shell.Opened, "https://github.com/KwangBeomPark/08_OutlookTemplate/releases"
+        , "★ 저장소 칸이 비면 릴리즈 페이지를 열지 못합니다")
+}
+T.Case("★ 저장소 칸이 비어도 릴리즈 페이지가 열린다", "F-212", CaseOpenReleaseUsesEffectiveRepository)
 
 ; ------------------------------------------------------------------------------
 ; 4. 계층 규칙

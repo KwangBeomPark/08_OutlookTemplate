@@ -404,4 +404,19 @@ CaseReleasesUrlIsAlwaysGithubHttps() {
 }
 T.Case("★ 주소의 호스트와 스킴은 고정이다", "F-203", CaseReleasesUrlIsAlwaysGithubHttps)
 
+; 트레이 글자 (1.4.0). 할 일이 있을 때만 말이 달라지고, 모르는 것은 말하지 않는다.
+CaseTrayLabel() {
+    T.Contains(UpdatePlan.TrayLabel({ Status: "available", LatestVersion: "1.4.1" }), "v1.4.1"
+        , "새 버전이 있는데 트레이가 말하지 않습니다")
+    T.Contains(UpdatePlan.TrayLabel({ Status: "auth" }), "권한")
+    for quiet in ["unknown", "off", "up_to_date", "local_newer", "error"] {
+        st := quiet
+        T.Equal(UpdatePlan.TrayLabel({ Status: st }), UpdatePlan.TrayLabelDefault
+            , "★ 할 일이 없는데 트레이 글자가 바뀝니다: " . st)
+    }
+    T.Equal(UpdatePlan.TrayLabel(""), UpdatePlan.TrayLabelDefault, "상태가 없으면 던지면 안 됩니다")
+    T.Equal(UpdatePlan.TrayLabel({}), UpdatePlan.TrayLabelDefault)
+}
+T.Case("트레이 글자는 할 일이 있을 때만 바뀐다", "F-203", CaseTrayLabel)
+
 ExitApp T.Summary()

@@ -304,15 +304,27 @@ class UpdateManager {
     ; 움직이는 부품만 하나 늘린다. 대신 setup.iss 의 잠금 검사에 재시도를 넣었다.
     ; ==========================================================================
 
+    ; 설치 프로그램에 주는 인자 (1.4.0).
+    ;
+    ;   /SILENT     마법사 없이 진행 막대만 보인다. 오류는 그대로 창으로 뜬다
+    ;   /NOCANCEL   중간에 취소하지 못한다. ★ 우리는 이미 끝났으므로, 취소하면 앱이
+    ;               꺼진 채로 남는다 - 다시 켜 줄 것이 없다
+    ;   /NORESTART  윈도우를 다시 시작하지 않는다
+    ;   /UPDATE=1   setup.iss 의 [Run] 이 이것을 보고 끝난 뒤 앱을 **한 번** 다시 띄운다.
+    ;               사람이 손으로 /SILENT 설치할 때(배포 스크립트 등)는 띄우지 않는다
+    ;
+    ; 전에는 인자 없이 마법사를 띄웠다. 마법사에서 [취소] 를 누르면 앱이 꺼진 채였다.
+    static InstallerArgs := "/SILENT /NOCANCEL /NORESTART /UPDATE=1"
+
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.
     HandOffTo(installerPath) {
         if (FileExist(installerPath) = "")
             throw Error("설치 파일이 없습니다: " . installerPath)
         if IsObject(this._launch) {
-            this._launch.Call(installerPath)
+            this._launch.Call(installerPath, UpdateManager.InstallerArgs)
             return true
         }
-        Run('"' . installerPath . '"')
+        Run('"' . installerPath . '" ' . UpdateManager.InstallerArgs)
         return true
     }
 

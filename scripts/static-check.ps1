@@ -114,6 +114,15 @@ $issPath = Join-Path $repoRoot "installer\setup.iss"
 if (Test-Path $issPath) {
     $issContent = Get-Content -Raw $issPath
     Assert-Project ($issContent -match "AppId=\{\{20A6D8AC-9FED-4282-9292-31F27A293EAE\}") "installer/setup.iss AppId GUID must match standard."
+    # The in-app updater (UpdateManager.InstallerArgs) closes the app and runs the
+    # installer with /SILENT ... /UPDATE=1. The installer must bring the app back,
+    # or an update leaves it off until the next logon.
+    $updaterSource = Get-Content -Raw (Join-Path $repoRoot 'src\app\UpdateManager.ahk')
+    Assert-Project ($updaterSource -match 'InstallerArgs := "[^"]*/UPDATE=1') 'UpdateManager.InstallerArgs must pass /UPDATE=1.'
+    Assert-Project ($issContent -match '\{param:UPDATE\|0\}') 'installer/setup.iss must read the /UPDATE=1 switch.'
+    Assert-Project ($issContent -match '(?m)^Filename: .*skipifnotsilent; Check: IsInAppUpdate') 'installer/setup.iss must relaunch the app after an in-app update.'
+    # Upgrades keep the user's current autostart choice (the tray toggle owns it).
+    Assert-Project ($issContent -match '(?m)^Name: "\{userstartup\}.*Check: WantStartupShortcut') 'installer/setup.iss must keep the current autostart state on upgrade.'
 }
 
 # 5. Core Files Existence

@@ -38,6 +38,8 @@ class SettingsStore {
         ; 이관을 마친 뒤 남은 옛 .csv 를 치울지 한 번 묻고, 답을 기억한다.
         ; 매번 물으면 잔소리다. "아니요" 를 고르셨으면 다시 묻지 않는다.
         { key: "LegacyTidyAsked", section: "General", type: "bool", default: false, label: "옛 .csv 정리를 물어봤는가" },
+        ; 처음 한 번 "새 버전을 확인할까요?" 를 물었는가. 답과 상관없이 다시 묻지 않는다.
+        { key: "UpdateAsked", section: "General", type: "bool", default: false, label: "업데이트 확인을 물어봤는가" },
 
         ; 업데이트 (SPEC §7.0 / DEC-07). 업데이터는 하나이고 채널만 고른다.
         ; ★ 기본값은 Off 다. 업데이트는 고장나면 **고치는 수단까지 같이 잃는** 기능이라

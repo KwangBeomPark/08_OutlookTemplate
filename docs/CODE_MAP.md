@@ -77,26 +77,25 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   `UpdateWindow.ahk` the update screen — status, check, install, channel settings. It shows
   whether a token is stored but never reads its value back onto the screen.
 
-  > ### FROZEN — the in-app updater, deliberately parked
+  > ### Re-wired in 1.4.0 — was frozen from 1.1.4 to 1.3.x
   >
-  > **Decided 2026-11-10 by the owner: freeze, do not re-wire, do not delete.** It comes
-  > back when the project moves to a public repository, where a self-update finally has
-  > somewhere to download from.
+  > From 1.1.4 the tray item only opened the GitHub releases page, so nothing called
+  > `ShowUpdateWindow`, and on 2026-11-10 the owner froze the updater until the project
+  > had a public repository to download from. 1.4.0 is that repository, so the tray's
+  > **[Update...]** opens `UpdateWindow` again (it falls back to the releases page only
+  > when the updater failed to start).
   >
-  > Unreachable since 1.1.4: the tray item opens the GitHub releases page
-  > (`OpenReleasesPage`), so nothing calls `ShowUpdateWindow`. Frozen with it are
-  > `UpdateWindow`, `UpdateManager`'s install half, `FileHasher` and `SignatureVerifier`.
+  > What came with the re-wiring: the tray label comes from the root
+  > (`UpdatePlan.TrayLabel`, the presenter still knows no update state); a one-time
+  > "check for new versions?" question (`OfferUpdateCheck`, `UpdateAsked`); an hourly
+  > schedule that only goes to the network when `CheckIntervalHours` has passed; the
+  > installer runs `/SILENT /NOCANCEL /NORESTART /UPDATE=1` and `setup.iss` relaunches the
+  > app; installing waits while the settings window is open (`InstallBlocker`); and an
+  > upgrade keeps the user's current autostart choice instead of the first install's.
   >
-  > **What "frozen" obliges us to do.** ARCHITECTURE.md §3.1 says code no test executes
-  > rots, and this is exactly that code — so the freeze is a debt we are choosing to
-  > carry, not a decision that costs nothing. Until it thaws:
-  >
-  > - Its tests keep running. `test_updatewindow` / `test_updatemanager` / `test_updateplan`
-  >   are the only thing holding it upright; do not skip or delete them.
-  > - Nothing new may call into it. A new caller would make a frozen path live without
-  >   anyone having checked it end to end.
-  > - When it thaws, treat it as unverified code, not as code that used to work. It was
-  >   last exercised against a real release in 1.1.3.
+  > **Treat it as unverified code, not as code that used to work.** It was last exercised
+  > against a real release in 1.1.3. The end-to-end check (signed old build -> signed new
+  > build, `UserSetting` unchanged, app back up afterwards) belongs to install acceptance.
 
 A settings edit therefore travels: `ManagerWindow` (click) -> `EditSession` (judge, mutate the
 working copy) -> `Repository.SaveDraft` (validate, then snapshot the set, then atomic write) ->

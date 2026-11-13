@@ -351,6 +351,9 @@ class SettingsWindow {
     MemberRowCount => this._memberIdx.Length
     BodyRowCount => this._bodyIdx.Length
     StatusText => (this._status = "") ? "" : this._status.Value
+    ; 창이 떠 있는가. 닫으면 Destroy 하므로 _gui 가 비어 있으면 닫힌 것이다.
+    ; 업데이트 설치가 이것을 본다 - 고치던 본문 · 설정을 말없이 버리지 않으려고.
+    IsOpen => (this._gui != "")
 
     _Build() {
         g := Gui("-MaximizeBox", SettingsWindow.WindowTitle(this._version))

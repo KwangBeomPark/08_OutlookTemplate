@@ -294,22 +294,61 @@ CaseRefreshTrayIsSafeBeforeInstall() {
 }
 T.Case("설치 전 RefreshTray 는 아무 일도 하지 않는다", "F-179", CaseRefreshTrayIsSafeBeforeInstall)
 
-; ★ 프레젠터는 업데이트 상태를 모른다. 1.1.4 부터는 아무도 모른다 —
-;   트레이 항목은 깃허브 릴리즈 페이지를 열어 줄 뿐이다. 그래서 글자도 고정이다.
-;   상태를 말하는 글자를 달아 두면 그것이 거짓말이 된다.
-CaseUpdateItemIsAFixedLabel() {
+; ★ 프레젠터는 업데이트 상태를 모른다. 글자는 루트가 UpdateLabel 로 준다 (1.4.0).
+;   그래서 이 파일에는 업데이트 판단에 쓰이는 이름이 하나도 없어야 한다.
+CaseUpdateItemKnowsNoUpdateState() {
     src := FileRead(PresenterSrc, "UTF-8")
-    T.True(InStr(src, "깃허브에서 새 버전 보기") > 0,
-        "트레이에 깃허브 항목이 없습니다")
-    T.False(InStr(src, "UpdateLabel") > 0,
-        "★ 없어진 UpdateLabel 콜백을 아직 불리고 있습니다")
+    T.Contains(src, "UpdateLabel", "트레이 글자를 루트에게서 받지 않습니다")
     for forbidden in ["UpdatePlan", "UpdateManager", "available", "LatestVersion"] {
         one := forbidden
         T.False(InStr(src, one) > 0,
             "★ 프레젠터가 업데이트 상태를 직접 압니다: " . one)
     }
 }
-T.Case("★ 업데이트 항목은 고정 글자다", "F-179", CaseUpdateItemIsAFixedLabel)
+T.Case("★ 프레젠터는 업데이트 상태를 모른다", "F-179", CaseUpdateItemKnowsNoUpdateState)
+
+; 루트가 준 글자가 트레이에 그대로 걸린다. 없는 항목을 고치려 하면 Menu 가 던진다.
+CaseUpdateItemUsesRootLabel() {
+    p := MenuPresenter(Fx.Standard(), {
+        OnUpdate: (*) => 0,
+        UpdateLabel: (*) => "⬆ 새 버전 v9.9.9 설치하기"
+    })
+    p._BuildTrayMenu()
+    T.NoThrow(() => A_TrayMenu.Uncheck("⬆ 새 버전 v9.9.9 설치하기"),
+        "루트가 준 글자가 트레이에 없습니다")
+}
+T.Case("트레이 업데이트 글자는 루트가 준다", "F-179", CaseUpdateItemUsesRootLabel)
+
+; ★ 글자 콜백이 던지거나 빈 글자를 주면 고정 글자로 그린다. 트레이가 안 그려지면
+;   설정 · 종료까지 같이 잃는다.
+ThrowingUpdateLabel(*) {
+    throw Error("boom")
+}
+CaseUpdateLabelFailureFallsBack() {
+    p := MenuPresenter(Fx.Standard(), {
+        OnUpdate: (*) => 0,
+        UpdateLabel: ThrowingUpdateLabel
+    })
+    T.NoThrow(() => p._BuildTrayMenu(), "★ 글자 콜백이 던지면 트레이가 깨집니다")
+    T.NoThrow(() => A_TrayMenu.Uncheck(MenuPresenter.UpdateLabelDefault),
+        "고정 글자로 돌아가지 않았습니다")
+
+    q := MenuPresenter(Fx.Standard(), { OnUpdate: (*) => 0, UpdateLabel: (*) => "  " })
+    q._BuildTrayMenu()
+    T.NoThrow(() => A_TrayMenu.Uncheck(MenuPresenter.UpdateLabelDefault),
+        "빈 글자를 그대로 걸었습니다")
+}
+T.Case("★ 글자 콜백이 실패해도 트레이가 그려진다", "F-179", CaseUpdateLabelFailureFallsBack)
+
+; 프레젠터의 고정 글자와 L1 의 기본 글자가 같다. 둘이 다르면 업데이터가 뜬 PC 와
+; 못 뜬 PC 의 트레이가 다르게 보인다. (프레젠터가 UpdatePlan 을 몰라야 하므로
+; 글자를 두 곳에 둘 수밖에 없다 - 대신 여기서 묶는다)
+CaseUpdateLabelDefaultsAgree() {
+    plan := FileRead(A_ScriptDir . "\..\src\domain\UpdatePlan.ahk", "UTF-8")
+    T.True(InStr(plan, 'TrayLabelDefault := "' . MenuPresenter.UpdateLabelDefault . '"') > 0,
+        "★ 트레이 기본 글자가 UpdatePlan 과 다릅니다")
+}
+T.Case("트레이 기본 글자가 UpdatePlan 과 같다", "F-179", CaseUpdateLabelDefaultsAgree)
 
 ; 콜백이 없어도(업데이터가 못 떴을 때) 트레이가 그려져야 한다
 CaseTrayBuildsWithoutUpdater() {

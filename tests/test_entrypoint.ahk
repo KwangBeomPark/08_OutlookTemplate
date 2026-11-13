@@ -514,15 +514,23 @@ T.Case("★ 업데이터는 엔진과 따로 뜬다", "F-214", CaseUpdaterIsInde
 ; ★ 시작하자마자 네트워크를 건드리지 않는다. 확인은 뒤로 미루고, 실패해도
 ;   단축키가 막히지 않는다 (SPEC §7.0: 확인과 설치를 분리한다).
 CaseStartupCheckIsDeferred() {
-    body := FuncBody("ScheduleStartupUpdateCheck")
-    T.Contains(body, "SetTimer", "★ 시작하면서 바로 확인합니다")
-    T.Contains(body, "IsEnabled", "꺼져 있어도 확인을 겁니다")
+    body := FuncBody("ScheduleUpdateChecks")
+    T.Contains(body, "SetTimer(RunUpdateCheck, -5000)", "★ 시작하면서 바로 확인합니다")
     T.False(InStr(body, "CheckNow") > 0, "일정만 걸어야 하는데 바로 확인합니다")
 
-    run := FuncBody("RunStartupUpdateCheck")
+    run := FuncBody("RunUpdateCheck")
+    T.Contains(run, "IsEnabled", "꺼져 있어도 네트워크로 나갑니다")
     T.Contains(run, "CheckNow(false)", "간격을 무시하고 매번 확인합니다")
+    T.False(InStr(run, "CheckNow(true)") > 0, "★ 한 시간마다 간격을 무시하고 나갑니다")
     T.False(InStr(run, "MsgBox") > 0,
-        "★ 시작 확인이 창을 띄웁니다. 일하는 중에 끼어들면 안 됩니다")
+        "★ 확인이 창을 띄웁니다. 일하는 중에 끼어들면 안 됩니다")
+
+    ; ★ 1.4.0: 시작할 때 한 번이 아니라 **계속** 본다. 앱은 하루 종일 떠 있다.
+    ;   다음 차례는 맨 먼저 건다 - 아래에서 무슨 일이 있어도 일정이 끊기지 않게.
+    iRearm := InStr(run, "SetTimer(RunUpdateCheck, UpdateCheckPeriodMs)")
+    T.True(iRearm > 0, "★ 시작할 때 한 번만 확인합니다")
+    T.True(iRearm < InStr(run, "return"), "★ 꺼져 있으면 일정이 끊깁니다")
+    T.Contains(run, "UpdateWin.IsOpen", "사람이 업데이트 창을 보는 중에 끼어듭니다")
 }
 T.Case("★ 시작 확인은 미뤄서 조용히 한다", "F-214", CaseStartupCheckIsDeferred)
 
@@ -555,19 +563,75 @@ CaseEveryExitPathTearsDown() {
 }
 T.Case("★ 끝나는 모든 길이 창을 정리한다", "F-214", CaseEveryExitPathTearsDown)
 
-CaseUpdateItemOpensReleasesPage() {
+; ★ 1.4.0: 트레이의 [업데이트] 가 다시 업데이트 창을 연다 (1.1.4 ~ 1.3.x 는 릴리즈
+;   페이지만 열어서 창이 **아무도 부르지 않는 코드**였다 - CODE_MAP 의 FROZEN).
+CaseUpdateItemOpensUpdateWindow() {
     body := FuncBody("BuildEngine")
-    T.Contains(body, "OnUpdate", "트레이에 업데이트 항목이 배선되지 않았습니다")
-    T.Contains(body, "OpenReleasesPage", "★ 업데이트 항목이 릴리즈 페이지를 열지 않습니다")
-    T.False(InStr(body, "UpdateLabel") > 0,
-        "없어진 UpdateLabel 배선이 남아 있습니다")
+    T.Contains(body, "OnUpdate: (*) => ShowUpdateWindow()",
+        "★ 트레이 [업데이트] 가 업데이트 창을 열지 않습니다")
+    T.Contains(body, "UpdateLabel: (*) => UpdateTrayLabel()",
+        "트레이 글자를 루트가 주지 않습니다")
+
+    ; 글자의 판단은 L1 에 있다
+    T.Contains(FuncBody("UpdateTrayLabel"), "UpdatePlan.TrayLabel",
+        "트레이 글자를 루트가 직접 만듭니다")
+
+    ; 업데이터가 못 떴으면 릴리즈 페이지로 보낸다 - 막다른 창을 띄우지 않는다
+    show := FuncBody("ShowUpdateWindow")
+    T.Contains(show, "OpenReleasesPage()", "★ 업데이터가 없을 때 갈 곳이 없습니다")
+    T.Contains(show, "BeforeInstall: (*) => InstallBlocker()",
+        "★ 설치 전에 잃을 것이 있는지 묻지 않습니다")
+    T.Contains(show, "OnChanged: (*) => RefreshUpdateTray()",
+        "창에서 확인한 결과가 트레이에 반영되지 않습니다")
 
     ; 주소를 직접 이어 붙이지 않는다. 모양 검사를 거친 것만 Run 으로 간다.
     fn := FuncBody("OpenReleasesPage")
     T.Contains(fn, "UpdatePlan.ReleasesUrl", "★ 주소를 L1 을 거쳐 만들지 않습니다")
     T.Contains(fn, "OpenUrl", "ShellRunner.OpenUrl 을 쓰지 않습니다")
 }
-T.Case("★ 업데이트 항목은 릴리즈 페이지를 열다", "F-214", CaseUpdateItemOpensReleasesPage)
+T.Case("★ 트레이 [업데이트] 는 업데이트 창을 연다", "F-214", CaseUpdateItemOpensUpdateWindow)
+
+; ★ 설치하면 앱이 닫힌다. 설정 화면이 열려 있으면 고치던 것이 말없이 사라지므로 막는다.
+CaseInstallWaitsForSettingsWindow() {
+    body := FuncBody("InstallBlocker")
+    T.Contains(body, "Engine.Manager.IsOpen", "★ 설정 화면이 열려 있어도 설치합니다")
+    T.False(InStr(body, "MsgBox") > 0, "까닭은 돌려주고, 보여주는 것은 창의 일입니다")
+}
+T.Case("★ 설정 화면이 열려 있으면 설치하지 않는다", "F-214", CaseInstallWaitsForSettingsWindow)
+
+; ★ 처음 한 번 묻는다. 기본값(Off)을 바꾸지 않고, 고른 것을 덮지 않으며, 다시 묻지 않는다.
+CaseUpdateQuestionIsAskedOnce() {
+    body := FuncBody("OfferUpdateCheck")
+    T.Contains(body, "Updater.IsEnabled", "★ 이미 켜 둔 PC 에도 묻습니다")
+    T.Contains(body, "UpdateAsked", "물어봤는지 기억하지 않습니다")
+    T.Contains(body, 'AppSettings.Set("UpdateAsked", true)', "★ 매번 묻습니다")
+    T.Contains(body, "A_IsCompiled", "소스로 돌릴 때도 묻습니다")
+    T.Contains(body, 'Set("Channel", "GitHub")', "그렇다고 답해도 켜지지 않습니다")
+    ; Yes 일 때만 켠다 - 답을 보지 않고 켜면 안 된다
+    iYes := InStr(body, '(ans = "Yes")')
+    iSet := InStr(body, 'Set("Channel", "GitHub")')
+    T.True(iYes > 0 && iSet > iYes, "★ 답을 보지 않고 채널을 켭니다")
+    T.False(InStr(body, "CheckNow") > 0, "★ 묻는 자리에서 네트워크로 나갑니다")
+
+    ; 묻는 것은 업데이터가 뜬 뒤, 일정을 걸기 전이다
+    iOffer := InStr(RootSource, "`nOfferUpdateCheck()`n")
+    iUpdater := InStr(RootSource, "`nStartUpdater()`n")
+    iSchedule := InStr(RootSource, "`nScheduleUpdateChecks()`n")
+    T.True(iOffer > iUpdater, "업데이터가 뜨기 전에 묻습니다")
+    T.True(iSchedule > iOffer, "★ 답을 듣기 전에 확인 일정을 겁니다")
+}
+T.Case("★ 업데이트 확인은 처음 한 번만 묻는다", "F-214", CaseUpdateQuestionIsAskedOnce)
+
+; ★ 설치 프로그램에 주는 인자. /UPDATE=1 이 빠지면 업데이트 뒤 앱이 다시 켜지지 않고,
+;   /NOCANCEL 이 빠지면 진행 중에 취소했을 때 앱이 꺼진 채로 남는다.
+;   setup.iss 쪽 짝(/UPDATE=1 을 읽는 [Run] 항목)은 static-check.ps1 이 본다 -
+;   빌드의 시험용 사본에는 installer\ 가 없다.
+CaseInstallerRelaunchContract() {
+    mgr := FileRead(SrcDir . "\app\UpdateManager.ahk", "UTF-8")
+    for one in ["/SILENT", "/NOCANCEL", "/NORESTART", "/UPDATE=1"]
+        T.True(InStr(mgr, one) > 0, "★ 설치 인자에 " . one . " 가 없습니다")
+}
+T.Case("★ 설치 인자가 다시 켜기를 요청한다", "F-214", CaseInstallerRelaunchContract)
 
 ; ★ 토큰은 소스 어디에도 없다. 이 저장소를 복사해 공개할 때 지울 것이
 ;   아예 없어야 한다 (DEC-09).

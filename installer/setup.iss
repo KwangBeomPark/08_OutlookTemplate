@@ -51,7 +51,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startupicon"; Description: "Windows 시작 시 자동 실행 (Run at Windows startup)"; GroupDescription: "시작 옵션 (Startup):"
+; startupicon only decides a FIRST install. On an upgrade the app's own tray toggle
+; owns the startup shortcut, so the existing state is kept (see WantStartupShortcut).
+Name: "startupicon"; Description: "Windows 시작 시 자동 실행 - 처음 설치할 때만, 이후에는 트레이 메뉴에서 (Run at Windows startup - first install only; later from the tray menu)"; GroupDescription: "시작 옵션 (Startup):"
 
 [Files]
 ; Main application executable
@@ -89,12 +91,74 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: 
 [Icons]
 Name: "{userprograms}\Outlook Template\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startupicon
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Check: WantStartupShortcut
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+; The in-app updater closes the app, then runs this installer with
+; /SILENT /NOCANCEL /NORESTART /UPDATE=1 (UpdateManager.InstallerArgs). Bring the app
+; back exactly once. A silent install started by hand (no /UPDATE=1) does not launch it.
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: IsInAppUpdate
 
 [Code]
+var
+  StartupStateKnown: Boolean;
+  WasInstalled: Boolean;
+  HadStartupShortcut: Boolean;
+
+{ True when this installer was started by the app's own updater (/UPDATE=1). }
+function IsInAppUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ True when an earlier installed copy exists (per-user install, so HKCU). }
+function IsUpgradeInstall: Boolean;
+begin
+  Result := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{20A6D8AC-9FED-4282-9292-31F27A293EAE}_is1');
+end;
+
+{ Any startup shortcut the app itself would count as "autostart on"
+  (src\infra\StartupManager.ahk: the current name plus the legacy names). }
+function StartupShortcutExists: Boolean;
+var
+  Dir: String;
+begin
+  Dir := ExpandConstant('{userstartup}') + '\';
+  Result := FileExists(Dir + 'Outlook Template.lnk')
+    or FileExists(Dir + 'OutlookTemplate.lnk')
+    or FileExists(Dir + 'App08_OutlookTemplate.lnk')
+    or FileExists(Dir + 'OutlookDock.lnk')
+    or FileExists(Dir + 'TM_Approval.lnk');
+end;
+
+{ Records both facts BEFORE the installation step: [InstallDelete] removes the old
+  shortcuts, and the uninstall key may already be written by the time [Icons] runs
+  on a first install. PrepareToInstall runs before either. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  WasInstalled := IsUpgradeInstall;
+  HadStartupShortcut := StartupShortcutExists;
+  StartupStateKnown := True;
+  Result := '';
+end;
+
+{ Whether to (re)create the startup shortcut.
+
+  First install: the startupicon task decides.
+  Upgrade: keep what the user has. The app's tray toggle adds and removes this
+  shortcut without the installer knowing, and UsePreviousTasks would otherwise
+  bring back the task choice from the FIRST install - so an update would
+  silently turn autostart back on (or off). Updates are routine now that the
+  app installs them itself, so this has to follow the user's current choice. }
+function WantStartupShortcut: Boolean;
+begin
+  if StartupStateKnown and WasInstalled then
+    Result := HadStartupShortcut
+  else
+    Result := WizardIsTaskSelected('startupicon');
+end;
+
 { Checks that the installed executable can actually be replaced.
 
   CloseApplications=yes closes the running app for us, but the file lock is

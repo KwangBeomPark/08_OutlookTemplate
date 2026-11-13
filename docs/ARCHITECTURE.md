@@ -293,6 +293,11 @@ Cc에 B·C를 넣고, `Safe` 프리셋 지연을 기다린 뒤 HTML 본문을 �
 잃는** 기능이라, 새 엔진을 `Legacy`로 두었던 것과 같은 이유로 켜겠다고 해야 켜진다.
 판단은 `domain/UpdatePlan.ahk`에 전부 모여 있어 네트워크·토큰·서명 없이 검증된다.
 
+1.1.4 ~ 1.3.x 에는 트레이가 릴리즈 페이지만 열어서 업데이트 창이 **아무도 부르지 않는
+코드**였다(§3.1 의 그 위험). 공개 저장소로 옮긴 1.4.0 에 다시 배선했고, 기본값은 그대로
+`Off` 이되 **처음 한 번 묻는다** — 켜는 길이 창 하나뿐이면 사실상 아무도 켜지 않는다.
+켜는 것은 확인뿐이고 설치는 언제나 사용자가 고른다 ([SPEC.md §7.0](SPEC.md)).
+
 **엔진은 하나뿐이다.** 6단계에서 옛 구현(`Config` · `MenuBuilder` · `OutlookForwarder` ·
 `ActionDispatcher` · `ManagerGui` · `CsvReader` · `AtomicSettings`)과 `src/legacy/`의 v0.5
 원본을 지웠고, 그와 함께 `settings.ini`의 `Engine` 키와 모든 분기가 사라졌다. 쓰던 PC의
