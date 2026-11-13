@@ -1,0 +1,153 @@
+﻿# scripts/static-check.ps1 - Static quality and contract checks for OutlookTemplate (App08)
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+
+. (Join-Path $PSScriptRoot "Common.ps1")
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$failures = [Collections.Generic.List[string]]::new()
+
+function Assert-Project {
+    param([bool]$Condition, [string]$Message)
+    if (-not $Condition) {
+        $script:failures.Add($Message)
+    }
+}
+
+Write-Host "Running static quality checks for OutlookTemplate (App08)..." -ForegroundColor Cyan
+
+# 1. PowerShell Script Syntax Verification
+$psScripts = @(
+    (Join-Path $PSScriptRoot "Common.ps1"),
+    (Join-Path $PSScriptRoot "ReleaseSafety.ps1"),
+    (Join-Path $PSScriptRoot "build.ps1"),
+    (Join-Path $PSScriptRoot "sign.ps1"),
+    (Join-Path $PSScriptRoot "release.ps1"),
+    (Join-Path $PSScriptRoot "publish.ps1"),
+    (Join-Path $PSScriptRoot "test_release_safety.ps1"),
+    (Join-Path $PSScriptRoot "Manage-UserData.ps1"),
+    (Join-Path $PSScriptRoot "test_user_data_backup.ps1"),
+    $PSCommandPath
+)
+foreach ($scriptPath in $psScripts) {
+    if (Test-Path -LiteralPath $scriptPath) {
+        $tokens = $null
+        $parseErrors = $null
+        $null = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$parseErrors)
+        Assert-Project ($parseErrors.Count -eq 0) "PowerShell syntax errors in $scriptPath"
+    }
+}
+
+# 2. Git Attributes & EOL Policy
+$gitAttributesPath = Join-Path $repoRoot ".gitattributes"
+$gitAttributes = if (Test-Path -LiteralPath $gitAttributesPath -PathType Leaf) { Get-Content -Raw -LiteralPath $gitAttributesPath } else { "" }
+Assert-Project ($gitAttributes -match '(?m)^\*\s+text=auto\s+eol=lf') ".gitattributes must exist and pin '* text=auto eol=lf'."
+
+# 3. Sensitive Data Leak Check
+#
+# ★ 특정 도메인을 찾지 않는다. 예전에는 사내 도메인을 검사 문자열로 들고 있어서,
+#   **검사기 자신이 가장 큰 유출원**이었다. 게다가 자기 자신과
+#   templates/default_data 를 검사에서 뺀 탓에 영영 못 봤다.
+#
+# 대신 **허용 목록 방식**이다. 이메일 모양을 전부 찾아서, 문서화된 예시용
+# 도메인이 아니면 전부 신고한다. 새 사내 도메인이 들어와도 잡히고,
+# 이 스크립트 자체는 어느 회사 것도 모른다.
+# 사용자 로컬 업무 데이터(data/, OutlookTemplate.ini)는 .gitignore로 격리 보존되며,
+# GitHub에 추적/커밋되는 모든 파일(templates/, src/, scripts/ 등)에 민감 정보가 없는지 검사합니다.
+$trackedFiles = @()
+try {
+    $gitOutput = git -C $repoRoot ls-files --cached --others --exclude-standard 2>$null
+    if ($LASTEXITCODE -eq 0 -and $gitOutput) {
+        $trackedFiles = @($gitOutput | ForEach-Object { Join-Path $repoRoot $_ })
+    }
+} catch {}
+
+if ($trackedFiles.Count -eq 0) {
+    $targetDirs = @("src", "docs", "installer", "scripts", "templates", "tests")
+    $filesToScan = @(Get-ChildItem -Path $repoRoot -File -Exclude "*.exe", "*.zip", "OutlookTemplate.ini")
+    foreach ($dir in $targetDirs) {
+        $dirPath = Join-Path $repoRoot $dir
+        if (Test-Path $dirPath) {
+            $filesToScan += @(Get-ChildItem -Path $dirPath -Recurse -File -Exclude "*.exe", "*.zip" -ErrorAction SilentlyContinue)
+        }
+    }
+    $trackedFiles = @($filesToScan | ForEach-Object { $_.FullName })
+}
+
+# 문서화된 예시용 도메인만 허용한다 (RFC 2606 / RFC 6761 및 이 저장소의 관례).
+$allowedMailDomains = @(
+    'example.com', 'example.org', 'example.net', 'example.invalid',
+    'corp.example', 'probe.invalid'
+)
+$mailPattern = '[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})'
+
+$leaks = @($trackedFiles |
+    Where-Object {
+        (Test-Path -LiteralPath $_ -PathType Leaf) -and
+        ([IO.Path]::GetExtension($_) -notin @('.exe', '.zip', '.ico', '.png'))
+    } |
+    ForEach-Object {
+        $pathToCheck = if ($_ -is [string]) { $_ } else { $_.FullName }
+        $hits = Select-String -LiteralPath $pathToCheck -Pattern $mailPattern -AllMatches -ErrorAction SilentlyContinue
+        foreach ($h in $hits) {
+            foreach ($m in $h.Matches) {
+                $domain = $m.Groups[1].Value.ToLowerInvariant()
+                if ($allowedMailDomains -notcontains $domain) {
+                    "{0}:{1}  {2}" -f (Resolve-Path -Relative $pathToCheck), $h.LineNumber, $m.Value
+                }
+            }
+        }
+    })
+Assert-Project ($leaks.Count -eq 0) ("Non-example email domain in tracked files:`n  " + ($leaks -join "`n  "))
+
+# 4. Version Consistency
+$versionFile = Join-Path $repoRoot "VERSION"
+$version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { "" }
+Assert-Project ($version -match '^\d+\.\d+\.\d+$') "VERSION file must contain valid semantic version (X.Y.Z)."
+$mainSource = Get-Content -LiteralPath (Join-Path $repoRoot 'src\OutlookTemplate.ahk') -Raw
+Assert-Project ($mainSource -match ('(?m)^;@Ahk2Exe-SetVersion\s+' + [regex]::Escape("$version.0") + '\s*$')) 'Compiled file version must match VERSION.'
+
+$issPath = Join-Path $repoRoot "installer\setup.iss"
+if (Test-Path $issPath) {
+    $issContent = Get-Content -Raw $issPath
+    Assert-Project ($issContent -match "AppId=\{\{20A6D8AC-9FED-4282-9292-31F27A293EAE\}") "installer/setup.iss AppId GUID must match standard."
+}
+
+# 5. Core Files Existence
+$requiredFiles = @(
+    "src\OutlookTemplate.ahk",
+    "src\infra\AppPaths.ahk",
+    "src\infra\CsvStore.ahk",
+    "src\app\Repository.ahk",
+    "src\ui\SettingsWindow.ahk",
+    "src\app\UpdateManager.ahk",
+    "scripts\Verify-UpdateInstaller.ps1",
+    "templates\default_data\menuLevel_current.tsv",
+    "templates\default_data\menus_current.tsv",
+    "templates\default_data\emailGroup_current.tsv",
+    "templates\default_data\bodies_current.tsv",
+    "docs\USER_DATA.md",
+    "docs\CODE_MAP.md",
+    ".gitignore"
+)
+foreach ($f in $requiredFiles) {
+    Assert-Project (Test-Path (Join-Path $repoRoot $f)) "Required repository file missing: $f"
+}
+
+# 6. Data availability (local data or default templates must be present)
+$dataAvailable = (Test-Path (Join-Path $repoRoot "data\menus_current.tsv")) -or (Test-Path (Join-Path $repoRoot "templates\default_data\menus_current.tsv"))
+Assert-Project $dataAvailable "Either local data or default_data templates must be present."
+
+if ($failures.Count -gt 0) {
+    Write-Host "`nStatic checks FAILED with $($failures.Count) error(s):" -ForegroundColor Red
+    foreach ($err in $failures) {
+        Write-Host " - $err" -ForegroundColor Red
+    }
+    Exit 1
+}
+
+Write-Host "PASS: All static quality and contract checks passed cleanly." -ForegroundColor Green
+Exit 0

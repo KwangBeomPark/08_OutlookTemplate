@@ -1,0 +1,458 @@
+#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; app/SettingsStore.ahk - 개인 환경설정(UserSetting\settings.ini) 저장소
+;
+; 계층: L2 응용. #Include 를 쓰지 않는다 (조립 루트가 CsvStore.ahk, WindowDriver.ahk 를
+;       이 파일보다 먼저 포함한다). UI 를 참조하지 않고 OS 를 직접 건드리지 않는다.
+;       파일 I/O 는 전부 CsvStore 를 거친다.
+;
+; 설계:
+;   - 선언적 스키마(Schema)가 유일한 진실이다. 설정을 추가할 때는 스키마에 한 줄만 더하면
+;     로드·저장·검증이 모두 된다.
+;   - INI 를 IniRead/IniWrite 로 다루지 않고 텍스트로 직접 파싱한다. 그래야
+;     (1) 모르는 키와 주석을 보존하고 (2) CsvStore 의 인코딩 안전 읽기·원자적 쓰기를
+;     그대로 쓸 수 있다.
+;   - Load 는 관대하다: 잘못된 값은 던지지 않고 클램핑/기본값 복귀 + 경고(Warnings).
+;     Set 은 엄격하다: 잘못된 값이면 던진다 (UI 가 입력 시점에 잡아야 하므로).
+;
+; ★ 안전 (SPEC INV-01):
+;   ForwardKey 는 사용자가 settings.ini 를 손으로 고칠 수 있는 값이다.
+;   "key" 타입은 (1) WindowDriver.IsSendKeystroke 가 참이면 무조건 거부하고
+;   (2) 허용 목록(AllowedKeys)에 있는 값만 받는다. 거부하면 기본값으로 되돌리고
+;   경고를 남긴다. 이 경로로 발송 키가 들어올 수 없다.
+;
+; 한계: 인라인 주석("5 ; 메모")은 값의 일부로 읽힌다. 주석은 한 줄 전체로 쓴다.
+; ==============================================================================
+
+class SettingsStore {
+    ; --------------------------------------------------------------------------
+    ; 스키마. type: "enum" | "int" | "bool" | "string" | "key"
+    ; --------------------------------------------------------------------------
+    static Schema := [
+        ; Engine 키는 6단계에서 사라졌다. 엔진이 하나뿐이라 고를 것이 없다.
+        ; 예전 settings.ini 에 남아 있는 Engine= 줄은 "모르는 키" 로 그대로 보존되고
+        ; 무시된다 (_ParseText 참고). 지우려고 파일을 건드리지 않는다.
+        { key: "Language", section: "General", type: "enum", options: ["ko", "en", "pl"], default: "ko", label: "UI 언어" },
+
+        ; 이관을 마친 뒤 남은 옛 .csv 를 치울지 한 번 묻고, 답을 기억한다.
+        ; 매번 물으면 잔소리다. "아니요" 를 고르셨으면 다시 묻지 않는다.
+        { key: "LegacyTidyAsked", section: "General", type: "bool", default: false, label: "옛 .csv 정리를 물어봤는가" },
+
+        ; 업데이트 (SPEC §7.0 / DEC-07). 업데이터는 하나이고 채널만 고른다.
+        ; ★ 기본값은 Off 다. 업데이트는 고장나면 **고치는 수단까지 같이 잃는** 기능이라
+        ;   켜겠다고 해야 켜진다. 새 엔진을 Legacy 로 두었던 것과 같은 이유다.
+        ; 저장소 이름과 공유 폴더는 설정값이다 - 사내 고유값을 코드에 박지 않는다 (DEC-09).
+        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHubPrivate", "LocalShare"], default: "Off", label: "업데이트 확인 방식" },
+        { key: "Repository", section: "Update", type: "string", default: "", label: "저장소 (소유자/이름)" },
+        { key: "SharePath", section: "Update", type: "string", default: "", label: "공유 폴더 경로" },
+        { key: "CheckIntervalHours", section: "Update", type: "int", min: 0, max: 720, default: 24, label: "확인 간격 (시간)" },
+
+
+        { key: "OutlookProfile", section: "Automation", type: "enum", options: ["NewOutlook"], default: "NewOutlook", label: "Outlook 종류" },
+        { key: "ForwardKey", section: "Automation", type: "key", default: "^f", label: "전달 열기 키" },
+        { key: "TimingPreset", section: "Automation", type: "enum", options: ["Fast", "Balanced", "Safe", "Custom"], default: "Balanced", label: "입력 속도" },
+        { key: "CcToBodyTabs", section: "Automation", type: "int", min: 0, max: 6, default: 2, label: "Cc에서 본문까지 Tab 횟수" },
+        { key: "BccVisibleExtraTab", section: "Automation", type: "int", min: 0, max: 2, default: 0, label: "Bcc 칸이 보일 때 추가 Tab" },
+        { key: "RestoreClipboard", section: "Automation", type: "bool", default: true, label: "클립보드 복원" },
+        ; MultiPressWindowMs 는 두지 않는다.
+        ; 결재 단계 선택은 Win+Shift 를 **누르고 있는 동안** Z 를 반복하는 방식이라
+        ; 수정키를 쥐고 있는 것 자체가 시간 창이다. 별도 타이머를 두면 중복이고,
+        ; 천천히 누르는 사용자를 중간에 끊어버리는 부작용만 생긴다.
+        ; 아무도 읽지 않는 설정은 조정해도 효과가 없어 사용자를 헷갈리게 하므로 남기지 않는다.
+
+        ; Custom 프리셋일 때만 쓰이는 단계별 지연값
+        { key: "ForwardOpenMs", section: "Timing", type: "int", min: 0, max: 60000, default: 900, label: "전달 창 열림 대기" },
+        { key: "FieldPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "붙여넣기 후 대기" },
+        { key: "FieldCommitMs", section: "Timing", type: "int", min: 0, max: 60000, default: 200, label: "수신자 확정 후 대기" },
+        { key: "TabTransitionMs", section: "Timing", type: "int", min: 0, max: 60000, default: 250, label: "칸 이동 후 대기" },
+        { key: "BodyReadyMs", section: "Timing", type: "int", min: 0, max: 60000, default: 600, label: "본문 준비 대기" },
+        { key: "ClipboardRestoreMs", section: "Timing", type: "int", min: 0, max: 60000, default: 800, label: "클립보드 복원 전 대기" }
+    ]
+
+    ; 한 설정의 정의. 없는 키면 "".
+    ;
+    ; ★ 범위(min·max)를 쓰는 쪽이 둘 이상 생겼다 (TabProbe 가 추가 Tab 값을
+    ;   한계 안으로 자른다). 숫자를 저쪽에 베껴 두면 어긋나고, 어긋나면
+    ;   "바꿉니다" 라고 말한 뒤 거부당한다 - 사람은 영문을 모른다.
+    static SpecFor(key) {
+        want := Trim(String(key))
+        for s in SettingsStore.Schema {
+            if (StrCompare(s.key, want, false) = 0)
+                return s
+        }
+        return ""
+    }
+
+    ; "key" 타입이 받는 값. 전달 계열뿐이다. 소문자로 비교하고 이 표기로 저장한다.
+    static AllowedKeys := ["^f", "^+f"]
+
+    ; TimingProfile 이 돌려주는 필드 (= [Timing] 섹션의 키)
+    static TimingKeys := ["ForwardOpenMs", "FieldPasteMs", "FieldCommitMs"
+        , "TabTransitionMs", "BodyReadyMs", "ClipboardRestoreMs"]
+
+    ; 프리셋 표 (소문자 이름 -> 값). Custom 은 여기 없고 [Timing] 을 쓴다.
+    static Presets := Map(
+        "fast", { ForwardOpenMs: 600, FieldPasteMs: 30, FieldCommitMs: 120, TabTransitionMs: 150, BodyReadyMs: 400, ClipboardRestoreMs: 500 },
+        "balanced", { ForwardOpenMs: 900, FieldPasteMs: 50, FieldCommitMs: 200, TabTransitionMs: 250, BodyReadyMs: 600, ClipboardRestoreMs: 800 },
+        "safe", { ForwardOpenMs: 1500, FieldPasteMs: 100, FieldCommitMs: 350, TabTransitionMs: 450, BodyReadyMs: 1000, ClipboardRestoreMs: 1200 }
+    )
+
+    ; --------------------------------------------------------------------------
+    ; 인스턴스 상태
+    ; --------------------------------------------------------------------------
+    _path := ""
+    _values := ""        ; Map(키 -> 검증된 값), 대소문자 무시
+    _lines := []         ; 원본 INI 줄 구조 (모르는 키·주석 보존용)
+    _warnings := []
+    _listeners := []
+
+    __New(iniPath) {
+        this._path := iniPath
+        this._values := Map()
+        this._values.CaseSense := "Off"
+        this._lines := []
+        this._warnings := []
+        this._listeners := []
+        this._ApplyDefaults()
+    }
+
+    ; Load 중 발견한 문제. 항상 사본을 돌려준다.
+    Warnings => this._warnings.Clone()
+
+    ; ==========================================================================
+    ; 1. 스키마 조회
+    ; ==========================================================================
+
+    ; 스키마 항목의 사본. UI 가 라벨·옵션을 읽을 때 쓴다. 없으면 던진다.
+    static Describe(key) {
+        item := SettingsStore._FindItem(key)
+        if !IsObject(item)
+            throw Error("알 수 없는 설정 키: " . key)
+        copy := item.Clone()
+        if item.HasProp("options")
+            copy.options := item.options.Clone()
+        return copy
+    }
+
+    static _FindItem(key) {
+        key := String(key)
+        for entry in SettingsStore.Schema {
+            if (StrLower(entry.key) = StrLower(key))
+                return entry
+        }
+        return ""
+    }
+
+    static _FindItemIn(section, key) {
+        for entry in SettingsStore.Schema {
+            if (StrLower(entry.section) = StrLower(section) && StrLower(entry.key) = StrLower(key))
+                return entry
+        }
+        return ""
+    }
+
+    Has(key) {
+        return IsObject(SettingsStore._FindItem(key))
+    }
+
+    ; ==========================================================================
+    ; 2. 값 접근
+    ; ==========================================================================
+
+    Get(key) {
+        item := SettingsStore._FindItem(key)
+        if !IsObject(item)
+            throw Error("알 수 없는 설정 키: " . key)
+        return this._values[item.key]
+    }
+
+    ; 검증 후 보관한다. 잘못된 값이면 던진다 (클램핑하지 않는다). 파일에는 Save 에서 쓴다.
+    Set(key, value) {
+        item := SettingsStore._FindItem(key)
+        if !IsObject(item)
+            throw Error("알 수 없는 설정 키: " . key)
+        res := SettingsStore._Coerce(item, value, true)
+        if !res.ok
+            throw Error(item.key . ": " . res.msg)
+        this._values[item.key] := res.value
+    }
+
+    ; 현재 입력 속도 프로필. 프리셋이 Custom 이 아니면 [Timing] 값은 무시한다.
+    TimingProfile() {
+        preset := StrLower(String(this.Get("TimingPreset")))
+        profile := {}
+        if (preset != "custom" && SettingsStore.Presets.Has(preset)) {
+            src := SettingsStore.Presets[preset]
+            for name in SettingsStore.TimingKeys
+                profile.%name% := src.%name%
+            return profile
+        }
+        for name in SettingsStore.TimingKeys
+            profile.%name% := this.Get(name)
+        return profile
+    }
+
+    ; Save 후 호출할 콜백 등록. 콜백은 (settingsStore) 를 받는다.
+    OnChanged(callback) {
+        if !HasMethod(callback)
+            throw Error("OnChanged: 호출할 수 있는 콜백이 아닙니다.")
+        this._listeners.Push(callback)
+    }
+
+    ; ==========================================================================
+    ; 3. 로드
+    ; ==========================================================================
+
+    ; 파일이 없으면 전부 기본값이다. 파일을 만들지는 않는다.
+    ; 인코딩이 불확실하면 CsvStore.ReadText 가 던진다 - 그대로 전파한다
+    ; (읽지 못한 파일을 기본값으로 덮어쓰는 사고를 막기 위해).
+    Load() {
+        this._warnings := []
+        this._lines := []
+        this._ApplyDefaults()
+
+        if !FileExist(this._path)
+            return
+
+        text := CsvStore.ReadText(this._path)
+        this._ParseText(text)
+    }
+
+    _ApplyDefaults() {
+        for item in SettingsStore.Schema
+            this._values[item.key] := item.default
+    }
+
+    _ParseText(text) {
+        if (SubStr(text, 1, 1) = Chr(0xFEFF))
+            text := SubStr(text, 2)
+
+        section := ""
+        for rawLine in StrSplit(text, "`n") {
+            line := RTrim(rawLine, "`r")
+            trimmed := Trim(line)
+
+            if (trimmed = "") {
+                this._lines.Push({ t: "blank", sec: section, text: "" })
+                continue
+            }
+            first := SubStr(trimmed, 1, 1)
+            if (first = Chr(59) || first = "#") {
+                this._lines.Push({ t: "comment", sec: section, text: line })
+                continue
+            }
+            if (first = "[" && SubStr(trimmed, -1) = "]") {
+                section := Trim(SubStr(trimmed, 2, StrLen(trimmed) - 2))
+                this._lines.Push({ t: "section", sec: section, text: line })
+                continue
+            }
+            eq := InStr(trimmed, "=")
+            if (!eq) {
+                ; 해석할 수 없는 줄도 버리지 않고 보존한다
+                this._lines.Push({ t: "raw", sec: section, text: line })
+                continue
+            }
+            k := Trim(SubStr(trimmed, 1, eq - 1))
+            v := Trim(SubStr(trimmed, eq + 1))
+
+            item := SettingsStore._FindItemIn(section, k)
+            if !IsObject(item) {
+                ; 모르는 키: 값은 건드리지 않고 그대로 보존한다
+                this._lines.Push({ t: "kv", sec: section, key: k, known: false, text: line })
+                continue
+            }
+
+            this._lines.Push({ t: "kv", sec: section, key: item.key, known: true, text: line })
+            res := SettingsStore._Coerce(item, v, false)
+            this._values[item.key] := res.value
+            if (res.msg != "")
+                this._warnings.Push("[" . item.section . "] " . item.key . ": " . res.msg)
+        }
+    }
+
+    ; ==========================================================================
+    ; 4. 저장
+    ; ==========================================================================
+
+    ; 기존 파일을 원자적으로 교체한다. 그 뒤 OnChanged 콜백을 부른다.
+    Save() {
+        text := this.ToIniText()
+        CsvStore.WriteTextAtomic(this._path, text)
+
+        for cb in this._listeners {
+            try {
+                cb.Call(this)
+            } catch as err {
+                ; 콜백 실패가 저장 자체를 깨면 안 된다. 조용히 넘기지 않고 경고로 남긴다.
+                this._warnings.Push("OnChanged 콜백 오류: " . err.Message)
+            }
+        }
+    }
+
+    ; 저장할 INI 문자열. 원본의 주석·모르는 키·순서를 보존하고, 아는 키는 현재 값으로 바꾼다.
+    ; 파일에 없던 아는 키는 해당 섹션 끝(섹션이 없으면 파일 끝)에 추가한다.
+    ToIniText() {
+        out := []
+        written := Map()
+        written.CaseSense := "Off"
+
+        for ln in this._lines {
+            if (ln.t = "kv" && ln.known) {
+                id := ln.sec . "|" . ln.key
+                if written.Has(id)
+                    continue                      ; 중복 키는 첫 줄만 남긴다
+                written[id] := true
+                known := SettingsStore._FindItemIn(ln.sec, ln.key)
+                out.Push({ t: "kv", sec: ln.sec, text: ln.key . "=" . SettingsStore._Format(known, this._values[ln.key]) })
+            } else {
+                out.Push({ t: ln.t, sec: ln.sec, text: ln.text })
+            }
+        }
+
+        if (out.Length = 0)
+            out.Push({ t: "comment", sec: "", text: Chr(59) . " Outlook Template 개인 환경설정" })
+
+        ; 파일에 없던 아는 키를 섹션별로 추가 (스키마 순서)
+        for item in SettingsStore.Schema {
+            if written.Has(item.section . "|" . item.key)
+                continue
+            entry := { t: "kv", sec: item.section, text: item.key . "=" . SettingsStore._Format(item, this._values[item.key]) }
+            at := SettingsStore._LastIndexOfSection(out, item.section)
+            if (at > 0) {
+                out.InsertAt(at + 1, entry)
+            } else {
+                if (out.Length > 0 && out[out.Length].t != "blank")
+                    out.Push({ t: "blank", sec: "", text: "" })
+                out.Push({ t: "section", sec: item.section, text: "[" . item.section . "]" })
+                out.Push(entry)
+            }
+            written[item.section . "|" . item.key] := true
+        }
+
+        result := ""
+        for ln in out
+            result .= ln.text . "`r`n"
+        return result
+    }
+
+    ; 섹션 머리글 또는 키 줄 중 마지막 위치. 없으면 0.
+    static _LastIndexOfSection(arr, section) {
+        last := 0
+        inSection := false
+        for i, ln in arr {
+            if (ln.t = "section")
+                inSection := (StrLower(ln.sec) = StrLower(section))
+            if (inSection && (ln.t = "section" || ln.t = "kv"))
+                last := i
+        }
+        return last
+    }
+
+    ; INI 에 쓸 문자열. AHK 의 true/false 는 1/0 이라 값만으로는 bool 을 구별할 수 없으므로
+    ; 스키마 type 으로 판단한다.
+    static _Format(item, value) {
+        if (item.type = "bool")
+            return value ? "1" : "0"
+        return String(value)
+    }
+
+    ; ==========================================================================
+    ; 5. 검증. 순수 함수: 상태를 바꾸지 않는다.
+    ;
+    ; strict=false (Load): 범위 밖 int 는 클램핑, 나머지는 기본값 복귀. 항상 value 를 준다.
+    ; strict=true  (Set) : 어느 쪽이든 ok=false 로 알린다 (호출자가 던진다).
+    ; 반환: { ok, value, msg }  - msg 가 비어 있지 않으면 경고 대상이다.
+    ; ==========================================================================
+    static _Coerce(item, raw, strict) {
+        kind := item.type
+        if (kind = "int")
+            return SettingsStore._CoerceInt(item, raw, strict)
+        if (kind = "bool")
+            return SettingsStore._CoerceBool(item, raw, strict)
+        if (kind = "enum")
+            return SettingsStore._CoerceEnum(item, raw, strict)
+        if (kind = "key")
+            return SettingsStore._CoerceKey(item, raw, strict)
+        if (kind = "string")
+            return SettingsStore._CoerceString(item, raw, strict)
+        throw Error("스키마 오류: 알 수 없는 type '" . kind . "' (" . item.key . ")")
+    }
+
+    static _Reject(item, strict, msg) {
+        if strict
+            return { ok: false, value: item.default, msg: msg }
+        return { ok: true, value: item.default, msg: msg . " - 기본값 '" . SettingsStore._Format(item, item.default) . "' 사용" }
+    }
+
+    static _CoerceInt(item, raw, strict) {
+        s := Trim(String(raw))
+        if !RegExMatch(s, "^[+-]?\d+$")
+            return SettingsStore._Reject(item, strict, "숫자가 아닌 값 '" . s . "'")
+
+        neg := (SubStr(s, 1, 1) = "-")
+        digits := LTrim(s, "+-")
+        digits := LTrim(digits, "0")
+        lo := item.min
+        hi := item.max
+
+        ; 자리수가 너무 길면 정수 변환이 넘칠 수 있으므로 방향만 보고 경계로 보낸다
+        if (StrLen(digits) > 9) {
+            val := neg ? lo : hi
+            tooLong := true
+        } else {
+            val := (digits = "") ? 0 : Integer(digits)
+            if neg
+                val := -val
+            tooLong := false
+        }
+
+        if (tooLong || val < lo || val > hi) {
+            clamped := (val < lo) ? lo : (val > hi ? hi : val)
+            msg := "범위(" . lo . "~" . hi . ")를 벗어난 값 '" . s . "'"
+            if strict
+                return { ok: false, value: item.default, msg: msg }
+            return { ok: true, value: clamped, msg: msg . " - " . clamped . " 로 조정" }
+        }
+        return { ok: true, value: val, msg: "" }
+    }
+
+    static _CoerceBool(item, raw, strict) {
+        s := StrLower(Trim(String(raw)))
+        if (s = "1" || s = "true" || s = "yes")
+            return { ok: true, value: true, msg: "" }
+        if (s = "0" || s = "false" || s = "no")
+            return { ok: true, value: false, msg: "" }
+        return SettingsStore._Reject(item, strict, "true/false 로 읽을 수 없는 값 '" . s . "'")
+    }
+
+    static _CoerceEnum(item, raw, strict) {
+        s := Trim(String(raw))
+        for opt in item.options {
+            if (StrLower(opt) = StrLower(s))
+                return { ok: true, value: opt, msg: "" }     ; 목록의 표기로 정규화
+        }
+        return SettingsStore._Reject(item, strict, "허용 목록에 없는 값 '" . s . "'")
+    }
+
+    ; ★ 안전: 발송 키는 무조건 거부하고, 허용 목록 밖도 거부한다.
+    static _CoerceKey(item, raw, strict) {
+        s := Trim(String(raw))
+        if WindowDriver.IsSendKeystroke(s)
+            return SettingsStore._Reject(item, strict, "발송 키로 해석되는 값 '" . s . "' (거부)")
+        low := StrLower(s)
+        for allowed in SettingsStore.AllowedKeys {
+            if (low = allowed)
+                return { ok: true, value: allowed, msg: "" }
+        }
+        return SettingsStore._Reject(item, strict, "허용되지 않는 키 '" . s . "'")
+    }
+
+    static _CoerceString(item, raw, strict) {
+        s := Trim(String(raw))
+        ; 줄바꿈이 들어가면 INI 구조가 깨진다
+        if (InStr(s, "`n") || InStr(s, "`r"))
+            return SettingsStore._Reject(item, strict, "줄바꿈이 들어 있는 값")
+        return { ok: true, value: s, msg: "" }
+    }
+}

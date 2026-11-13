@@ -1,0 +1,2000 @@
+﻿#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; src/ui/SettingsWindow.ahk  (L3 UI)
+; 설정 화면: 지금 돌고 있는 설정을 보여주고, 통합문서를 열고 읽어 들이고,
+; 스냅샷에서 되돌린다. 본문 HTML 과 이 PC 설정은 여기서 고친다 (SPEC.md §6)
+;
+; ★ 1.3.0 부터 **표는 여기서 고치지 않는다.** 네 표의 원본은 통합문서
+;   (UserSetting\AppSetting.xlsx · 1.3.0 에서는 설정.xlsx) 다. 그래서 [저장] 도
+;   되돌리기(undo)도 없다.
+;   (이 머리 주석은 한동안 옛 편집 화면을 설명하고 있었다 - "디스크 쓰기는 [저장]
+;    한 곳뿐" 이라고. 1.3.0 SPEC 6장을 다시 쓰다 고쳤다.)
+;
+; 이 창이 하는 일은 **보여주고 누르는 것뿐**이다. 판단은 다른 곳에 있다.
+;   - 들여놓을 수 있는가          app/CandidateCheck.ahk (읽어오기·되돌리기가 함께 쓴다)
+;   - 네 표를 함께 갈아 끼우기     app/SettingsPublisher.ahk (끊기면 다음 시작에 마저 한다)
+;   - 통합문서 읽기·만들기         app/WorkbookService.ahk -> infra/ExcelBridge.ahk
+;   - 되돌리기 계획                app/SnapshotRestore.ahk
+;
+; - #Include 도 전역 변수도 없다. 조립 루트가 포함한다
+; - Build*Table 은 static 순수 함수다. 창을 띄우지 않고 내용만 검증할 수 있다
+; - 디스크 쓰기는 두 길뿐이다:
+;     표 네 장   _Publish -> SettingsPublisher.Publish
+;     본문 HTML  _WriteBodyHtml (서식 가져오기도 여기를 지난다 - 시험이 쓰기 호출을 센다)
+;   이 PC 설정(settings.ini)은 SettingsStore 가 따로 쓴다
+; - 바깥 프로그램 실행은 주입받은 ShellRunner 로만 한다 (경로 이탈을 거기서 막는다)
+; - 매개변수 이름은 타입 이름과 겹치지 않게 짓는다 (ses / cat / mrow / lvl). ARCH §5-2
+; ==============================================================================
+
+class SettingsWindow {
+    ; --- 상수 ---
+    static SepText := "──────── 구분선 ────────"
+    static NotUsedText := "(안 씀)"
+    static NoBodyText := "(본문 없음)"
+    static OffMark := "꺼짐"
+    static OnMark := "켜짐"
+
+    static ActionLabels := Map(
+        "forward", "전달",
+        "pastesnippet", "상용구 삽입",
+        "openurl", "URL 열기",
+        "runcommand", "명령 실행"
+    )
+
+    ; 화면에서 고를 수 있는 동작. 명령 실행은 설정 화면에서 만들 수 없게 둔다
+    ; (SPEC NG-05: 설정만 고쳐서 임의 명령이 도는 길을 만들지 않는다).
+    ; 탭 번호. 트레이가 특정 탭을 바로 열 때 쓴다 (Show 의 tabIndex).
+    static TabMenus := 1
+    static TabGroups := 2
+    static TabBodies := 3
+    static TabSettings := 4
+
+    static ActionChoices := ["forward", "pastesnippet", "openurl"]
+
+    static ActionLabel(action) {
+        a := StrLower(Trim(action))
+        if (a = "")
+            a := "forward"
+        return SettingsWindow.ActionLabels.Has(a) ? SettingsWindow.ActionLabels[a] : a
+    }
+
+    ; 전달 열기 키. settings.ini 에는 `^f` 로 적히지만 화면에는 사람이 읽는 이름으로 띄운다.
+    ; 허용 목록 자체는 SettingsStore.AllowedKeys 가 정본이다 (여기서 늘리지 않는다).
+    static KeyLabels := Map("^f", "Ctrl + F", "^+f", "Ctrl + Shift + F")
+
+    static KeyLabel(key) {
+        k := StrLower(Trim(key))
+        return SettingsWindow.KeyLabels.Has(k) ? SettingsWindow.KeyLabels[k] : k
+    }
+
+    static KeyFromLabel(label) {
+        for k, text in SettingsWindow.KeyLabels {
+            if (text == label)
+                return k
+        }
+        return Trim(label)
+    }
+
+    ; 화면에 띄울 전달 키 목록. 허용 목록에서 만들어 둘이 어긋날 수 없게 한다.
+    static KeyChoices() {
+        out := []
+        for k in SettingsStore.AllowedKeys
+            out.Push(SettingsWindow.KeyLabel(k))
+        return out
+    }
+
+    ; 받는 사람·참조를 실제로 쓰는 동작인가 (PreviewWindow 와 같은 규칙)
+    static UsesRecipients(action) {
+        a := StrLower(Trim(action))
+        return (a = "" || a = "forward")
+    }
+
+    ; ==========================================================================
+    ; 순수 함수 (GUI 없음, 디스크 없음, 입력을 바꾸지 않음)
+    ; ==========================================================================
+
+    ; 한 누름 횟수의 메뉴 줄을 표로 만든다.
+    ; Index 는 EditSession 안의 위치다. 화면 줄 번호와 절대 섞지 않는다.
+    static BuildMenuTable(ses, seq) {
+        out := []
+        if (!IsObject(ses))
+            return out
+        no := 0
+        for e in ses.RowsForSeq(seq) {
+            mrow := e.Row
+            no++
+            if mrow.IsGroupSeparator {
+                out.Push({ Index: e.Index, No: no, Level1: SettingsWindow.SepText,
+                    Level2: "", Action: "", To: "", Cc: "", Body: "",
+                    Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
+                continue
+            }
+            if mrow.IsItemSeparator {
+                out.Push({ Index: e.Index, No: no, Level1: mrow.Level1,
+                    Level2: SettingsWindow.SepText, Action: "", To: "", Cc: "", Body: "",
+                    Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
+                continue
+            }
+
+            act := mrow.ActionName
+            usesTo := SettingsWindow.UsesRecipients(act)
+            bodyText := mrow.HasBody ? Trim(mrow.BodyId) : SettingsWindow.NoBodyText
+
+            out.Push({
+                Index: e.Index, No: no,
+                Level1: mrow.Level1,
+                Level2: mrow.Level2,
+                Action: SettingsWindow.ActionLabel(act),
+                To: usesTo ? mrow.ToGroups : SettingsWindow.NotUsedText,
+                Cc: usesTo ? mrow.CcGroups : SettingsWindow.NotUsedText,
+                Body: bodyText,
+                Note: (act = "openurl" || act = "runcommand")
+                    ? Trim(mrow.Target . "  " . mrow.Note)
+                    : mrow.Note,
+                Enabled: mrow.IsEnabled, IsSep: false })
+        }
+        return out
+    }
+
+    ; 그룹 목록. 인원수와 "메뉴에서 몇 곳이 쓰는가" 를 함께 보여준다.
+    ; 쓰임이 0 인 그룹은 지워도 안전하다는 뜻이고, 1 이상이면 이름 바꾸기가
+    ; menus_current.tsv 를 함께 고친다는 뜻이다.
+    static BuildGroupTable(ses) {
+        out := []
+        if (!IsObject(ses))
+            return out
+        for gid in ses.GroupIdList() {
+            members := ses.GroupMembers(gid)
+            active := 0
+            for e in members {
+                if (e.Row.IsEnabled)
+                    active++
+            }
+            out.Push({ GroupId: gid, Count: members.Length, Active: active,
+                UsedCount: ses.GroupUsage(gid).Length })
+        }
+        return out
+    }
+
+    static BuildMemberTable(ses, groupId) {
+        out := []
+        if (!IsObject(ses))
+            return out
+        for e in ses.GroupMembers(groupId) {
+            out.Push({ Index: e.Index, Email: e.Row.Email, Name: e.Row.PersonName,
+                Note: e.Row.Note, Enabled: e.Row.IsEnabled })
+        }
+        return out
+    }
+
+    static BuildBodyTable(ses) {
+        out := []
+        if (!IsObject(ses))
+            return out
+        for idx, bod in ses.Bodies {
+            out.Push({ Index: idx, BodyId: bod.BodyId, Name: bod.Name,
+                FileName: bod.FileName, UsedCount: ses.BodyUsage(bod.BodyId).Length,
+                Enabled: bod.IsEnabled })
+        }
+        return out
+    }
+
+    static LevelLabel(lvl) {
+        if (!IsObject(lvl))
+            return ""
+        txt := String(lvl.Seq) . "번 누름 - " . lvl.Name
+        if (!lvl.IsEnabled)
+            txt .= "  (" . SettingsWindow.OffMark . ")"
+        return txt
+    }
+
+    ; "20261108143000" -> "2026-11-08 14:30"
+    static StampText(stamp) {
+        s := Trim(String(stamp))
+        if (StrLen(s) < 12)
+            return (s = "") ? "(시간 모름)" : s
+        return SubStr(s, 1, 4) . "-" . SubStr(s, 5, 2) . "-" . SubStr(s, 7, 2)
+            . " " . SubStr(s, 9, 2) . ":" . SubStr(s, 11, 2)
+    }
+
+
+    static StatusLine(res) {
+        if (!IsObject(res))
+            return ""
+        ; ★ 이 창에는 [저장] 이 없다 (1.3.0). 그래서 "저장할 수 있다/없다" 고 말하지
+        ;   않는다 - 누를 데가 없는 버튼을 가리키게 된다. 지금 돌고 있는 설정의 상태와
+        ;   고치는 곳(통합문서)을 말한다.
+        if (res.Errors.Length = 0 && res.Warnings.Length = 0)
+            return "문제 없습니다."
+        if (res.Errors.Length > 0)
+            return "오류 " . res.Errors.Length . "개 · 경고 " . res.Warnings.Length
+                . "개 — [검증] 을 눌러 보세요. 고치는 곳은 통합문서입니다."
+        return "경고 " . res.Warnings.Length . "개 — 동작은 합니다. [검증] 으로 확인해 보세요."
+    }
+
+
+    ; ==========================================================================
+    ; 인스턴스 상태
+    ; ==========================================================================
+    _repo := ""
+    _ses := ""
+    _dataDir := ""
+    _clip := ""
+    _shell := ""
+    _onApplied := ""
+    _settings := ""      ; SettingsStore (이 PC 설정 탭)
+    _composer := ""      ; ComposerBridge (Tab 이동 테스트에서만 쓴다)
+
+    ; 창 제목에 붙일 버전. L3 는 전역을 읽지 않으므로 조립 루트가 넣어 준다.
+    ; 비어 있으면 제목에 아무것도 붙지 않는다 (테스트와 옛 호출자가 그렇다).
+    _version := ""
+
+    ; 알림 창 대신 글을 받아 가는 자리. 테스트만 채운다 (MGR-19).
+    ; 이것이 없으면 "바뀐 것이 없습니다" 같은 길은 MsgBox 때문에 영영 테스트할 수
+    ; 없다 — 그렇게 아무도 안 걸어본 길에서 결함이 두 번 연속으로 나갔다.
+    _notify := ""
+
+    ; 예/아니요 질문에 대신 답하는 자리. 테스트만 채운다 (MGR-22).
+    ; (text, title) -> true(예) / false(아니요)
+    _confirm := ""
+
+    _gui := ""
+    _tab := ""
+    _ddLevel := ""
+    _lvMenu := ""
+    _lvGroup := ""
+    _lvMember := ""
+    _lvBody := ""
+    _status := ""
+
+    ; 화면 줄 -> EditSession 안의 위치.
+    _menuIdx := []
+    _memberIdx := []
+    _bodyIdx := []
+    _groupIds := []
+    _seqList := []
+    _setCtrls := Map()       ; 설정 키 -> 컨트롤
+
+    ; 가장 최근에 _SnapshotLive() 가 돌려준 것. 완료 메시지가 **떴을 때만**
+    ; 떴다고 말하려면 이것을 보고 말해야 한다.
+    _lastSnapshot := ""
+
+    ; ★★ **"디스크가 창과 다른가" 를 재는 기준이 사라졌다.** 그럴 필요가 없어졌다.
+    ;
+    ;    전에는 이 창도 표를 고쳤기 때문에, 저장할 때 "그 사이 엑셀이 파일을 바꿨나"
+    ;    를 재야 했다. 그 기준을 잘못 잡아서 **평소 저장마다 "지금 저장하면
+    ;    사라집니다" 가 뜨고, 기본 단추가 디스크 다시 읽기여서 엔터 한 번에 방금
+    ;    고친 것이 버려지던** 결함이 있었다 (_DiskChangeSummary).
+    ;
+    ;    이제 표를 고치는 곳이 통합문서 하나이므로 **겨룰 상대가 없다.** 기준도,
+    ;    그 물음도, 그 결함이 살던 자리도 함께 없어졌다. 줄 수를 줄인 것이 아니라
+    ;    버그의 한 종류를 없앤 것이다.
+
+    ; 창 제목. 버전을 알면 괄호로 붙인다 - 어느 판을 보고 있는지 창만 보고 알 수 있다.
+    static WindowTitle(version := "") {
+        v := Trim(String(version))
+        return (v = "") ? "Outlook Template 설정" : ("Outlook Template 설정 (v" . v . ")")
+    }
+
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Composer, Notify, Version }
+    __New(deps) {
+        this._notify := deps.HasProp("Notify") ? deps.Notify : ""
+        this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
+        this._repo := deps.HasProp("Repo") ? deps.Repo : ""
+        this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
+        this._clip := deps.HasProp("Clip") ? deps.Clip : ""
+        this._shell := deps.HasProp("Shell") ? deps.Shell : ""
+        this._onApplied := deps.HasProp("OnApplied") ? deps.OnApplied : ""
+        this._settings := deps.HasProp("Settings") ? deps.Settings : ""
+        this._composer := deps.HasProp("Composer") ? deps.Composer : ""
+        this._version := deps.HasProp("Version") ? Trim(String(deps.Version)) : ""
+        this._setCtrls := Map()
+        this._setCtrls.CaseSense := "Off"
+    }
+
+    ; ==========================================================================
+    ; 창 띄우기
+    ; ==========================================================================
+    ; display := false 는 테스트용이다. 컨트롤을 전부 만들고 자료까지 채우되
+    ; 창을 띄우지 않는다. 설정 화면은 사람이 눌러야 하므로, 화면 없이 검증할 수
+    ; 있는 최대치가 이것이다 — 레이아웃 오타와 자료 채우기 오류는 전부 잡힌다.
+    ;
+    ; tabIndex 가 1 이상이면 그 탭을 펼친 채로 연다. 트레이가 "클립보드 서식을
+    ; 본문에 저장" 처럼 특정 탭의 기능을 가리킬 때 쓴다 — 기능을 트레이에 복제하는
+    ; 대신 그 기능이 사는 자리를 열어 준다. 구현이 하나면 어긋날 자리도 없다.
+    Show(display := true, tabIndex := 0) {
+        if (this._gui != "") {
+            try {
+                if display {
+                    this._gui.Show()
+                    WinActivate("ahk_id " . this._gui.Hwnd)
+                }
+                this._GoToTab(tabIndex)
+                return
+            }
+        }
+
+        try {
+            this._ses := this._repo.OpenDraft()
+        } catch as err {
+            MsgBox("설정을 읽지 못해 설정 화면을 열 수 없습니다.`n`n" . err.Message,
+                "Outlook Template", "Icon!")
+            return
+        }
+
+        this._Build()
+        this.RefreshAll()
+        this._GoToTab(tabIndex)
+        if display
+            this._gui.Show()
+    }
+
+    ; 0 이하면 지금 탭을 그대로 둔다.
+    _GoToTab(tabIndex) {
+        if (tabIndex < 1 || this._tab = "")
+            return
+        try this._tab.Value := tabIndex
+    }
+
+    ; 묻지 않고 닫는다 (테스트와 비상 종료용). 저장하지 않은 변경은 버린다.
+    Destroy() {
+        try this._gui.Destroy()
+        this._gui := ""
+        this._ses := ""
+    }
+
+    ; 테스트가 들여다볼 수 있는 현재 상태. 화면을 띄우지 않고 확인하기 위한 것이다.
+    Session => this._ses
+    MenuRowCount => this._menuIdx.Length
+    GroupRowCount => this._groupIds.Length
+    MemberRowCount => this._memberIdx.Length
+    BodyRowCount => this._bodyIdx.Length
+    StatusText => (this._status = "") ? "" : this._status.Value
+
+    _Build() {
+        g := Gui("-MaximizeBox", SettingsWindow.WindowTitle(this._version))
+        g.SetFont("s9", "Segoe UI")
+        g.MarginX := 0
+        g.MarginY := 0
+        this._gui := g
+        g.OnEvent("Close", (*) => this._OnClose())
+        g.OnEvent("Escape", (*) => this._OnClose())
+
+        tabs := ["  메뉴 구성  ", "  수신자 그룹  ", "  이메일 본문  "]
+        if IsObject(this._settings)
+            tabs.Push("  이 PC 설정  ")
+        this._tab := g.Add("Tab3", "x10 y10 w950 h640", tabs)
+
+        this._BuildTabMenus(g)
+        this._BuildTabGroups(g)
+        this._BuildTabBodies(g)
+        if IsObject(this._settings)
+            this._BuildTabSettings(g)
+
+        this._tab.UseTab()
+        this._status := g.Add("Text", "x22 y664 w290 h22 +0x200", "")
+
+        ; ★★ 아래 줄이 이 판의 전부다.
+        ;
+        ;    표를 고치는 곳은 **통합문서 하나**다. 그래서 [저장] 이 없다 - 저장할
+        ;    작업 사본이 없기 때문이다. [읽어오기] 가 검증하고, 무엇이 달라지는지
+        ;    보여주고, 받아들이면 그 자리에서 네 장을 함께 기록한다. 한 걸음이다.
+        ;
+        ;    [되돌리기] 도 없다. 작업 사본이 없으니 되돌릴 것이 없다. 되돌리기는
+        ;    **스냅샷에서 복원**하는 일이 됐다 - 그것이 유일한 그물이다.
+        this._Btn(g, "x318 y660 w132 h28", "엑셀에서 편집하기", (*) => this._EditInExcel())
+        this._Btn(g, "x454 y660 w132 h28", "엑셀에서 읽어오기", (*) => this._ImportFromExcel())
+        this._Btn(g, "x590 y660 w152 h28", "스냅샷에서 되돌리기", (*) => this._RestoreSnapshot())
+        this._Btn(g, "x746 y660 w70 h28", "스냅샷", (*) => this._OpenSnapshotsFolder())
+        this._Btn(g, "x820 y660 w60 h28", "검증", (*) => this._ShowValidation())
+        this._Btn(g, "x884 y660 w70 h28", "닫기", (*) => this._OnClose())
+    }
+
+    _Btn(g, opts, text, handler) {
+        b := g.Add("Button", opts, text)
+        b.OnEvent("Click", handler)
+        return b
+    }
+
+    ; --------------------------------------------------------------------------
+    ; 탭 1: 메뉴 구성
+    ; --------------------------------------------------------------------------
+    _BuildTabMenus(g) {
+        this._tab.UseTab(1)
+
+        g.Add("Text", "x25 y46 w70 h24 +0x200", "누름 횟수:")
+        this._ddLevel := g.Add("DropDownList", "x95 y44 w300", [])
+        this._ddLevel.OnEvent("Change", (*) => this.RefreshMenus())
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y76 w900 h18",
+            "Z 를 몇 번 누르면 나오는 메뉴인지 고릅니다. 한 줄이 받는 사람 · 참조 · 본문을 직접 적으므로, 단계에서 물려받는 것은 없습니다.")
+        g.SetFont("s9 c000000")
+
+        ; ★ 읽기 전용이다. **지금 돌고 있는 설정**을 보는 창이고, 고치는 곳은
+        ;   통합문서다. '쓰임' 같은 셈과 검증 오류의 줄 위치는 여기서만 보인다.
+        this._lvMenu := g.Add("ListView", "x25 y98 w910 h400 Grid -Multi ReadOnly",
+            ["순서", "1단 메뉴", "2단 메뉴", "동작", "받는 사람", "참조", "본문", "비고/대상"])
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y508 w910 h34",
+            "이 목록은 지금 쓰이고 있는 설정입니다. 고치시려면 아래 [엑셀에서 편집하기] 를 누르세요.`n"
+            . "엑셀에서 저장하고 닫은 뒤 [엑셀에서 읽어오기] 를 누르시면, 무엇이 달라지는지 먼저 보여드립니다.")
+        g.SetFont("s9 c000000")
+    }
+
+    ; --------------------------------------------------------------------------
+    ; 탭 2: 수신자 그룹
+    ; --------------------------------------------------------------------------
+    _BuildTabGroups(g) {
+        this._tab.UseTab(2)
+
+        g.SetFont("s9 bold")
+        g.Add("Text", "x25 y46 w300 h20", "그룹")
+        g.Add("Text", "x340 y46 w590 h20", "이 그룹에 들어 있는 사람")
+        g.SetFont("s9 norm")
+
+        this._lvGroup := g.Add("ListView", "x25 y68 w300 h430 Grid -Multi ReadOnly",
+            ["그룹 ID", "인원", "쓰임"])
+        this._lvGroup.OnEvent("ItemSelect", (*) => this.RefreshMembers())
+
+        this._lvMember := g.Add("ListView", "x340 y68 w595 h430 Grid -Multi ReadOnly",
+            ["이메일", "이름", "비고", "상태"])
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y510 w910 h32",
+            "'쓰임' 은 메뉴에서 이 그룹을 쓰는 줄의 수입니다. 0 이면 지워도 안전하고, 1 이상이면 그룹 이름을 바꿀 때 메뉴 쪽 참조도 함께 바꿔 주셔야 합니다.`n"
+            . "담당자가 바뀌면 메뉴를 고치지 말고 통합문서의 emailGroup 시트에서 주소만 바꾸세요. 그 그룹을 쓰는 모든 줄이 한 번에 따라옵니다.")
+        g.SetFont("s9 c000000")
+    }
+
+    ; --------------------------------------------------------------------------
+    ; 탭 3: 이메일 본문
+    ; --------------------------------------------------------------------------
+    _BuildTabBodies(g) {
+        this._tab.UseTab(3)
+
+        ; ★ 본문 **표**는 읽기 전용이다 (통합문서의 bodies 시트에서 고친다).
+        ;   그런데 **본문 글(HTML)은 통합문서에 들어가지 않는다** - 파일이기 때문이다.
+        ;   그래서 아래 네 버튼은 **반드시 남는다.** 이것까지 없애면 본문을 고칠 길이
+        ;   아예 사라진다.
+        this._lvBody := g.Add("ListView", "x25 y46 w910 h404 Grid -Multi ReadOnly",
+            ["본문 ID", "이름", "HTML 파일", "쓰임", "상태"])
+
+        this._Btn(g, "x25 y470 w140 h28", "미리 보기 (브라우저)", (*) => this._PreviewBody())
+        this._Btn(g, "x169 y470 w110 h28", "HTML 직접 수정", (*) => this._EditBodyHtml())
+        this._Btn(g, "x283 y470 w110 h28", "편집기로 열기", (*) => this._EditBodyFile())
+        this._Btn(g, "x397 y470 w220 h28", Chr(0x2605) . " Outlook 서식 그대로 가져오기",
+            (*) => this._ImportBodyFromClipboard())
+        this._Btn(g, "x621 y470 w110 h28", "설정 폴더 열기", (*) => this._OpenDataDir())
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y506 w910 h100",
+            Chr(0x2605) . " Outlook 에서 본문을 원하는 서식으로 꾸민 뒤 Ctrl+C 로 복사하고, 고른 본문을 선택한 채 이 버튼을 누르면"
+            . " 그 서식이 그대로 HTML 파일로 저장됩니다. 가장 쉬운 길입니다.`n`n"
+            . "'미리 보기' 는 브라우저로 여는 것이라 Outlook 과 똑같이 보이지는 않습니다. 글자색 · 표 · 굵기 정도를 확인하는 용도입니다.`n"
+            . "'쓰임' 이 1 이상인 본문은 지울 수 없습니다. 먼저 그 메뉴 줄의 본문을 바꿔주세요.`n"
+            . "본문 ID 는 짧고 바뀌지 않는 이름(BODY1 같은)으로 두는 것이 좋습니다. 보이는 이름만 바꿔도 메뉴 참조가 깨지지 않습니다.")
+        g.SetFont("s9 c000000")
+    }
+
+    ; --------------------------------------------------------------------------
+    ; 탭 4: 이 PC 설정 (settings.ini)
+    ;
+    ; 네 표(.tsv)와 달리 이 탭은 **이 PC 만의 설정**이다. 그래서 저장도 따로 한다.
+    ; 라벨 · 선택지 · 최소/최대는 SettingsStore.Schema 에서 읽는다. 여기에 베껴 적으면
+    ; 스키마를 고쳤을 때 화면이 조용히 어긋난다.
+    ; --------------------------------------------------------------------------
+    _BuildTabSettings(g) {
+        this._tab.UseTab(4)
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y46 w910 h18",
+            "이 탭은 이 PC 에만 적용되는 설정입니다 (settings.ini). 팀과 공유되는 네 표와 달리 따로 저장합니다.")
+        g.SetFont("s9 c000000")
+
+        this._SectionTitle(g, 25, 70, "전달 동작")
+
+        this._SetLabel(g, 25, 96, "ForwardKey")
+        dd := g.Add("DropDownList", "x215 y94 w170", SettingsWindow.KeyChoices())
+        this._setCtrls["ForwardKey"] := dd
+        this._Hint(g, 395, 98, 530, "Outlook 에서 전달 창을 여는 키. 허용된 것만 고를 수 있습니다")
+
+        this._SetLabel(g, 25, 126, "CcToBodyTabs")
+        this._setCtrls["CcToBodyTabs"] := g.Add("Edit", "x215 y124 w60 h24 Number")
+        this._Hint(g, 285, 128, 640, "참조 칸에서 본문 칸까지 Tab 을 몇 번 누르는가 (보통 2)")
+
+        this._SetLabel(g, 25, 156, "BccVisibleExtraTab")
+        this._setCtrls["BccVisibleExtraTab"] := g.Add("Edit", "x215 y154 w60 h24 Number")
+        this._Btn(g, "x285 y153 w150 h26", "Tab 이동 테스트", (*) => this._RunTabProbe())
+        this._Hint(g, 443, 158, 492,
+            "숨은 참조(Bcc) 칸을 펼쳐 두면 칸이 하나 더 있어 Tab 이 밀립니다")
+
+        chk := g.Add("CheckBox", "x215 y186 w300 h22", "작업이 끝나면 클립보드를 되돌린다")
+        this._setCtrls["RestoreClipboard"] := chk
+
+        this._SectionTitle(g, 25, 218, "입력 속도")
+
+        this._SetLabel(g, 25, 244, "TimingPreset")
+        ddp := g.Add("DropDownList", "x215 y242 w170", SettingsStore.Describe("TimingPreset").options)
+        ddp.OnEvent("Change", (*) => this._OnPresetChange())
+        this._setCtrls["TimingPreset"] := ddp
+        this._Hint(g, 395, 246, 530,
+            "Custom 이 아니면 아래 숫자는 프리셋 값으로 덮어써지고 고칠 수 없습니다")
+
+        ; 6개 타이밍: 2열 x 3행
+        for i, key in SettingsStore.TimingKeys {
+            col := (i <= 3) ? 0 : 1
+            row := Mod(i - 1, 3)
+            x := 25 + col * 470
+            y := 276 + row * 30
+            this._SetLabel(g, x, y, key, 190)
+            this._setCtrls[key] := g.Add("Edit", "x" . (x + 195) . " y" . (y - 2) . " w70 h24 Number")
+            g.SetFont("s8 c707070")
+            g.Add("Text", "x" . (x + 270) . " y" . (y + 2) . " w60 h18", "밀리초")
+            g.SetFont("s9 c000000")
+        }
+
+        this._SectionTitle(g, 25, 384, "기타")
+
+
+
+        this._Btn(g, "x25 y452 w110 h30", "설정 저장", (*) => this._SaveSettings())
+        this._Btn(g, "x143 y452 w120 h30", "기본값으로", (*) => this._ResetSettings())
+
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y522 w910 h66",
+            "입력 속도를 올리면 빨라지지만, Outlook 이 느린 날에는 칸이 채워지기 전에 다음 키가 나갈 수 있습니다."
+            . " 전달이 어긋나기 시작하면 Safe 로 올려 보세요.`n`n"
+            . "[Tab 이동 테스트] 는 표식을 넣은 초안을 하나 만들어, 본문이 어느 칸에 들어가는지 직접 보게 합니다."
+            . " 표식 주소는 받는 사람이 존재하지 않는 도메인이고, 이 프로그램은 메일을 보내지 않습니다.")
+        g.SetFont("s9 c000000")
+    }
+
+    _SectionTitle(g, x, y, text) {
+        g.SetFont("s9 bold")
+        g.Add("Text", "x" . x . " y" . y . " w300 h20", text)
+        g.SetFont("s9 norm")
+    }
+
+    ; 라벨은 스키마의 label 을 쓴다. 화면에만 적어 두면 스키마와 어긋난다.
+    _SetLabel(g, x, y, key, width := 185) {
+        text := key
+        try text := SettingsStore.Describe(key).label
+        g.Add("Text", "x" . x . " y" . (y + 3) . " w" . width . " h20", text)
+    }
+
+    _Hint(g, x, y, width, text) {
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x" . x . " y" . y . " w" . width . " h32", text)
+        g.SetFont("s9 c000000")
+    }
+
+    ; ==========================================================================
+    ; 화면 갱신
+    ; ==========================================================================
+    RefreshAll() {
+        this.RefreshLevels()
+        this.RefreshMenus()
+        this.RefreshGroups()
+        this.RefreshBodies()
+        this.RefreshSettingsTab()
+        this.RefreshStatus()
+    }
+
+    ; settings.ini 의 지금 값을 컨트롤에 넣는다.
+    RefreshSettingsTab() {
+        if (!IsObject(this._settings) || this._setCtrls.Count = 0)
+            return
+
+        this._SetCtrlValue("ForwardKey", SettingsWindow.KeyLabel(this._settings.Get("ForwardKey")))
+        this._SetCtrlValue("TimingPreset", String(this._settings.Get("TimingPreset")))
+        for key in ["CcToBodyTabs", "BccVisibleExtraTab"]
+            this._SetCtrlValue(key, String(this._settings.Get(key)))
+
+        if this._setCtrls.Has("RestoreClipboard")
+            this._setCtrls["RestoreClipboard"].Value := this._settings.Get("RestoreClipboard") ? 1 : 0
+
+        ; Custom 이 아니면 실제로 쓰이는 값(프리셋)을 보여준다. 저장된 [Timing] 값을
+        ; 그대로 띄우면 "화면의 숫자와 실제 동작이 다르다" 가 된다.
+        prof := this._settings.TimingProfile()
+        for key in SettingsStore.TimingKeys
+            this._SetCtrlValue(key, String(prof.%key%))
+
+        this._ApplyPresetLock()
+    }
+
+    _SetCtrlValue(key, value) {
+        if !this._setCtrls.Has(key)
+            return
+        ctl := this._setCtrls[key]
+        try {
+            ctl.Value := value
+        } catch {
+            try ctl.Text := value
+        }
+    }
+
+    ; Custom 이 아니면 타이밍 칸을 잠근다. 고쳐도 반영되지 않는 칸을 열어 두면
+    ; 사용자가 고치고 "왜 안 바뀌지" 를 겪는다.
+    _ApplyPresetLock() {
+        if !this._setCtrls.Has("TimingPreset")
+            return
+        isCustom := (StrLower(Trim(this._setCtrls["TimingPreset"].Text)) = "custom")
+        for key in SettingsStore.TimingKeys {
+            if this._setCtrls.Has(key)
+                this._setCtrls[key].Enabled := isCustom
+        }
+    }
+
+    _OnPresetChange() {
+        if !IsObject(this._settings)
+            return
+        name := StrLower(Trim(this._setCtrls["TimingPreset"].Text))
+        if (name != "custom" && SettingsStore.Presets.Has(name)) {
+            src := SettingsStore.Presets[name]
+            for key in SettingsStore.TimingKeys
+                this._SetCtrlValue(key, String(src.%key%))
+        }
+        this._ApplyPresetLock()
+    }
+
+    RefreshLevels() {
+        keepSeq := this._SelectedSeq()
+        this._seqList := this._ses.SeqList()
+        items := []
+        for s in this._seqList {
+            idx := this._ses.LevelIndexBySeq(s)
+            if (idx > 0) {
+                items.Push(SettingsWindow.LevelLabel(this._ses.Levels[idx]))
+            } else {
+                ; menuLevel_current.tsv 에 없는 번호. 숨기면 고칠 수가 없으므로 그대로 보여준다.
+                items.Push(s . "번 누름 - (단계가 등록되지 않았습니다)")
+            }
+        }
+        this._ddLevel.Delete()
+        if (items.Length > 0)
+            this._ddLevel.Add(items)
+
+        pick := 1
+        for i, s in this._seqList {
+            if (s = keepSeq)
+                pick := i
+        }
+        if (items.Length > 0)
+            this._ddLevel.Value := pick
+    }
+
+    RefreshMenus() {
+        seq := this._SelectedSeq()
+        rows := SettingsWindow.BuildMenuTable(this._ses, seq)
+        this._menuIdx := []
+        this._lvMenu.Opt("-Redraw")
+        this._lvMenu.Delete()
+        for r in rows {
+            this._menuIdx.Push(r.Index)
+            this._lvMenu.Add("", r.No, r.Level1, r.Level2, r.Action, r.To, r.Cc, r.Body,
+                (r.Enabled ? "" : "[" . SettingsWindow.OffMark . "] ") . r.Note)
+        }
+        loop 8
+            this._lvMenu.ModifyCol(A_Index, "AutoHdr")
+        this._lvMenu.ModifyCol(1, 46)
+        this._lvMenu.Opt("+Redraw")
+    }
+
+    RefreshGroups() {
+        keep := this._SelectedGroupId()
+        rows := SettingsWindow.BuildGroupTable(this._ses)
+        this._groupIds := []
+        this._lvGroup.Opt("-Redraw")
+        this._lvGroup.Delete()
+        for r in rows {
+            this._groupIds.Push(r.GroupId)
+            cnt := (r.Active = r.Count) ? r.Count : (r.Active . "/" . r.Count)
+            this._lvGroup.Add("", r.GroupId, cnt, r.UsedCount)
+        }
+        this._lvGroup.ModifyCol(1, 190)
+        this._lvGroup.ModifyCol(2, 50)
+        this._lvGroup.ModifyCol(3, 50)
+        this._lvGroup.Opt("+Redraw")
+
+        pick := 0
+        for i, gid in this._groupIds {
+            if (StrCompare(gid, keep, false) = 0)
+                pick := i
+        }
+        if (pick = 0 && this._groupIds.Length > 0)
+            pick := 1
+        if (pick > 0)
+            this._lvGroup.Modify(pick, "Select Focus")
+        this.RefreshMembers()
+    }
+
+    RefreshMembers() {
+        gid := this._SelectedGroupId()
+        rows := SettingsWindow.BuildMemberTable(this._ses, gid)
+        this._memberIdx := []
+        this._lvMember.Opt("-Redraw")
+        this._lvMember.Delete()
+        for r in rows {
+            this._memberIdx.Push(r.Index)
+            this._lvMember.Add("", r.Email, r.Name, r.Note,
+                r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
+        }
+        this._lvMember.ModifyCol(1, 250)
+        this._lvMember.ModifyCol(2, 130)
+        this._lvMember.ModifyCol(3, 140)
+        this._lvMember.ModifyCol(4, 55)
+        this._lvMember.Opt("+Redraw")
+    }
+
+    RefreshBodies() {
+        keep := this._SelectedBodyId()
+        rows := SettingsWindow.BuildBodyTable(this._ses)
+        this._bodyIdx := []
+        this._lvBody.Opt("-Redraw")
+        this._lvBody.Delete()
+        for r in rows {
+            this._bodyIdx.Push(r.Index)
+            this._lvBody.Add("", r.BodyId, r.Name, r.FileName, r.UsedCount,
+                r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
+        }
+        this._lvBody.ModifyCol(1, 90)
+        this._lvBody.ModifyCol(2, 200)
+        this._lvBody.ModifyCol(3, 300)
+        this._lvBody.ModifyCol(4, 50)
+        this._lvBody.ModifyCol(5, 55)
+        this._lvBody.Opt("+Redraw")
+
+        pick := 0
+        for i, idx in this._bodyIdx {
+            if (StrCompare(this._ses.Bodies[idx].BodyId, keep, false) = 0)
+                pick := i
+        }
+        if (pick = 0 && this._bodyIdx.Length > 0)
+            pick := 1
+        if (pick > 0)
+            this._lvBody.Modify(pick, "Select Focus")
+    }
+
+    ; ★ "저장하지 않은 변경" 이라는 말이 없어졌다. 이 창은 표를 고치지 않으므로
+    ;   저장하지 않은 변경이 있을 수 없다. 상태 줄은 **지금 돌고 있는 설정이 말이
+    ;   되는가**만 말한다.
+    RefreshStatus() {
+        txt := ""
+        try {
+            txt := SettingsWindow.StatusLine(this._ses.Validate())
+        } catch as err {
+            txt := "검증 중 오류: " . err.Message
+        }
+        this._status.Value := txt
+    }
+
+    ; ==========================================================================
+    ; 선택 읽기
+    ; ==========================================================================
+    _SelectedSeq() {
+        v := 0
+        try v := this._ddLevel.Value
+        if (v < 1 || v > this._seqList.Length)
+            return (this._seqList.Length > 0) ? this._seqList[1] : 1
+        return this._seqList[v]
+    }
+
+    _SelectedGroupId() {
+        row := 0
+        try row := this._lvGroup.GetNext(0, "Focused")
+        if (row < 1 || row > this._groupIds.Length)
+            return (this._groupIds.Length > 0) ? this._groupIds[1] : ""
+        return this._groupIds[row]
+    }
+
+    _SelectedBodyId() {
+        row := 0
+        try row := this._lvBody.GetNext(0, "Focused")
+        if (row < 1 || row > this._bodyIdx.Length)
+            return ""
+        return this._ses.Bodies[this._bodyIdx[row]].BodyId
+    }
+
+
+    ; ★ 콜백은 반드시 .Call() 로 부른다. 속성에 담긴 함수를 메서드 문법으로 부르면
+    ;   AHK v2 가 소유 객체를 첫 인자로 끼워 넣는다 (1.1.2 에서 나간 결함).
+    ;   MGR-19 의 소스 검사가 이 규칙을 지킨다.
+    _Note(text) {
+        if IsObject(this._notify) {
+            this._notify.Call(text)
+            return
+        }
+        MsgBox(text, SettingsWindow.WindowTitle(this._version), "Iconi")
+    }
+
+    _NeedSelection(text) {
+        MsgBox(text, "먼저 고르세요", "Iconi")
+    }
+
+
+    ; 본문 HTML 파일의 실제 경로. 있으면 그 경로를, 하나도 없으면 새로 만들 자리를
+    ; 돌려준다. 설정 폴더를 모르거나 이름이 비면 "".
+    ;
+    ; ★ 엔진(BodyLoader)과 **같은 후보 목록**을 쓴다. 예전에는 여기만 bodies 폴더를
+    ;   박아 두어서 둘이 다른 곳을 봤다. 옛 bodies.csv 에서 온
+    ;   templates/emailBody01.html 같은 이름이면 설정 창은 설정 폴더 아래 bodies
+    ;   안에서 그 이름을 찾는데, 그런 파일은 없다. 미리 보기 · HTML 직접 수정 ·
+    ;   편집기로 열기 · Outlook 서식 가져오기가 **전부** 빗나갔고, 오류 문구에는
+    ;   구분자가 \ 와 / 로 섞여 보였다. 엔진은 두 자리를 다 보고 있었으므로
+    ;   메일 자체는 제대로 나갔다 — 설정 창만 어긋나 있었다.
+    _BodyFullPath(fileName) {
+        cands := BodyTemplate.PathCandidates(this._dataDir, fileName)
+        if (cands.Length = 0)
+            return ""
+        for p in cands {
+            if FileExist(p)
+                return p
+        }
+        return cands[1]
+    }
+
+    _SelectedBodyFile() {
+        bid := this._SelectedBodyId()
+        if (bid = "") {
+            this._NeedSelection("본문을 먼저 고르세요.")
+            return ""
+        }
+        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
+        full := this._BodyFullPath(bod.FileName)
+        if (full = "") {
+            this._Note("설정 폴더를 알 수 없습니다.")
+            return ""
+        }
+        if (FileExist(full) = "") {
+            this._Note("HTML 파일이 아직 없습니다:`n" . full
+                . "`n`n[" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 로 만들 수 있습니다.")
+            return ""
+        }
+        return full
+    }
+
+    _PreviewBody() {
+        full := this._SelectedBodyFile()
+        if (full = "")
+            return
+        this._RunShell((sh) => sh.OpenPath(full, this._dataDir))
+    }
+
+    _EditBodyFile() {
+        ; ★ 바깥 편집기는 우리 모르게 저장한다. 그래서 **띄우기 전에** 막는다 -
+        ;   띄운 뒤에는 그 저장을 되돌릴 방법이 없다.
+        if this._BlockedByPending("본문을 편집기로 여는 것")
+            return
+        full := this._SelectedBodyFile()
+        if (full = "")
+            return
+        this._RunShell((sh) => sh.EditPath(full, this._dataDir))
+    }
+
+    ; ==========================================================================
+    ; ★★ 하던 일이 끝나지 않았으면 아무것도 바꾸지 않는다
+    ;
+    ;    끊긴 설정 적용이 남아 있으면 `.ot-state\pending.tsv` 가 있다. 그 상태에서
+    ;    본문을 고치면 이런 일이 벌어진다:
+    ;
+    ;      복원이 표 네 장과 bodies\a.html 을 들여놓다가 bodies\b.html 에서 막힌다
+    ;      (다른 프로그램이 그 파일을 쥐고 있었다). pending 과 준비물이 남는다
+    ;      사용자가 그 창에서 a.html 을 고쳐 저장한다
+    ;      그 스냅샷은 **고치기 전** 내용을 담고 있다
+    ;      막혔던 핸들이 풀리고, 다시 켜면 복구가 준비물의 a.html 로 덮는다
+    ;      -> 방금 고치신 글이 어디에도 없다
+    ;
+    ;    그래서 pending 이 있는 동안에는 **쓰는 길을 전부 닫는다.** 검토에서
+    ;    짚은 자리다. 읽는 길(미리 보기)은 막지 않는다.
+    ; ==========================================================================
+    _BlockedByPending(what) {
+        if (this._dataDir = "" || !SettingsPublisher.HasPending(this._dataDir))
+            return false
+        this._Note("앞서 하던 설정 적용이 **끝나지 않았습니다.**" . "`n`n"
+            . "그래서 " . String(what) . "을(를) 하지 않았습니다."
+            . " 지금 고치시면, 끝내지 못한 그 작업이 나중에 마무리되면서"
+            . " 방금 고치신 것을 덮어쓸 수 있습니다." . "`n`n"
+            . "앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다."
+            . " 마무리하지 못하면 어떻게 하면 되는지 알려 드립니다." . "`n`n"
+            . "    " . SettingsPublisher.PendingPathFor(this._dataDir))
+        return true
+    }
+
+    ; --------------------------------------------------------------------------
+    ; HTML 직접 수정 (U-1)
+    ;
+    ; 금액 문구 한 줄 고치려고 메모장을 띄우고 저장하고 돌아오는 것은 번거롭다.
+    ; 짧은 수정용 내장 편집기다. 저장은 원자적 쓰기를 거치고, 덮어쓰기 전에
+    ; presets\_snapshots 에 디스크의 지금 설정을 한 벌 복사한다.
+    ; 스크립트 실행은 없다 — 글자만 다룬다.
+    ; --------------------------------------------------------------------------
+    _EditBodyHtml() {
+        bid := this._SelectedBodyId()
+        if (bid = "") {
+            this._NeedSelection("고칠 본문을 먼저 고르세요.")
+            return
+        }
+        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
+        full := this._BodyFullPath(bod.FileName)
+        if (full = "") {
+            this._Note("설정 폴더를 알 수 없습니다.")
+            return
+        }
+
+        exists := (FileExist(full) != "")
+        text := ""
+        if exists {
+            try {
+                text := CsvStore.ReadText(full)
+            } catch as err {
+                MsgBox("파일을 읽지 못했습니다.`n`n" . err.Message
+                    . "`n`n인코딩이 확실하지 않은 파일은 열지 않습니다."
+                    . " 덮어쓰면 글자가 깨지기 때문입니다.", "HTML 직접 수정", "Icon!")
+                return
+            }
+        }
+
+        saved := false
+        g := Gui("+Owner" . this._gui.Hwnd . " +Resize -MinimizeBox",
+            "HTML 직접 수정 - " . bid . " (" . bod.FileName . ")")
+        g.SetFont("s9", "Segoe UI")
+        g.Add("Text", "x12 y10 w800 h18",
+            exists ? full : (full . "   (새로 만듭니다)"))
+        g.SetFont("s10", "Consolas")
+        ed := g.Add("Edit", "x12 y32 w800 h420 Multi WantReturn WantTab +HScroll", text)
+        g.SetFont("s8 c707070", "Segoe UI")
+        g.Add("Text", "x12 y460 w800 h30",
+            "글자만 다룹니다." . (exists ? " 저장하기 전에 presets\_snapshots 에 한 벌을 남깁니다." : "")
+            . " 서식을 크게 바꾸실 거면 [" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 가 훨씬 쉽습니다.")
+        g.SetFont("s9 c000000", "Segoe UI")
+        ok := g.Add("Button", "x612 y494 w100 h30", "저장")
+        no := g.Add("Button", "x722 y494 w90 h30 +Default", "취소")
+
+        ; 쓰기에 실패하면 창을 닫지 않는다. 닫아 버리면 고친 글이 사라진다.
+        ok.OnEvent("Click", (*) => (this._WriteBodyHtml(full, ed.Value, exists)
+            ? (saved := true, g.Destroy()) : 0))
+        no.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        this._gui.Opt("+Disabled")
+        g.Show("w824 h536")
+        WinWaitClose("ahk_id " . g.Hwnd)
+        this._gui.Opt("-Disabled")
+        try WinActivate("ahk_id " . this._gui.Hwnd)
+
+        if saved
+            this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
+    }
+
+    ; ★ 본문을 디스크에 쓰는 **유일한 자리**다. 그래서 여기 한 번만 막으면
+    ;   [HTML 직접 수정] 과 [★ Outlook 서식 그대로 가져오기] 가 함께 막힌다.
+    ;
+    ; ★★ 이 주석은 **한동안 거짓이었다.** _ImportBodyFromClipboard 가 여기를 거치지
+    ;    않고 CsvStore.WriteTextAtomic 을 직접 불렀다. 그래서 "유일한 자리" 를 막아
+    ;    두고도 Outlook 서식 가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔
+    ;    주석이 틀리면, 다음 사람은 **확인하지 않고 믿는다.** 그래서 더 나쁘다.
+    ;    지금은 두 길이 정말로 여기 하나를 지난다 (제목만 갈아 끼운다).
+    _WriteBodyHtml(full, text, exists, title := "HTML 직접 수정") {
+        if this._BlockedByPending(title)
+            return false
+        if (Trim(text) = "") {
+            if (MsgBox("본문이 비어 있습니다. 그대로 저장하면 붙여넣을 내용이 없어집니다."
+                . "`n`n그래도 저장하겠습니까?", title, "YesNo Icon! Default2") != "Yes")
+                return false
+        }
+        try {
+            dir := ""
+            SplitPath(full, , &dir)
+            if (dir != "" && !DirExist(dir))
+                DirCreate(dir)
+            ; 본문 HTML 을 덮어쓰기 전에도 한 벌을 남긴다. .bak 이 여기를
+            ; 지키고 있었으니, 그 그물을 조용히 없애지 않는다.
+            ;
+            ; ★ exists 는 **편집기를 열 때**의 값이다. 그 사이에 파일이 생겼을 수
+            ;   있으므로(엑셀·다른 창·동기화 폴더) 쓰기 직전에 다시 본다. 낡은
+            ;   값을 믿으면 덮어쓰는데도 그물이 없다.
+            ; ★ full 을 넘긴다. 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
+            if (exists || FileExist(full)) {
+                snap := this._SnapshotLive(full)
+                if (!snap.Ok && !this._Ask("직전 본문을 남겨 두지 못했습니다."
+                    . "`n`n  " . snap.Reason
+                    . "`n`n지금 저장하면 **옛 본문으로 되돌릴 자리가 없습니다.**"
+                    . "`n`n[예]  그래도 저장합니다`n[아니요]  저장하지 않습니다 (고친 글은 창에 그대로 있습니다)",
+                    title, true))
+                    return false
+            }
+            CsvStore.WriteTextAtomic(full, text)
+        } catch as err {
+            MsgBox("파일을 쓰지 못했습니다.`n`n" . err.Message, title, "Icon!")
+            return false
+        }
+        return true
+    }
+
+    _OpenDataDir() {
+        if (this._dataDir = "" || !DirExist(this._dataDir)) {
+            this._Note("설정 폴더를 찾을 수 없습니다.")
+            return
+        }
+        this._RunShell((sh) => sh.OpenPath(this._dataDir, this._dataDir))
+    }
+
+    _RunShell(job) {
+        if (!IsObject(this._shell)) {
+            this._Note("이 창에서는 바깥 프로그램을 열 수 없습니다.")
+            return
+        }
+        try {
+            job.Call(this._shell)
+        } catch as err {
+            MsgBox("열지 못했습니다.`n`n" . err.Message,
+                SettingsWindow.WindowTitle(this._version), "Icon!")
+        }
+    }
+
+    ; Outlook 에서 복사한 서식을 그대로 HTML 파일로 저장한다. 가장 많이 쓰는 길.
+    _ImportBodyFromClipboard() {
+        ; ★ 쓰기 직전에도 _WriteBodyHtml 이 한 번 더 막지만, 여기서 먼저 막는다.
+        ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
+        if this._BlockedByPending("Outlook 서식 가져오기")
+            return
+        bid := this._SelectedBodyId()
+        if (bid = "") {
+            this._NeedSelection("서식을 넣을 본문을 먼저 고르세요.")
+            return
+        }
+        if (!IsObject(this._clip)) {
+            this._Note("이 창에서는 클립보드를 읽을 수 없습니다.")
+            return
+        }
+
+        html := ""
+        try {
+            html := this._clip.GetHtmlFragment()
+        } catch as err {
+            this._Note("클립보드를 읽지 못했습니다.`n`n" . err.Message)
+            return
+        }
+        if (Trim(html) = "") {
+            this._Note("클립보드에 서식 있는 내용이 없습니다."
+                . "`n`nOutlook 에서 본문을 고른 뒤 Ctrl+C 로 복사하고 다시 눌러주세요."
+                . "`n(메모장에서 복사한 글자만 있는 내용은 서식이 없어 가져올 수 없습니다)")
+            return
+        }
+
+        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
+        full := this._BodyFullPath(bod.FileName)
+        if (full = "") {
+            this._Note("설정 폴더를 알 수 없습니다.")
+            return
+        }
+
+        exists := (FileExist(full) != "")
+        msg := bid . " (" . bod.Name . ") 의 본문을 클립보드 내용으로 "
+            . (exists ? "**덮어씁니다**" : "새로 만듭니다") . "."
+            . "`n`n파일: " . full
+            . "`n가져올 길이: " . StrLen(html) . "자"
+            . (exists ? "`n`n저장하기 전에 presets\_snapshots 에 한 벌을 남깁니다." : "")
+        if (MsgBox(msg, "Outlook 서식 가져오기", "YesNo Icon? Default2") != "Yes")
+            return
+
+        ; 머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다 (SPEC §6.3)
+        doc := "<!DOCTYPE html>`n<html><head>`n"
+            . "<meta http-equiv=`"X-UA-Compatible`" content=`"IE=edge`">`n"
+            . "<meta charset=`"utf-8`">`n</head>`n<body>`n"
+            . html . "`n</body></html>`n"
+
+        ; ★★ **_WriteBodyHtml 을 지난다.** 전에는 여기서 폴더 만들기·스냅샷·원자적
+        ;    쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending 관문만 빠져 있었다.
+        ;    같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
+        if !this._WriteBodyHtml(full, doc, exists, "Outlook 서식 가져오기")
+            return
+        this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
+    }
+
+    ; ==========================================================================
+    ; 탭 4 동작: 이 PC 설정
+    ; ==========================================================================
+
+    ; 컨트롤의 값을 SettingsStore 에 넣고 파일에 쓴다.
+    ; ★ 하나라도 거부되면 **아무것도 저장하지 않는다.** 반쯤 적용된 설정으로
+    ;   Outlook 에 키를 보내는 것이 가장 위험하다. 그래서 먼저 사본에 전부 넣어 본다.
+    _SaveSettings() {
+        if !IsObject(this._settings) {
+            this._Note("이 창에서는 설정을 고칠 수 없습니다.")
+            return
+        }
+
+        wanted := Map()
+        wanted.CaseSense := "Off"
+        wanted["ForwardKey"] := SettingsWindow.KeyFromLabel(this._setCtrls["ForwardKey"].Text)
+        wanted["TimingPreset"] := Trim(this._setCtrls["TimingPreset"].Text)
+        for key in ["CcToBodyTabs", "BccVisibleExtraTab"]
+            wanted[key] := Trim(this._setCtrls[key].Text)
+        wanted["RestoreClipboard"] := this._setCtrls["RestoreClipboard"].Value ? "1" : "0"
+
+        ; Custom 일 때만 타이밍 숫자를 받는다. 다른 프리셋에서는 화면 숫자가
+        ; 프리셋 값이므로 그것을 [Timing] 에 베껴 쓰면 Custom 으로 바꿀 때 혼란스럽다.
+        if (StrLower(wanted["TimingPreset"]) = "custom") {
+            for key in SettingsStore.TimingKeys
+                wanted[key] := Trim(this._setCtrls[key].Text)
+        }
+
+        ; 1단계: 전부 검증한다 (SettingsStore.Set 이 잘못된 값을 던진다)
+        bad := []
+        probe := SettingsStore(":memory:")
+        for key, val in wanted {
+            try {
+                probe.Set(key, val)
+            } catch as err {
+                bad.Push(err.Message)
+            }
+        }
+        if (bad.Length > 0) {
+            body := "고칠 수 없는 값이 있어 아무것도 저장하지 않았습니다.`n`n"
+            for line in bad
+                body .= "  - " . line . "`n"
+            MsgBox(body, "설정 저장", "Icon!")
+            return
+        }
+
+        ; 2단계: 실제 저장소에 넣고 파일에 쓴다
+        try {
+            for key, val in wanted
+                this._settings.Set(key, val)
+            this._settings.Save()
+        } catch as err {
+            MsgBox("설정을 저장하지 못했습니다.`n`n" . err.Message, "설정 저장", "Icon!")
+            return
+        }
+
+        this.RefreshSettingsTab()
+        this._Note("이 PC 설정을 저장했습니다. 다음 전달부터 적용됩니다.")
+    }
+
+    _ResetSettings() {
+        if !IsObject(this._settings)
+            return
+        if (MsgBox("이 탭의 값을 전부 기본값으로 되돌리겠습니까?"
+            . "`n`n아직 저장하지는 않습니다. [설정 저장] 을 눌러야 파일에 기록됩니다.",
+            "기본값으로", "YesNo Icon? Default2") != "Yes")
+            return
+
+        for item in SettingsStore.Schema {
+            if (item.key = "ForwardKey") {
+                this._SetCtrlValue("ForwardKey", SettingsWindow.KeyLabel(item.default))
+                continue
+            }
+            if (item.key = "RestoreClipboard") {
+                if this._setCtrls.Has("RestoreClipboard")
+                    this._setCtrls["RestoreClipboard"].Value := item.default ? 1 : 0
+                continue
+            }
+            this._SetCtrlValue(item.key, String(item.default))
+        }
+        this._ApplyPresetLock()
+        this._Note("기본값을 넣었습니다. [설정 저장] 을 누르면 기록됩니다.")
+    }
+
+    ; --------------------------------------------------------------------------
+    ; Tab 이동 테스트 (SPEC §5.7, F-1b)
+    ;
+    ; 표식을 넣은 초안을 하나 만들고, 본문이 어느 칸에 들어갔는지 사용자가 고른다.
+    ; 그 답에서 BccVisibleExtraTab 값이 나온다.
+    ; --------------------------------------------------------------------------
+    _RunTabProbe() {
+        if (!IsObject(this._composer) || !IsObject(this._settings)) {
+            this._Note("이 창에서는 Tab 이동 테스트를 할 수 없습니다."
+                . "`n`n프로그램 안에서 연 설정 화면에서만 됩니다 (초안을 만들 상대가 필요합니다).")
+            return
+        }
+
+        if (MsgBox(TabProbe.BeforeText(), "Tab 이동 테스트", "OKCancel Icon? Default2") != "OK")
+            return
+
+        ; 사용자가 Outlook 창을 클릭할 시간을 준다. 이 창이 활성인 채로 키를 보내면
+        ; 설정 화면에 타이핑된다.
+        this._gui.Hide()
+        Sleep(3000)
+
+        failed := ""
+        try {
+            this._composer.FillDraft(TabProbe.Draft())
+        } catch as err {
+            failed := err.Message
+        }
+        this._gui.Show()
+
+        if (failed != "") {
+            MsgBox("초안을 만들지 못해 테스트를 끝내지 못했습니다.`n`n" . failed
+                . "`n`nOutlook 에서 전달할 메일을 선택한 상태였는지 확인해 주세요.",
+                "Tab 이동 테스트", "Icon!")
+            return
+        }
+
+        pick := this._AskChoice("Tab 이동 테스트", TabProbe.QuestionText(),
+            TabProbe.AnswerLabels(), 1)
+        if (pick = 0) {
+            this._Note("테스트를 취소했습니다. 설정은 바꾸지 않았습니다."
+                . "`n`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
+            return
+        }
+
+        ; ★ 답은 "몇 칸이 맞는가" 가 아니라 "지금 설정이 몇 칸 모자랐는가" 다.
+        ;   표식 초안을 지금 설정으로 만들었으므로 그렇다. TabProbe 가 그 계산을 한다.
+        answerId := TabProbe.Answers[pick].Id
+        cur := Integer(this._settings.Get("BccVisibleExtraTab"))
+        want := TabProbe.NewExtraTabs(answerId, cur)
+        explain := TabProbe.Explain(answerId, cur)
+
+        if (want < 0) {
+            this._Note(explain)
+            return
+        }
+        ; ★ 한도를 넘어 자른 경우는 "바꿀 것이 없다" 가 아니다. explain 이 왜
+        ;   이 설정만으로 안 되는지 말하므로 그것을 그대로 보여주고 끝낸다.
+        if (want = cur) {
+            this._Note(explain . "`n`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
+            return
+        }
+        if (MsgBox(explain . "`n`n이대로 설정을 바꾸겠습니까?", "Tab 이동 테스트",
+            "YesNo Icon? Default1") != "Yes")
+            return
+
+        try {
+            this._settings.Set("BccVisibleExtraTab", String(want))
+            this._settings.Save()
+        } catch as err {
+            MsgBox("설정을 저장하지 못했습니다.`n`n" . err.Message, "Tab 이동 테스트", "Icon!")
+            return
+        }
+        this.RefreshSettingsTab()
+        this._Note("저장했습니다. 추가 Tab = " . want
+            . "`n`n한 번 더 테스트해서 본문 칸에 들어가는지 확인해 보세요."
+            . "`n만들어진 초안은 저장하지 않고 닫으시면 됩니다.")
+    }
+
+
+
+
+    ; ==========================================================================
+    ; 프리셋 불러오기
+    ;
+    ; presets 폴더에 둔 변형 중에서 고른다. **네 칸 각각 "바꾸지 않음" 이 기본**이라,
+    ; 수신자 그룹만 최신으로 받아 오는 것 같은 일이 된다.
+    ;
+    ; ★ 고르자마자 적용되지 않는다. 섞어서 후보를 만들고 → 무엇이 달라지는지 보여주고
+    ;   → 받아들여야 작업 사본에 들어가고 → [저장] 을 눌러야 파일이 된다.
+    ;   [엑셀 다시 읽기] 와 **같은 길**이다 (_AdoptParts).
+    ; ==========================================================================
+
+    static PresetTables := [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate]
+    static KeepText := "(바꾸지 않음)"
+
+
+
+
+
+
+    ; 읽어 온 네 표를 받아들일지 묻고, 받아들이면 작업 사본을 갈아 끼운다.
+    ; ==========================================================================
+    ; 자동 스냅샷 - 덮어쓰기 **직전에, 디스크에 있는 것을** 한 벌로 남긴다
+    ;
+    ; ★ .bak1~5 를 대신한다. 묻지 않는다 - 묻는 경고는 급할 때 눌러서 지나가게
+    ;   되고, 그물은 바로 그때 가장 필요하다.
+    ;
+    ; ★★ 1.1.6 에서 두 가지를 바로잡았다. 둘 다 검수에서 지적받은 것이고, 둘 다
+    ;    "그물이 있다고 말하면서 없었다" 는 같은 종류의 잘못이다.
+    ;
+    ;    1. **평소 [저장] 에는 스냅샷이 없었다.** _DoSave 는 완료 메시지에서
+    ;       "직전 설정은 presets\_snapshots 에 한 벌 남겼습니다" 라고 말했지만
+    ;       SaveDraft 로 가는 길에는 스냅샷이 한 줄도 없었다. 프리셋을 불러올
+    ;       때만 떴다. 즉 가장 흔한 덮어쓰기에 그물이 없었다
+    ;
+    ;    2. **화면을 떴다.** 작업 사본(= 화면 내용)을 써 냈으므로, 방금 잘못
+    ;       고친 것이 스냅샷에도 들어갔다. 되돌리려고 여는 폴더에 틀린 것이 들어
+    ;       있으면 그물이 아니라 함정이다
+    ;
+    ;    그래서 자리를 옮겼다: **디스크를 덮어쓰는 길 하나하나의 바로 앞**에서
+    ;    **디스크에 있는 파일을 그대로 복사한다** (Repository.CopyLiveSet).
+    ;    쓰는 곳이 _SaveNow · _WriteBodyHtml · _ImportBodyFromClipboard 셋이고,
+    ;    셋 다 이 함수 하나를 지나간다.
+    ;
+    ; 되돌리기는 presets\_snapshots\<날짜시각>\ 의 파일을 설정 폴더로 복사하면
+    ; 끝이다. 파일 이름이 같아서 이름을 바꿀 일이 없다. 그 방법은 그 폴더의
+    ; README.txt 에 적혀 있다 - 정작 필요한 날에는 설명을 찾을 여유가 없다.
+    ; ==========================================================================
+
+    ; 남겨 둘 벌 수. 넘치면 오래된 것부터 휴지통으로 보낸다.
+    static SnapshotKeep := 10
+
+    ; 디스크에 있는 지금 설정을 한 벌 남긴다.
+    ; 돌려주는 것: { Ok: true/false, Dir: "폴더", Reason: "못 뜬 이유" }
+    ;
+    ; mustInclude: "이 파일을 지금 덮어쓸 참이다" 라고 알려 주는 설정 폴더 안의 경로.
+    ;   표에 적혀 있든 없든 반드시 뜬다.
+    ;
+    ; ★ 실패를 숨기지 않는다. 전에는 "" 를 돌려주고 "이어지는 저장도 같은 이유로
+    ;   실패할 것이다" 라고 적어 두었는데, 그 추측이 틀렸다. _snapshots 폴더만
+    ;   막혀 있고 설정 폴더는 멀쩡한 경우가 있다 - 그러면 그물 없이 조용히 덮어쓴다.
+    ;
+    ; ★★ **온전한 한 벌만 Ok 다.** 한 장이라도 못 떴으면(표가 빠졌든 본문 복사가
+    ;    막혔든) false 다. 전에는 "하나라도 복사했으면 Ok" 였고, 그러면 표는 떴는데
+    ;    본문이 빠진 벌을 들고 "남겼습니다" 라고 말했다. 되돌리는 날에야 본문이
+    ;    없는 것을 알게 된다. 그런 벌은 **치우기(Prune)도 하지 않는다** - 온전한
+    ;    옛 벌을 밀어내서는 안 된다.
+    _SnapshotLive(mustInclude := "") {
+        if (!IsObject(this._repo) || this._dataDir = "")
+            return { Ok: false, Dir: "", Reason: "설정 폴더를 알 수 없습니다." }
+        if !HasMethod(this._repo, "CopyLiveSet")
+            return { Ok: false, Dir: "", Reason: "이 창에서는 스냅샷을 남길 수 없습니다." }
+        dir := this._FreeSnapshotDir()
+        if (dir = "")
+            return { Ok: false, Dir: "", Reason: "남길 폴더 이름을 만들지 못했습니다." }
+        res := ""
+        try {
+            res := this._repo.CopyLiveSet(dir, mustInclude)
+        } catch as err {
+            return { Ok: false, Dir: "", Reason: err.Message }
+        }
+        if !IsObject(res)
+            return { Ok: false, Dir: "", Reason: "스냅샷 결과를 알 수 없습니다." }
+        if (res.Copied.Length = 0) {
+            why := (res.Incomplete.Length > 0)
+                ? res.Incomplete[1]
+                : "설정 폴더에 남길 파일이 없습니다."
+            return { Ok: false, Dir: "", Reason: why }
+        }
+        if (res.Incomplete.Length > 0) {
+            ; 일부만 떴다. 쌓인 온전한 벌을 밀어내지 않도록 치우지 않는다.
+            why := res.Incomplete[1]
+            if (res.Incomplete.Length > 1)
+                why .= " (외 " . (res.Incomplete.Length - 1) . "건)"
+            return { Ok: false, Dir: dir, Reason: "한 벌이 온전하지 않습니다 — " . why }
+        }
+        this._PruneSnapshots()
+        return { Ok: true, Dir: dir, Reason: "" }
+    }
+
+    ; 아직 쓰이지 않은 스냅샷 폴더 경로. 못 찾으면 "".
+    ;
+    ; ★ 같은 초에 두 번 뜰 수 있다. [저장] 과 [HTML 직접 수정] 이 연달아 일어나면
+    ;   AppPaths.NewSnapshotStamp() 는 같은 이름을 준다. 그 자리에 그대로 쓰면
+    ;   **먼저 뜬 한 벌이 사라진다** - 그물이 그물을 지운다.
+    _FreeSnapshotDir() {
+        stamp := AppPaths.NewSnapshotStamp()
+        base := AppPaths.SnapshotDir(this._dataDir, stamp)
+        if (base = "")
+            return ""
+        if !DirExist(base)
+            return base
+        i := 2
+        while (i <= 99) {
+            cand := AppPaths.SnapshotDir(this._dataDir, stamp . "-" . i)
+            if !DirExist(cand)
+                return cand
+            i += 1
+        }
+        return ""
+    }
+
+    ; 오래된 벌을 휴지통으로 보낸다.
+    ; ★ 바로 지우지 않는다. 이것이 마지막 그물이므로, 그물을 치우는 일조차
+    ;   되돌릴 수 있어야 한다.
+    _PruneSnapshots() {
+        sets := AppPaths.SnapshotSets(this._dataDir)
+        i := SettingsWindow.SnapshotKeep + 1
+        while (i <= sets.Length) {
+            try FileRecycle(sets[i].Path)
+            i += 1
+        }
+    }
+
+    ; 스냅샷이 쌓이는 폴더를 연다. 지우는 화면을 만들지 않는다 -
+    ; 무엇을 지우는지 눈으로 보면서 지우는 쪽이 안전하고, 버튼도 하나 덜 늘어난다.
+    _OpenSnapshotsFolder() {
+        dir := AppPaths.SnapshotsDir(this._dataDir)
+        if (dir = "") {
+            this._Note("설정 폴더를 알 수 없습니다.")
+            return
+        }
+        if !DirExist(dir) {
+            this._Note("아직 자동으로 남긴 것이 없습니다." . "`n`n"
+                . "설정을 덮어쓸 때 이 폴더에 직전 상태를 한 벌씩 남깁니다." . "`n"
+                . dir)
+            return
+        }
+        this._RunShell((sh) => sh.OpenPath(dir, this._dataDir))
+    }
+
+
+    ; 긴 글을 보여주고 예/아니오를 받는다. MsgBox 는 긴 목록을 자르므로 창을 쓴다.
+    ; 테스트는 _confirm 을 주입해 창 없이 답한다 (MGR-22).
+    _AskLongConfirm(title, body) {
+        if IsObject(this._confirm)
+            return this._confirm.Call(body, title) ? true : false
+        answer := false
+        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
+        g.SetFont("s9", "Consolas")
+        g.Add("Edit", "x12 y12 w740 h400 ReadOnly Multi -Wrap +HScroll", body)
+        g.SetFont("s9", "Segoe UI")
+        ok := g.Add("Button", "x532 y422 w110 h30", "예, 반영한다")
+        no := g.Add("Button", "x652 y422 w100 h30 +Default", "아니오")
+        ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
+        no.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        this._gui.Opt("+Disabled")
+        g.Show("w764 h464")
+        WinWaitClose("ahk_id " . g.Hwnd)
+        this._gui.Opt("-Disabled")
+        try WinActivate("ahk_id " . this._gui.Hwnd)
+        return answer
+    }
+
+
+    _ShowValidation() {
+        res := ""
+        try {
+            res := this._ses.Validate()
+        } catch as err {
+            MsgBox("검증 중 오류가 났습니다.`n`n" . err.Message, "검증", "Icon!")
+            return
+        }
+        if (res.Errors.Length = 0 && res.Warnings.Length = 0) {
+            this._Note("지금 쓰이고 있는 설정에 문제가 없습니다.")
+            return
+        }
+        body := ""
+        if (res.Errors.Length > 0) {
+            body .= "[고쳐야 저장됩니다]`n"
+            for e in res.Errors
+                body .= "  - " . e . "`n"
+            body .= "`n"
+        }
+        if (res.Warnings.Length > 0) {
+            body .= "[알아두면 좋은 것 — 저장은 됩니다]`n"
+            for w in res.Warnings
+                body .= "  - " . w . "`n"
+        }
+        this._ShowText("검증 결과", body)
+    }
+
+
+
+    ; 예/아니요 질문. 테스트는 _confirm 을 주입해 창 없이 답한다.
+    ; ★ 콜백은 반드시 .Call() 로 부른다 (1.1.2 에서 나간 결함).
+    ;
+    ; defaultNo: [아니요] 에 기본 단추를 둔다. **되돌릴 수 있는 답이 기본**이어야
+    ;   하는 물음에 쓴다. 그물이 없는 채로 덮어쓸지 묻는 자리에서 엔터 한 번에
+    ;   덮어써지면 안 된다.
+    _Ask(text, title, defaultNo := false) {
+        if IsObject(this._confirm)
+            return this._confirm.Call(text, title) ? true : false
+        return (MsgBox(text, title, defaultNo ? "YesNo Icon! Default2" : "YesNo Icon? Default1") = "Yes")
+    }
+
+
+    ; 목록에서 하나 고르게 한다. 고른 번호(1부터) 또는 취소면 0.
+    ; ★ [Tab 이동 테스트] 가 쓴다. 표 편집은 사라졌지만 이 물음은 남는다.
+    _AskChoice(title, prompt, items, preselect := 1) {
+        got := this._Form(title, [{ Key: "pick", Label: prompt, Type: "choice"
+            , Items: items, Value: (items.Has(preselect) ? items[preselect] : "") }], 620)
+        if !IsObject(got)
+            return 0
+        want := Trim(String(got["pick"]))
+        for i, text in items {
+            if (String(text) = want)
+                return i
+        }
+        return 0
+    }
+
+    ; ==========================================================================
+    ; 통합문서 - 이 판에서 표를 고치는 유일한 길
+    ; ==========================================================================
+
+    ; 통합문서를 열어 준다. 없으면 **지금 설정으로 만들어** 준다.
+    ;
+    ; ★ 시작할 때 조용히 만들지 않는다. 그러면 사용자가 모르는 사이에 "원본" 이
+    ;   하나 더 생기고, 그 뒤에 앱에서 무엇을 고치면 둘이 어긋난다. 처음 누르실 때
+    ;   확인을 받고 만든다.
+    _EditInExcel() {
+        if this._BlockedByPending("통합문서 열기")
+            return
+        if !this._AdoptLegacyWorkbook("엑셀에서 편집하기")
+            return
+        path := WorkbookService.PathFor(this._dataDir)
+        if (path = "") {
+            this._Note("설정 폴더를 찾을 수 없습니다.")
+            return
+        }
+
+        if (FileExist(path) = "") {
+            if !this._Ask("통합문서가 아직 없습니다. 지금 설정으로 만들까요?" . "`n`n"
+                . "    " . path . "`n`n"
+                . "만든 뒤로는 **이 통합문서가 설정의 원본**입니다."
+                . " 고치고 저장하신 뒤 [엑셀에서 읽어오기] 를 누르시면 반영됩니다.",
+                "엑셀에서 편집하기")
+                return
+            res := this._Workbook().Create(this._Parts(), path)
+            if !res.Ok {
+                this._Note(res.Problem)
+                return
+            }
+        }
+
+        this._Note("통합문서를 엽니다." . "`n`n" . "    " . path . "`n`n"
+            . "고치신 뒤 **엑셀에서 저장하고 닫은 다음** [엑셀에서 읽어오기] 를"
+            . " 눌러 주세요. 저장하지 않은 수정은 파일에 들어 있지 않아 빠집니다.")
+        this._RunShell((sh) => sh.OpenSpreadsheet(path, this._dataDir))
+    }
+
+    ; 1.3.0 이 만든 "설정.xlsx" 만 있고 "AppSetting.xlsx" 가 없으면, 이름을 바꿔 계속
+    ; 쓰자고 묻는다. 계속 가도 되면 true.
+    ;
+    ; ★ 묻지 않고 넘어가면 두 가지 중 하나가 된다 - [편집하기] 는 지금 설정으로
+    ;   **새 원본을 하나 더** 만들고(옛 것에 고쳐 둔 것은 거기 남는다), [읽어오기] 는
+    ;   "통합문서가 없다" 고 한다. 어느 쪽도 사용자가 고쳐 둔 것을 찾아 주지 않는다.
+    ; ★ [아니요] 면 아무것도 하지 않고 멈춘다. 새로 만들지도 않는다.
+    _AdoptLegacyWorkbook(title) {
+        legacy := WorkbookService.LegacyPathFor(this._dataDir)
+        if (legacy = "")
+            return true
+        if !this._Ask("앞선 판의 이름으로 된 통합문서가 있습니다." . "`n`n"
+            . "    " . legacy . "`n`n"
+            . "이 판부터 통합문서 이름은 " . WorkbookService.FileName . " 입니다."
+            . " 이름만 바꿔서 계속 쓸까요? 내용은 그대로입니다." . "`n`n"
+            . "[예]  이름을 바꾸고 계속합니다" . "`n"
+            . "[아니요]  아무것도 하지 않습니다", title)
+            return false
+        res := WorkbookService.AdoptLegacy(this._dataDir)
+        if !res.Ok {
+            this._Note(res.Problem)
+            return false
+        }
+        return true
+    }
+
+    ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
+    _ImportFromExcel() {
+        if this._BlockedByPending("읽어오기")
+            return
+        if !this._AdoptLegacyWorkbook("엑셀에서 읽어오기")
+            return
+        path := WorkbookService.PathFor(this._dataDir)
+        got := this._Workbook().ReadCandidate(path)
+        if !got.Ok {
+            this._Note(got.Problem)
+            return
+        }
+
+        ; 쓸 수 없는 설정이면 들여놓지 않는다 (본문 파일 누락 등).
+        ;
+        ; ★★ **검사가 터지는 것은 "문제 없음" 이 아니다.**
+        ;
+        ;    전에는 `try refusal := ...` 로 감싸 놓았다. 그러면 검사 자체가 던질 때
+        ;    (예: `enabled` 칸에 `banana` 가 들어 있어 ParseBool 이 던진다) 예외가
+        ;    삼켜지고 refusal 이 "" 로 남아 **그대로 발행된다.** 쓸 수 없는 설정이
+        ;    디스크에 들어가고, 그다음 앱이 못 뜬다. 검토에서 잡았다.
+        ;    검사는 **닫히는 쪽으로** 실패해야 한다.
+        ; ★ CandidateCheck 가 **스냅샷 되돌리기와 같은 검사**다. 검사가 두 군데
+        ;   있으면 어긋난다.
+        refusal := ""
+        try {
+            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts)
+        } catch as err {
+            this._Note("통합문서의 설정을 검사하다 막혔습니다. 들여놓지 않았습니다."
+                . " 설정은 그대로입니다." . "`n`n" . err.Message)
+            return
+        }
+        if (refusal != "") {
+            this._Note("통합문서의 설정을 쓸 수 없어 들여놓지 않았습니다."
+                . " 설정은 그대로입니다." . "`n`n" . refusal)
+            return
+        }
+
+        ; ★ 차이를 못 내면 **보여줄 것이 없으므로 승인을 받을 수 없다.** 조용히
+        ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
+        diff := ""
+        try {
+            diff := TableDiff.Compare(this._repo.Parts(), got.Parts)
+        } catch as err {
+            this._Note("무엇이 달라지는지 계산하다 막혔습니다. 들여놓지 않았습니다."
+                . " 설정은 그대로입니다." . "`n`n" . err.Message)
+            return
+        }
+        body := "통합문서를 읽었습니다." . "`n`n"
+        if IsObject(diff) {
+            if !diff.HasChanges {
+                this._Note("통합문서가 지금 설정과 같습니다. 바꿀 것이 없습니다.")
+                return
+            }
+            body .= diff.Summary . "`n`n"
+            for line in diff.Lines
+                body .= line . "`n"
+            for f in diff.Flags
+                body .= "`n★ 실수로 보이는 것: " . f
+        }
+        for w in got.Parts.Warnings
+            body .= "`n★ " . w
+        body .= "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 스냅샷으로"
+            . " 한 벌 남깁니다."
+
+        if !this._AskLongConfirm("엑셀에서 읽어오기", body)
+            return
+
+        src := Map()
+        src["kind"] := "workbook"
+        src["path"] := SettingsPublisher.Relative(this._dataDir, path)
+        src["sha256"] := got.Fingerprint
+        this._PublishParts(got.Parts, src, "workbook-import", "엑셀에서 읽어오기")
+    }
+
+    ; 스냅샷 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
+    _RestoreSnapshot() {
+        if this._BlockedByPending("되돌리기")
+            return
+        sets := []
+        try sets := AppPaths.SnapshotSets(this._dataDir)
+        if (sets.Length = 0) {
+            this._Note("되돌릴 수 있는 한 벌이 없습니다." . "`n`n"
+                . "스냅샷은 설정을 덮어쓰기 직전에 자동으로 남습니다."
+                . " 아직 한 번도 바꾸지 않으셨다면 없는 것이 정상입니다.")
+            return
+        }
+
+        labels := []
+        for one in sets
+            labels.Push(SettingsWindow.StampText(one.Stamp))
+        pick := this._AskChoice("스냅샷에서 되돌리기"
+            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)", labels, 1)
+        if (pick = 0)
+            return
+
+        plan := SnapshotRestore().Plan(this._dataDir, sets[pick].Path)
+        if !plan.Ok {
+            this._Note(plan.Problem)
+            return
+        }
+        if !plan.HasChanges {
+            this._Note("그 한 벌은 지금 설정과 같습니다. 바꿀 것이 없습니다.")
+            return
+        }
+
+        if !this._AskLongConfirm("스냅샷에서 되돌리기"
+            , SettingsWindow.StampText(sets[pick].Stamp) . " 로 되돌립니다." . "`n`n"
+            . SnapshotRestore.Summary(plan) . "`n`n"
+            . "되돌리기 직전의 설정도 스냅샷으로 한 벌 남깁니다.")
+            return
+
+        src := Map()
+        src["kind"] := "snapshot"
+        src["path"] := SettingsPublisher.Relative(this._dataDir, sets[pick].Path)
+        this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore"
+            , "스냅샷에서 되돌리기")
+    }
+
+    ; ==========================================================================
+    ; 발행 - 두 길이 같은 함수를 지난다
+    ;
+    ; ★ 길이 둘이면 어긋난다. 읽어오기와 되돌리기가 **같은** 발행을 탄다.
+    ; ==========================================================================
+
+    ; 후보 한 벌(모델 배열)을 기록한다.
+    _PublishParts(parts, source, operation, title) {
+        stage := (dir) => this._repo.WriteParts(parts, dir)
+        this._Publish(AppPaths.NewTables, stage, source, operation, title)
+    }
+
+    ; 스냅샷의 파일들을 그대로 기록한다 (표 + 본문 HTML).
+    _PublishFiles(files, fromDir, source, operation, title) {
+        stage := (dir) => SettingsWindow.CopyInto(files, fromDir, dir)
+        this._Publish(files, stage, source, operation, title)
+    }
+
+    static CopyInto(files, fromDir, toDir) {
+        for rel in files {
+            src := RTrim(fromDir, "\/") . "\" . rel
+            dst := RTrim(toDir, "\/") . "\" . rel
+            if (FileExist(src) = "")
+                throw Error("되돌릴 파일이 없습니다: " . rel)
+            parent := ""
+            SplitPath(dst, , &parent)
+            if (parent != "" && !DirExist(parent))
+                DirCreate(parent)
+            FileCopy(src, dst, true)
+        }
+    }
+
+    _Publish(files, stage, source, operation, title) {
+        ; ★★ **덮어쓸 파일을 전부 스냅샷에 알려 준다.**
+        ;
+        ;    전에는 `this._SnapshotLive()` 를 인자 없이 불렀다. 그러면 CopyLiveSet 은
+        ;    표 네 장과 `bodies\` 와 **지금 표가 참조하는** 본문만 뜬다. 복원이
+        ;    덮어쓰는 본문 중 표가 참조하지 않는 것(아직 안 쓰는 새 본문, 뿌리에 떠
+        ;    있는 옛 본문)은 **되돌릴 자리 없이 사라진다.**
+        ;
+        ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
+        ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
+        ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
+        pub := SettingsPublisher({ AppVersion: this._version })
+        res := pub.Publish(this._dataDir, files, stage
+            , () => this._SnapshotLive(files), source, operation)
+        if !res.Ok {
+            this._Note(res.Problem)
+            return false
+        }
+
+        ; ★ 기록이 끝난 **뒤에** 화면과 엔진을 갈아 끼운다. 먼저 바꿔 놓고 기록이
+        ;   실패하면, 화면은 새 설정인데 디스크는 옛 설정이 된다.
+        ;
+        ; ★★ 그리고 갈아 끼우다 실패하면 **그 사실을 말한다.** 전에는 바깥을 빈 try 로
+        ;    감싸 놓고 "바로 적용됩니다" 라고 말했다. 기록은 됐는데 적용이 안 된 것을
+        ;    "됐다" 로 알려 주면, 사용자는 새 설정이 돌고 있다고 믿고 쓴다.
+        activated := true
+        activateProblem := ""
+        try {
+            this._repo.Load()
+            this._ses := this._repo.OpenDraft()
+            this.RefreshAll()
+        } catch as err {
+            activated := false
+            activateProblem := err.Message
+        }
+        if (activated && IsObject(this._onApplied)) {
+            try this._onApplied.Call()
+            catch as err {
+                activated := false
+                activateProblem := err.Message
+            }
+        }
+
+        tail := ""
+        if (res.SnapshotDir != "") {
+            stampName := ""
+            SplitPath(res.SnapshotDir, &stampName)
+            tail := "`n`n직전 설정은 presets\_snapshots\" . stampName . " 에 한 벌 남겼습니다."
+        }
+
+        if !activated {
+            this._Note("파일 " . res.Written.Length . "개를 기록했습니다."
+                . " **그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.**" . "`n`n"
+                . activateProblem . "`n`n"
+                . "디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다."
+                . " 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면"
+                . " [검증] 으로 무엇이 잘못됐는지 보세요." . tail)
+            return true
+        }
+        this._Note("들여놓았습니다. 파일 " . res.Written.Length . "개를 기록했고"
+            . " 바로 적용됩니다." . tail)
+        return true
+    }
+
+    _Workbook() {
+        return WorkbookService({ AppVersion: this._version })
+    }
+
+    ; 지금 돌고 있는 설정의 네 표 (통합문서를 만들 때 쓴다).
+    _Parts() {
+        return this._repo.Parts()
+    }
+
+    ; ★ 닫을 때 묻지 않는다. 이 창은 표를 고치지 않으므로 **잃을 것이 없다.**
+    ;   (이 PC 설정 탭은 자기 [설정 저장] 을 갖고 있고, 그쪽은 눌러야 저장된다 -
+    ;    전에도 그랬다)
+    _OnClose() {
+        try this._gui.Destroy()
+        this._gui := ""
+        this._ses := ""
+    }
+
+
+    ; --------------------------------------------------------------------------
+    ; 범용 모달 입력 창
+    ;   spec: [{ Key, Label, Type: text|multiline|choice|tokens, Value, Items, Hint }]
+    ;   돌려주는 값: Map(Key -> 값) 또는 "" (취소)
+    ;
+    ; 모달은 주인 창을 잠그고 WinWaitClose 로 기다린다. 이 방식이 아니면 설정
+    ; 화면이 뒤에서 함께 눌려 같은 줄을 두 번 고치는 일이 생긴다.
+    ; --------------------------------------------------------------------------
+    _Form(title, spec, width := 520) {
+        out := ""
+        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox -MaximizeBox", title)
+        g.SetFont("s9", "Segoe UI")
+
+        labelW := 80
+        fieldX := 20 + labelW + 8
+        fieldW := width - fieldX - 20
+        y := 16
+        ctrls := Map()
+
+        for item in spec {
+            lbl := item.HasProp("Label") ? item.Label : ""
+            typ := item.HasProp("Type") ? item.Type : "text"
+            val := item.HasProp("Value") ? item.Value : ""
+            hint := item.HasProp("Hint") ? item.Hint : ""
+
+            if (lbl != "")
+                g.Add("Text", "x20 y" . (y + 4) . " w" . labelW . " h20", lbl)
+            fx := (lbl != "") ? fieldX : 20
+            fw := (lbl != "") ? fieldW : (width - 40)
+
+            if (typ = "multiline") {
+                ctrls[item.Key] := g.Add("Edit", "x" . fx . " y" . y . " w" . fw . " h150 Multi WantReturn", val)
+                y += 156
+            } else if (typ = "choice") {
+                items := item.HasProp("Items") ? item.Items : []
+                dd := g.Add("DropDownList", "x" . fx . " y" . y . " w" . fw, items)
+                for i, it in items {
+                    if (it == val)
+                        dd.Value := i
+                }
+                if (dd.Value = 0 && items.Length > 0)
+                    dd.Value := 1
+                ctrls[item.Key] := dd
+                y += 28
+            } else if (typ = "tokens") {
+                ed := g.Add("Edit", "x" . fx . " y" . y . " w" . (fw - 104) . " h24", val)
+                btn := g.Add("Button", "x" . (fx + fw - 100) . " y" . (y - 1) . " w100 h26", "그룹 고르기")
+                btn.OnEvent("Click", this._TokenPicker(ed))
+                ctrls[item.Key] := ed
+                y += 30
+            } else {
+                ctrls[item.Key] := g.Add("Edit", "x" . fx . " y" . y . " w" . fw . " h24", val)
+                y += 30
+            }
+
+            if (hint != "") {
+                g.SetFont("s8 c707070")
+                h := 16 * (1 + this._CountLines(hint))
+                g.Add("Text", "x" . fx . " y" . y . " w" . fw . " h" . h, hint)
+                g.SetFont("s9 c000000")
+                y += h + 4
+            }
+            y += 4
+        }
+
+        y += 6
+        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", "확인")
+        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", "취소")
+
+        btnOk.OnEvent("Click", (*) => (out := this._Harvest(ctrls), g.Destroy()))
+        btnCancel.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        this._gui.Opt("+Disabled")
+        g.Show("w" . width . " h" . (y + 46))
+        WinWaitClose("ahk_id " . g.Hwnd)
+        this._gui.Opt("-Disabled")
+        try WinActivate("ahk_id " . this._gui.Hwnd)
+        return out
+    }
+
+    _Harvest(ctrls) {
+        m := Map()
+        m.CaseSense := "Off"
+        for key, ctl in ctrls
+            m[key] := ctl.Text
+        return m
+    }
+
+    _CountLines(text) {
+        n := 0
+        for ch in StrSplit(text, "`n")
+            n++
+        return n - 1
+    }
+
+    ; 체크박스로 그룹을 고른다. 체크한 것이 `;` 로 이어져 Edit 에 들어간다.
+    ; 손으로 적은 이메일 주소는 지우지 않고 앞에 남긴다.
+    _TokenPicker(editCtrl) {
+        return (*) => this._PickGroupsInto(editCtrl)
+    }
+
+    _PickGroupsInto(editCtrl) {
+        ; 주인은 이 칸이 들어 있는 입력 창이다. 메인 창을 주인으로 삼으면
+        ; 입력 창이 picker 위로 올라올 수 있다.
+        ownerGui := editCtrl.Gui
+        ids := this._ses.GroupIdList()
+        if (ids.Length = 0) {
+            MsgBox("등록된 수신자 그룹이 없습니다. [수신자 그룹] 탭에서 먼저 만들어 주세요.",
+                "그룹 고르기", "Iconi")
+            return
+        }
+
+        ; 지금 칸에 적힌 것 중 그룹이 아닌 것(맨 이메일 주소)은 그대로 남긴다
+        cur := Map()
+        cur.CaseSense := "Off"
+        extras := []
+        for part in StrSplit(editCtrl.Text, Chr(59)) {
+            t := Trim(part)
+            if (t = "")
+                continue
+            isGroup := false
+            for gid in ids {
+                if (StrCompare(gid, t, false) = 0)
+                    isGroup := true
+            }
+            if isGroup
+                cur[t] := true
+            else
+                extras.Push(t)
+        }
+
+        picked := ""
+        g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox -MaximizeBox", "그룹 고르기")
+        g.SetFont("s9", "Segoe UI")
+        g.Add("Text", "x16 y12 w420 h32",
+            "쓸 그룹을 체크하세요. 체크한 그룹이 " . Chr(59) . " 로 이어져 들어갑니다."
+            . "`n직접 적어 둔 이메일 주소는 그대로 남습니다.")
+        lv := g.Add("ListView", "x16 y50 w420 h300 Checked Grid -Multi",
+            ["그룹 ID", "인원"])
+        for gid in ids {
+            lv.Add(cur.Has(gid) ? "Check" : "", gid, this._ses.GroupMembers(gid).Length)
+        }
+        lv.ModifyCol(1, 320)
+        lv.ModifyCol(2, 60)
+
+        ok := g.Add("Button", "x266 y362 w80 h28 +Default", "확인")
+        cancel := g.Add("Button", "x356 y362 w80 h28", "취소")
+
+        ok.OnEvent("Click", (*) => (picked := this._HarvestChecks(lv, ids), g.Destroy()))
+        cancel.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        ownerGui.Opt("+Disabled")
+        g.Show("w452 h402")
+        WinWaitClose("ahk_id " . g.Hwnd)
+        ownerGui.Opt("-Disabled")
+        try WinActivate("ahk_id " . ownerGui.Hwnd)
+
+        if !IsObject(picked)
+            return
+        parts := []
+        for t in extras
+            parts.Push(t)
+        for t in picked
+            parts.Push(t)
+        joined := ""
+        for t in parts
+            joined .= (joined = "" ? "" : Chr(59)) . t
+        editCtrl.Value := joined
+    }
+
+    _HarvestChecks(lv, ids) {
+        out := []
+        row := 0
+        loop {
+            row := lv.GetNext(row, "Checked")
+            if (row = 0)
+                break
+            if (row >= 1 && row <= ids.Length)
+                out.Push(ids[row])
+        }
+        return out
+    }
+
+    ; 긴 글을 보여주는 읽기 전용 창 (검증 결과처럼 줄이 많은 것)
+    _ShowText(title, body) {
+        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
+        g.SetFont("s9", "Consolas")
+        g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
+        btn := g.Add("Button", "x652 y442 w80 h28 +Default", "닫기")
+        btn.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+        this._gui.Opt("+Disabled")
+        g.Show("w744 h482")
+        WinWaitClose("ahk_id " . g.Hwnd)
+        this._gui.Opt("-Disabled")
+        try WinActivate("ahk_id " . this._gui.Hwnd)
+    }
+}

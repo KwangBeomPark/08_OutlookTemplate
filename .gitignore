@@ -1,0 +1,43 @@
+# Compiled binaries (Recommended to upload to GitHub Releases instead of tracking in Git)
+*.exe
+*.zip
+*.cer
+*.pfx
+dist/
+build/
+release/
+out/
+
+# Local editor settings
+.vscode/
+
+# Local tools, data and certs isolation
+tools/
+Backups/
+UserSetting/
+data/
+OutlookTemplate.ini
+
+# Windows temporary / system files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Temporary files, logs, backups
+*.bak
+*.tmp
+*.log
+*.lnk
+tests/scratch_test_*/
+tests/test_bom.csv
+.env
+.env.*
+!.env.example
+*.p12
+*.key
+
+# Local AI working notes
+.claude/
+AGENTS.md
+

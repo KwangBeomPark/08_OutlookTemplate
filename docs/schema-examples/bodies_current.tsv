@@ -1,0 +1,3 @@
+﻿body_id	body_name	file_name	description	enabled
+BODY1	HTML Body 1	body1.html	Body for the MenuGroup1 request	1
+BODY2	HTML Body 2	body2.html	Body for the MenuGroup2 request	1

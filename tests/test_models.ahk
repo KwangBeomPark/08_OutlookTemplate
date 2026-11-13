@@ -1,0 +1,581 @@
+#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; test_models.ahk - domain/Models.ahk 검증
+;
+; 핵심 목적: CSV 행의 미확정 상태(Map + .Has 방어)가 경계에서 끝나는지,
+;            그리고 하드코딩된 필수 헤더 목록이 스키마에서 자동 도출되는지 확인한다.
+;            (ARCHITECTURE.md §2.2)
+;
+; 실행: AutoHotkey64.exe tests\test_models.ahk
+; ==============================================================================
+
+#Include TestHarness.ahk
+#Include ..\src\infra\CsvStore.ahk
+#Include ..\src\infra\AppPaths.ahk
+#Include ..\src\domain\Models.ahk
+
+global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
+
+T.Init("Models")
+
+MakeRow(pairs*) {
+    m := Map()
+    m.CaseSense := "Off"
+    i := 1
+    while (i < pairs.Length) {
+        m[pairs[i]] := pairs[i + 1]
+        i += 2
+    }
+    return m
+}
+
+; ------------------------------------------------------------------------------
+; 1. RowMapper - 스키마 적용
+; ------------------------------------------------------------------------------
+
+CaseHydrateBasic() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow(
+        "seq", "1", "level1", "Request A", "level2", "Item A",
+        "cc_groups", "Common_1;Team_A"))
+    T.Equal(row.Level1, "Request A")
+    T.Equal(row.Level2, "Item A")
+    T.Equal(row.CcGroups, "Common_1;Team_A")
+}
+T.Case("기본 변환", "F-020", CaseHydrateBasic)
+
+CaseOptionalDefaults() {
+    ; level1 만 주고 나머지 선택 열은 전부 생략
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "KAM"))
+    T.Equal(row.Level2, "", "선택 열 기본값이 적용되지 않았습니다")
+    T.Equal(row.CcGroups, "")
+    T.Equal(row.ToGroups, "")
+    T.Equal(row.BodyId, "")
+    T.Equal(row.Action, "", "action 은 비어 있고, 그것이 forward 를 뜻한다")
+    T.Equal(row.ActionName, "forward")
+    T.Equal(row.Enabled, "1", "enabled 기본값은 1이어야 합니다")
+    T.True(row.IsEnabled)
+}
+T.Case("선택 열 누락 시 기본값을 한 번만 적용한다", "F-020", CaseOptionalDefaults)
+
+CaseRequiredMissing() {
+    T.Throws(() => RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level2", "Item A")),
+        "필수 열 'level1' 가 없습니다")
+    T.Throws(() => RowMapper.Hydrate(MenuRow, MakeRow("level1", "Request A", "level2", "Item A")),
+        "필수 열 'seq' 가 없습니다",
+        "누름 횟수가 없는 메뉴 행을 받았습니다. 그 행은 열 방법이 없습니다")
+}
+T.Case("필수 열이 없으면 거부한다", "F-020", CaseRequiredMissing)
+
+CaseRequiredEmpty() {
+    T.Throws(() => RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "   ", "level2", "x")),
+        "비어 있습니다")
+}
+T.Case("필수 열이 비어 있으면 거부한다", "F-020", CaseRequiredEmpty)
+
+CaseErrorNamesFileAndLine() {
+    raw := MakeRow("seq", "1", "level2", "Item A")
+    raw["__line"] := 14
+    ok := false
+    try {
+        RowMapper.Hydrate(MenuRow, raw, "C:\x\menus_current.tsv")
+    } catch as err {
+        ok := InStr(err.Message, "menus_current.tsv") && InStr(err.Message, "14행")
+    }
+    T.True(ok, "오류 메시지에 파일명과 행 번호가 있어야 합니다")
+}
+T.Case("오류 메시지가 파일과 행을 가리킨다", "F-020", CaseErrorNamesFileAndLine)
+
+CaseTrimApplied() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "  Request A  ", "level2", "`tItem A`t"))
+    T.Equal(row.Level1, "Request A")
+    T.Equal(row.Level2, "Item A")
+}
+T.Case("양끝 공백을 제거한다", "F-020", CaseTrimApplied)
+
+; ★ 오타를 조용히 넘기지 않는 것이 이 설계의 핵심 이득이다
+CasePropertyTypoThrows() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "Request A"))
+    T.Throws(() => row.CcGroupz, "", "없는 프로퍼티 접근이 조용히 통과했습니다")
+}
+T.Case("프로퍼티 이름 오타는 즉시 예외가 된다", "F-021", CasePropertyTypoThrows)
+
+; ------------------------------------------------------------------------------
+; 2. 추가 열 보존
+; ------------------------------------------------------------------------------
+
+CaseExtraColumnsPreserved() {
+    raw := MakeRow("seq", "1", "level1", "Request A", "level2", "Item A", "My note", "Handwritten")
+    raw["__line"] := 7
+    raw["__overflow"] := "버려진 값"
+    row := RowMapper.Hydrate(MenuRow, raw)
+    T.True(row.ExtraColumns.Has("My note"), "스키마에 없는 열을 버렸습니다")
+    T.Equal(row.ExtraColumns["My note"], "Handwritten")
+    T.False(row.ExtraColumns.Has("__line"), "내부 메타데이터를 추가 열로 셌습니다")
+    T.False(row.ExtraColumns.Has("__overflow"))
+}
+T.Case("스키마에 없는 열을 보존한다", "F-022", CaseExtraColumnsPreserved)
+
+CaseDehydrateRoundTrip() {
+    raw := MakeRow("seq", "2", "enabled", "1", "level1", "Request A", "level2", "Item A",
+        "to_groups", "EmailTo2", "cc_groups", "Common_1", "body_id", "BODY2",
+        "My note", "보존되어야 함")
+    row := RowMapper.Hydrate(MenuRow, raw)
+    back := RowMapper.Dehydrate(row, MenuRow)
+    T.Equal(back["seq"], "2")
+    T.Equal(back["level1"], "Request A")
+    T.Equal(back["to_groups"], "EmailTo2")
+    T.Equal(back["cc_groups"], "Common_1")
+    T.Equal(back["body_id"], "BODY2")
+    T.Equal(back["My note"], "보존되어야 함", "추가 열이 저장 시 사라졌습니다")
+}
+T.Case("Dehydrate 는 추가 열까지 되돌린다", "F-022", CaseDehydrateRoundTrip)
+
+CaseHeadersIncludeExtras() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "A", "My note", "x"))
+    headers := RowMapper.HeadersFor(MenuRow, [row])
+    T.Equal(headers[1], "seq")
+    T.True(headers.Length = RowMapper.AllColumns(MenuRow).Length + 1,
+        "추가 열이 헤더에 포함되지 않았습니다")
+    T.Equal(headers[headers.Length], "My note")
+}
+T.Case("저장 헤더에 보존된 추가 열이 붙는다", "F-022", CaseHeadersIncludeExtras)
+
+; ------------------------------------------------------------------------------
+; 3. 필수 헤더 자동 도출 (하드코딩 목록 대체)
+; ------------------------------------------------------------------------------
+
+CaseRequiredColumnsDerived() {
+    T.ArrayEqual(RowMapper.RequiredColumns(MenuRow), ["seq", "level1"])
+    T.ArrayEqual(RowMapper.RequiredColumns(ApprovalLevel), ["seq", "level_name"])
+    T.ArrayEqual(RowMapper.RequiredColumns(RecipientEntry), ["group_id", "email"])
+    T.ArrayEqual(RowMapper.RequiredColumns(BodyTemplate), ["body_id", "file_name"])
+}
+T.Case("필수 열 목록을 스키마에서 도출한다", "F-023", CaseRequiredColumnsDerived)
+
+CaseAllColumnsOrder() {
+    T.ArrayEqual(RowMapper.AllColumns(ApprovalLevel),
+        ["seq", "level_name", "enabled"])
+    T.ArrayEqual(RowMapper.AllColumns(MenuRow),
+        ["seq", "level1", "level2", "to_groups", "cc_groups", "body_id"
+        , "action", "target", "enabled", "note"])
+}
+T.Case("전체 열 순서가 스키마 순서와 같다", "F-023", CaseAllColumnsOrder)
+
+; ------------------------------------------------------------------------------
+; 4. HydrateAll - 행별 오류 수집
+; ------------------------------------------------------------------------------
+
+CaseHydrateAllCollectsErrors() {
+    table := CsvStore.ParseTable("seq`tlevel1`tlevel2`n1`tRequest A`tItem A`n1`t`tItem B`n1`tKAM`tItem C", "`t")
+    ; 2번째 데이터 행은 level1 이 비어 있다 -> CsvStore 가 빈 값으로 넘기고 Hydrate 가 거부
+    result := RowMapper.HydrateAll(MenuRow, table)
+    T.Equal(result.Rows.Length, 2, "정상 행만 통과해야 합니다")
+    T.Equal(result.Errors.Length, 1, "오류 행을 수집해야 합니다")
+    T.Contains(result.Errors[1], "level1")
+}
+T.Case("HydrateAll 은 정상 행과 오류를 함께 돌려준다", "F-024", CaseHydrateAllCollectsErrors)
+
+; ------------------------------------------------------------------------------
+; 5. 참/거짓 해석
+; ------------------------------------------------------------------------------
+
+T.Case("enabled: 1 / Y / yes / true 는 참", "F-025", (*) => (
+    T.True(ModelUtil.ParseBool("1")),
+    T.True(ModelUtil.ParseBool("Y")),
+    T.True(ModelUtil.ParseBool("yes")),
+    T.True(ModelUtil.ParseBool("TRUE"))
+))
+
+T.Case("enabled: 0 / N / no / false 는 거짓", "F-025", (*) => (
+    T.False(ModelUtil.ParseBool("0")),
+    T.False(ModelUtil.ParseBool("n")),
+    T.False(ModelUtil.ParseBool("No")),
+    T.False(ModelUtil.ParseBool("false"))
+))
+
+T.Case("enabled: 빈 값은 호출자 기본값", "F-025", (*) => (
+    T.True(ModelUtil.ParseBool("", true)),
+    T.False(ModelUtil.ParseBool("   ", false))
+))
+
+T.Case("enabled: 알 수 없는 값은 거부한다", "F-025",
+    (*) => T.Throws(() => ModelUtil.ParseBool("maybe"), "참/거짓 값이 아닙니다"))
+
+CaseEnabledOnRow() {
+    T.False(RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "A", "enabled", "0")).IsEnabled)
+    T.True(RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "A", "enabled", "Y")).IsEnabled)
+}
+T.Case("행의 IsEnabled 가 enabled 열을 따른다", "F-025", CaseEnabledOnRow)
+
+; ------------------------------------------------------------------------------
+; 6. MenuRow 계산 프로퍼티
+; ------------------------------------------------------------------------------
+
+CaseGroupSeparator() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "[sep]"))
+    T.True(row.IsGroupSeparator)
+    T.False(row.IsItemSeparator)
+    T.True(row.IsSeparator)
+    T.False(row.IsActionable)
+}
+T.Case("1단 구분선: level1 이 [sep]", "F-026", CaseGroupSeparator)
+
+CaseItemSeparator() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "Request A", "level2", "[sep]"))
+    T.False(row.IsGroupSeparator)
+    T.True(row.IsItemSeparator)
+    T.True(row.IsSeparator)
+    T.False(row.IsActionable)
+}
+T.Case("2단 구분선: level2 가 [sep]", "F-026", CaseItemSeparator)
+
+CaseActionableRow() {
+    row := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "Request A", "level2", "Item A"))
+    T.True(row.IsActionable)
+    T.True(row.IsForward, "action 이 비어 있으면 전달이어야 합니다")
+    T.Equal(row.SeqNumber, 1)
+}
+T.Case("일반 항목은 실행 가능하고 기본은 전달이다", "F-026", CaseActionableRow)
+
+; ★ DEC-10: 행이 자기 동작과 본문을 적는다. 단계에서 물려받지 않는다.
+CaseRowOwnsItsAction() {
+    paste := RowMapper.Hydrate(MenuRow, MakeRow("seq", "1", "level1", "Tools",
+        "level2", "Insert Body 2", "action", "PasteSnippet", "body_id", "BODY2"))
+    T.Equal(paste.ActionName, "pastesnippet", "대소문자를 다듬어 돌려줘야 합니다")
+    T.False(paste.IsForward)
+    T.Equal(paste.BodyId, "BODY2",
+        "★ 1번 누름에 있어도 이 행의 본문은 BODY2 여야 합니다. 단계를 따라가면 버튼 이름과 동작이 달라집니다")
+    T.True(paste.HasBody)
+
+    url := RowMapper.Hydrate(MenuRow, MakeRow("seq", "2", "level1", "Tools",
+        "level2", "Portal", "action", "openurl", "target", "https://example.com"))
+    T.Equal(url.Target, "https://example.com")
+    T.False(url.HasBody, "URL 열기 행은 본문을 쓰지 않습니다")
+}
+T.Case("★ 행이 자기 동작과 본문을 적는다", "F-026", CaseRowOwnsItsAction)
+
+CaseRowBodyNone() {
+    none := RowMapper.Hydrate(MenuRow, MakeRow("seq", "3", "level1", "A", "level2", "B",
+        "to_groups", "G", "body_id", "NONE"))
+    T.False(none.HasBody, "NONE 은 본문을 붙이지 않는다는 뜻입니다")
+    blank := RowMapper.Hydrate(MenuRow, MakeRow("seq", "3", "level1", "A", "level2", "B", "to_groups", "G"))
+    T.False(blank.HasBody, "빈 칸도 본문 없음입니다")
+}
+T.Case("body_id 가 NONE 이거나 비면 본문을 붙이지 않는다", "F-027", CaseRowBodyNone)
+
+; ------------------------------------------------------------------------------
+; 7. ApprovalLevel
+; ------------------------------------------------------------------------------
+
+CaseLevelIsNameOnly() {
+    lv := RowMapper.Hydrate(ApprovalLevel, MakeRow("seq", "3", "level_name", "Recipients only"))
+    T.Equal(lv.SeqNumber, 3)
+    T.Equal(lv.Name, "Recipients only")
+    ; ★ 단계는 규칙을 담지 않는다 (DEC-10). 규칙 열은 스키마에 없어야 한다.
+    T.ArrayEqual(RowMapper.AllColumns(ApprovalLevel), ["seq", "level_name", "enabled"],
+        "단계 표가 수신자나 본문을 다시 들고 있습니다")
+}
+T.Case("★ 단계 표는 이름만 담는다", "F-027", CaseLevelIsNameOnly)
+
+
+CaseSeqMustBePositiveInteger() {
+    T.Equal(RowMapper.Hydrate(ApprovalLevel, MakeRow("seq", "0", "level_name", "x")).SeqNumber, 0)
+    T.Equal(RowMapper.Hydrate(ApprovalLevel, MakeRow("seq", "abc", "level_name", "x")).SeqNumber, 0)
+    T.Equal(RowMapper.Hydrate(ApprovalLevel, MakeRow("seq", "2", "level_name", "x")).SeqNumber, 2)
+}
+T.Case("seq 는 1 이상 정수만 유효하다", "F-027", CaseSeqMustBePositiveInteger)
+
+; ------------------------------------------------------------------------------
+; 8. RecipientEntry
+; ------------------------------------------------------------------------------
+
+CaseEmailValidation() {
+    ok := RowMapper.Hydrate(RecipientEntry, MakeRow("group_id", "G", "email", "a.b@corp.example"))
+    T.True(ok.IsValidEmail)
+    bad := RowMapper.Hydrate(RecipientEntry, MakeRow("group_id", "G", "email", "not-an-email"))
+    T.False(bad.IsValidEmail)
+}
+T.Case("이메일 형식을 검사한다", "F-028", CaseEmailValidation)
+
+CaseEmailRejectsSeparators() {
+    ; 한 셀에 두 주소를 넣으면 유효하지 않아야 한다 (1행 1이메일 규칙)
+    two := RowMapper.Hydrate(RecipientEntry, MakeRow("group_id", "G", "email", "a@example.com" . ";b@example.org"))
+    T.False(two.IsValidEmail, "한 셀에 두 주소가 들어간 것을 통과시켰습니다")
+}
+T.Case("한 셀에 두 주소를 넣으면 유효하지 않다", "F-028", CaseEmailRejectsSeparators)
+
+; ------------------------------------------------------------------------------
+; 9. BodyTemplate 경로 안전성
+; ------------------------------------------------------------------------------
+
+SafePath(fileName) {
+    return RowMapper.Hydrate(BodyTemplate, MakeRow("body_id", "B", "file_name", fileName)).IsSafeRelativePath
+}
+
+T.Case("정상 상대 경로를 허용한다", "F-029",
+    (*) => T.True(SafePath("body1.html")))
+
+T.Case("상위 경로 이탈을 거부한다", "F-029",
+    (*) => T.False(SafePath("..\\..\\windows\\system32\\x.html")))
+
+T.Case("절대 경로를 거부한다", "F-029",
+    (*) => T.False(SafePath("\\bodies\\x.html")))
+
+T.Case("드라이브 지정을 거부한다", "F-029",
+    (*) => T.False(SafePath("C:\\x.html")))
+
+T.Case("UNC 경로를 거부한다", "F-029",
+    (*) => T.False(SafePath("\\\\server\\share\\x.html")))
+
+; ------------------------------------------------------------------------------
+; 10. ValidationResult
+; ------------------------------------------------------------------------------
+
+CaseValidationResult() {
+    v := ValidationResult()
+    T.True(v.IsValid)
+    v.AddWarning("menus_current.tsv 3행", "참조선이 비어 있습니다")
+    T.True(v.IsValid, "경고는 유효성을 깨지 않습니다")
+    v.AddError("menus_current.tsv 4행", "그룹을 찾을 수 없습니다", "오타를 고쳐주세요")
+    T.False(v.IsValid)
+    T.Contains(v.Report(), "오류: [menus_current.tsv 4행]")
+    T.Contains(v.Report(), "오타를 고쳐주세요")
+}
+T.Case("ValidationResult 가 오류와 경고를 구분한다", "F-030", CaseValidationResult)
+
+CaseValidationMerge() {
+    a := ValidationResult()
+    a.AddError("x", "1")
+    b := ValidationResult()
+    b.AddError("y", "2")
+    b.AddWarning("z", "3")
+    a.Merge(b)
+    T.Equal(a.Errors.Length, 2)
+    T.Equal(a.Warnings.Length, 1)
+}
+T.Case("ValidationResult 를 합칠 수 있다", "F-030", CaseValidationMerge)
+
+; ------------------------------------------------------------------------------
+; 11. ComposeDraft
+; ------------------------------------------------------------------------------
+
+CaseComposeDraft() {
+    d := ComposeDraft()
+    T.False(d.IsSendable, "To 가 비면 실행할 수 없습니다")
+    T.False(d.HasBody)
+    d.To := ["a@corp.example"]
+    d.HtmlBody := "<p>x</p>"
+    T.True(d.IsSendable)
+    T.True(d.HasBody)
+}
+T.Case("ComposeDraft 상태 판단", "F-031", CaseComposeDraft)
+
+; ------------------------------------------------------------------------------
+; 12. 통합 — 실제 스키마 예시 파일을 끝까지 변환
+; ------------------------------------------------------------------------------
+
+CaseIntegrationLevels() {
+    table := CsvStore.ReadTable(SchemaDir . "\menuLevel_current.tsv")
+    r := RowMapper.HydrateAll(ApprovalLevel, table)
+    T.Equal(r.Errors.Length, 0, "예시 menuLevel_current.tsv 에 오류가 있습니다: " . T.Join(r.Errors, " / "))
+    T.Equal(r.Rows.Length, 3)
+    T.Equal(r.Rows[1].SeqNumber, 1)
+    T.Equal(r.Rows[3].SeqNumber, 3)
+}
+T.Case("예시 menuLevel_current.tsv 를 끝까지 변환한다", "F-032", CaseIntegrationLevels)
+
+CaseIntegrationMenus() {
+    table := CsvStore.ReadTable(SchemaDir . "\menus_current.tsv")
+    r := RowMapper.HydrateAll(MenuRow, table)
+    T.Equal(r.Errors.Length, 0, "예시 menus_current.tsv 에 오류가 있습니다: " . T.Join(r.Errors, " / "))
+
+    actionable := 0
+    separators := 0
+    bySeq := Map()
+    nonForward := 0
+    for row in r.Rows {
+        bySeq[String(row.Seq)] := true
+        if row.IsSeparator
+            separators++
+        else if row.IsActionable
+            actionable++
+        if (row.IsActionable && !row.IsForward)
+            nonForward++
+    }
+    T.Equal(bySeq.Count, 3, "예시는 누름 횟수 3개를 다 담아야 합니다")
+    T.Equal(actionable, 84, "실행 가능한 행은 (25 담당자 + 3 도구) x 3단계 = 84개입니다")
+    T.Equal(separators, 6, "구분선은 단계마다 2개씩 = 6개입니다")
+    T.Equal(nonForward, 9, "전달이 아닌 행은 단계마다 3개씩 = 9개입니다")
+}
+T.Case("예시 menus_current.tsv 를 끝까지 변환한다", "F-032", CaseIntegrationMenus)
+
+CaseIntegrationGroups() {
+    table := CsvStore.ReadTable(SchemaDir . "\emailGroup_current.tsv")
+    r := RowMapper.HydrateAll(RecipientEntry, table)
+    T.Equal(r.Errors.Length, 0, "예시 emailGroup_current.tsv 에 오류가 있습니다: " . T.Join(r.Errors, " / "))
+    for row in r.Rows
+        T.True(row.IsValidEmail, "유효하지 않은 이메일: " . row.Email)
+}
+T.Case("예시 emailGroup_current.tsv 의 모든 이메일이 유효하다", "F-032", CaseIntegrationGroups)
+
+CaseIntegrationBodies() {
+    table := CsvStore.ReadTable(SchemaDir . "\bodies_current.tsv")
+    r := RowMapper.HydrateAll(BodyTemplate, table)
+    T.Equal(r.Errors.Length, 0)
+    for row in r.Rows
+        T.True(row.IsSafeRelativePath, "안전하지 않은 경로: " . row.FileName)
+}
+T.Case("예시 bodies_current.tsv 의 모든 경로가 안전하다", "F-032", CaseIntegrationBodies)
+
+; 참조 무결성: menus_current.tsv 와 menuLevel_current.tsv 가 가리키는 그룹이 emailGroup_current.tsv 에 모두 있는가
+CaseIntegrationReferences() {
+    groupsTable := CsvStore.ReadTable(SchemaDir . "\emailGroup_current.tsv")
+    known := Map()
+    known.CaseSense := "Off"
+    for row in RowMapper.HydrateAll(RecipientEntry, groupsTable).Rows
+        known[row.GroupId] := true
+
+    missing := []
+    CollectTokens(cell, into) {
+        for tok in CsvStore.SplitList(cell) {
+            if (ModelUtil.IsBareEmail(tok))
+                continue
+            if !known.Has(tok)
+                into.Push(tok)
+        }
+    }
+
+    ; DEC-10: 그룹을 가리키는 칸은 메뉴 행에만 있다. 단계 표는 이름만 담는다.
+    for row in RowMapper.HydrateAll(MenuRow, CsvStore.ReadTable(SchemaDir . "\menus_current.tsv")).Rows {
+        CollectTokens(row.ToGroups, missing)
+        CollectTokens(row.CcGroups, missing)
+    }
+
+    T.Equal(missing.Length, 0, "emailGroup_current.tsv 에 없는 그룹을 참조합니다: " . T.Join(missing, " / "))
+}
+T.Case("예시 파일의 그룹 참조가 모두 해석된다", "F-032", CaseIntegrationReferences)
+
+
+; ==============================================================================
+; BodyTemplate.PathCandidates - 본문 파일 자리 계산 (F-033)
+;
+; 이 한 곳이 정답이 되어야 한다. 예전에는 엔진(BodyLoader)과 설정 창이 각자
+; 규칙을 들고 있었고, 설정 창 쪽만 "\bodies\" 를 박아 두어 어긋나 있었다.
+; ==============================================================================
+
+CasePathCandidatesGivesBothLayouts() {
+    got := BodyTemplate.PathCandidates("C:\data", "approval.html")
+    T.Equal(got.Length, 2, "자리가 두 개여야 합니다 (설정 폴더 기준 · bodies 기준)")
+    T.Equal(got[1], "C:\data\approval.html")
+    T.Equal(got[2], "C:\data\bodies\approval.html")
+}
+T.Case("설정 폴더 기준과 bodies 기준 두 자리를 준다", "F-033", CasePathCandidatesGivesBothLayouts)
+
+CasePathCandidatesNormalizesSlashes() {
+    ; ★ 옛 bodies.csv 가 주는 이름이 이 모양이다. 섞인 채로 두면 오류 문구가
+    ;   "...\UserSetting\bodies\templates/emailBody01.html" 처럼 읽기 어려워지고,
+    ;   경로를 글자로 비교하는 검사가 헛걸음한다.
+    got := BodyTemplate.PathCandidates("C:\data", "templates/emailBody01.html")
+    T.Equal(got[1], "C:\data\templates\emailBody01.html")
+    T.Equal(got[2], "C:\data\bodies\templates\emailBody01.html")
+    T.False(InStr(got[1], "/") > 0, "앞쪽 자리에 / 가 남아 있습니다")
+    T.False(InStr(got[2], "/") > 0, "뒤쪽 자리에 / 가 남아 있습니다")
+}
+T.Case("★ / 를 \ 로 맞춰 준다", "F-033", CasePathCandidatesNormalizesSlashes)
+
+CasePathCandidatesTolerantOfSeparators() {
+    ; 폴더 끝의 구분자는 정리한다 (구분자가 겹치면 안 된다)
+    got := BodyTemplate.PathCandidates("C:\data\", "approval.html")
+    T.Equal(got[1], "C:\data\approval.html")
+
+    ; ★ 반면 **이름 앞의** 구분자는 절대경로라 거부한다 (F-034).
+    ;   예전에는 조용히 떼고 붙였다.
+    T.Equal(BodyTemplate.PathCandidates("C:\data", "/approval.html").Length, 0,
+        "앞에 / 가 붙은 이름을 받아들였습니다")
+}
+T.Case("폴더 끝 구분자는 정리하고, 이름 앞 구분자는 거부한다", "F-033", CasePathCandidatesTolerantOfSeparators)
+
+CasePathCandidatesEmptyWhenNothingToJoin() {
+    T.Equal(BodyTemplate.PathCandidates("", "approval.html").Length, 0)
+    T.Equal(BodyTemplate.PathCandidates("C:\data", "").Length, 0)
+    T.Equal(BodyTemplate.PathCandidates("C:\data", "   ").Length, 0)
+}
+T.Case("설정 폴더나 이름이 비면 자리가 없다", "F-033", CasePathCandidatesEmptyWhenNothingToJoin)
+
+
+; ------------------------------------------------------------------------------
+; AppPaths.NewTables 와 Models 의 TableName 이 같은가 (APP-05)
+;
+; ★ AppPaths 는 L0 라 Models 를 모른다. 그래서 표 이름을 직접 적어 두었다.
+;   한쪽만 바뀌면 "치워도 되는 파일" 판단이 어긋나고, 읽히는 파일을 치울 수 있다.
+;   여기가 그 둘을 잇는 유일한 자리다.
+; ------------------------------------------------------------------------------
+
+CaseTableNamesAgreeAcrossLayers() {
+    want := []
+    for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate]
+        want.Push(cls.TableName)
+
+    got := AppPaths.NewTables
+    T.Equal(got.Length, want.Length,
+        "★ 표 개수가 다릅니다. AppPaths " . got.Length . " / Models " . want.Length)
+
+    for name in want {
+        one := name
+        found := false
+        for g in got {
+            if (StrCompare(g, one, false) = 0)
+                found := true
+        }
+        T.True(found,
+            "★ AppPaths.NewTables 에 " . one . " 이 없습니다."
+            . " 표 이름을 바꾸셨으면 두 곳을 같이 고쳐야 합니다")
+    }
+}
+T.Case("★ 표 이름이 두 계층에서 일치한다", "APP-05", CaseTableNamesAgreeAcrossLayers)
+
+
+; ------------------------------------------------------------------------------
+; 본문 파일 경로가 설정 폴더를 벗어날 수 있는가 (F-034)
+;
+; ★ 실제로 뚫려 있던 길: bodies 표의 file_name 에 ..\..\x.html 을 적어 두면
+;   PathCandidates 가 그대로 이어 붙였고, 설정 화면의 [HTML 직접 수정] ·
+;   [Outlook 서식 그대로 가져오기] 가 그 경로에 파일을 썼다. enabled=0 으로 두면
+;   검증도 지나갔다. 읽기 쪽은 ShellRunner 가 막고 있었는데 쓰기 쪽은 아니었다.
+; ------------------------------------------------------------------------------
+
+CasePathCandidatesRefusesEscape() {
+    for bad in ["..\..\evil.html", "..\x.html", "\server\share\x.html"
+        , "C:\Windows\x.html", "/etc/passwd", "sub\..\..\x.html"] {
+        one := bad
+        T.Equal(BodyTemplate.PathCandidates("C:\data", one).Length, 0,
+            "★ 설정 폴더를 벗어나는 이름을 받아들였습니다: " . one)
+    }
+}
+T.Case("★ 폴더를 벗어나는 본문 이름은 자리를 주지 않는다", "F-034",
+    CasePathCandidatesRefusesEscape)
+
+CasePathCandidatesStillAllowsNormalNames() {
+    for good in ["BODY1.html", "templates/emailBody01.html", "sub\deep\x.html"] {
+        one := good
+        T.Equal(BodyTemplate.PathCandidates("C:\data", one).Length, 2,
+            "멀쩡한 이름을 거부했습니다: " . one)
+    }
+}
+T.Case("평범한 이름은 그대로 받는다", "F-034", CasePathCandidatesStillAllowsNormalNames)
+
+CaseSafetyRuleLivesInOnePlace() {
+    ; 속성과 static 이 같은 답을 내야 한다. 두 벌로 갈라지면 또 어긋난다.
+    ; 빈 이름은 Hydrate 가 먼저 거부하므로 여기서는 다루지 않는다
+    for name in ["..\x.html", "BODY1.html", "C:\x.html", "/x.html"] {
+        one := name
+        b := RowMapper.Hydrate(BodyTemplate,
+            MakeRow("body_id", "BODY1", "file_name", one))
+        T.Equal(b.IsSafeRelativePath, BodyTemplate.IsSafeRelative(one),
+            "★ 속성과 static 의 답이 다릅니다: " . one)
+    }
+}
+T.Case("★ 안전 규칙이 한 곳에만 있다", "F-034", CaseSafetyRuleLivesInOnePlace)
+
+ExitApp T.Summary()

@@ -1,0 +1,335 @@
+#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; app/ComposeAdapter.ahk - Outlook 작성 창에 실제로 타이핑하는 순서
+;
+; 계층: L2 응용. #Include 를 쓰지 않는다(조립 루트가 한다). 전역 변수를 만들지 않는다.
+; 창·키보드·대기는 전부 주입받은 WindowDriver 를 거치고, 클립보드는 주입받은 객체
+; (HtmlClipboard 호환: BeginSession / PublishText / PublishHtml / Restore)를 거친다.
+; 이 파일은 Send / WinActivate / Sleep / FileRead 를 직접 부르지 않는다.
+;
+; 기존 OutlookForwarder.ahk 의 치명적 버그 3개를 여기서 고친다.
+;   A. 팝아웃 작성 창을 놓침   -> ^f 직후 활성 창을 다시 해석해 그 hwnd 로만 입력한다.
+;                                 포커스를 되찾는 Activate 는 어디서도 부르지 않는다.
+;   B. Bcc 가 보이면 Tab 이 밀림 -> Tab 횟수를 설정값(CcToBodyTabs + BccVisibleExtraTab)으로 뺀다.
+;   C. WebView2 의 비동기 붙여넣기 중 클립보드를 복원함 -> 복원 전에 ClipboardRestoreMs 만큼 기다린다.
+;
+; 확인하는 것과 확인하지 못하는 것:
+;   키보드와 클립보드만으로는 "필드에 제대로 들어갔다" 를 증명할 수 없다(WebView2 라 커서
+;   위치를 코드로 알 수 없다). 그래서 결과의 Verified 는 언제나 false 이고, 완료 문구도
+;   사람이 수신자와 본문을 확인해야 한다는 것이 드러나게 쓴다.
+;
+; 실패 처리: 이미 입력된 내용을 되돌리려 하지 않는다. 작성 중인 초안이 Outlook 에 남아
+; 있을 수 있으므로 DraftLeftOpen 으로 알리고 사람이 직접 확인하게 한다.
+; ==============================================================================
+
+; FillDraft / Execute 가 실패할 때 던지는 예외. 결과 객체를 Result 에 담는다.
+; 메시지에는 원인 메시지가 그대로 들어간다(예: "[FocusLostError] ...", "Classic Outlook ...").
+class ComposeError extends Error {
+    Result := ""   ; { Ok, Stage, Message, ComposeHwnd, DraftLeftOpen, Verified }
+    Cause := ""    ; 원래 던져진 값(SafetyError / FocusLostError / CancelledError 등)
+}
+
+; ------------------------------------------------------------------------------
+; NewOutlookAdapter - New Outlook(웹 기반, 창 클래스 "Outlook Host") 전용
+; ------------------------------------------------------------------------------
+class NewOutlookAdapter {
+    static WindowClass := "Outlook Host"
+    static UnsupportedClasses := Map("rctrl_renwnd32", "Classic Outlook")
+
+    ; 전부 주입받는다. 여기서 직접 만들지 않는다.
+    __New(driver, clipboard, settings) {
+        this._driver := driver
+        this._clipboard := clipboard
+        this._settings := settings
+    }
+
+    ; 이 어댑터가 다루는 창 클래스인가 (대소문자 무시)
+    Matches(winClass) {
+        return (String(winClass) = NewOutlookAdapter.WindowClass)
+    }
+
+    ; 미지원 클라이언트의 이름. 해당 없으면 "".
+    UnsupportedName(winClass) {
+        for key, name in NewOutlookAdapter.UnsupportedClasses {
+            if (String(winClass) = key)
+                return name
+        }
+        return ""
+    }
+
+    ; 채울 수 있는 필드 (Bcc·제목은 미지원)
+    SupportedFields() {
+        return ["To", "Cc", "Body"]
+    }
+
+    ; 키를 보내기 전에 지원하지 못하는 요청을 거른다 (INV-05). 반환: ValidationResult
+    CheckSupported(draft) {
+        res := ValidationResult()
+
+        if (draft.To.Length = 0)
+            res.AddError("To", "받는 사람(To)이 비어 있어 전달을 실행하지 않습니다")
+        if (draft.UnknownTokens.Length > 0)
+            res.AddError("수신자", "해석할 수 없는 수신자 토큰이 있습니다: " . this._JoinList(draft.UnknownTokens, ", "))
+        if (Trim(draft.MissingBodyId) != "")
+            res.AddError("본문", "본문 목록에 없는 본문 ID 를 참조합니다: " . draft.MissingBodyId)
+
+        info := this._InspectActive()
+        if (info.Problem != "")
+            res.AddError("활성 창", info.Problem)
+
+        return res
+    }
+
+    ; 실제 작업. 성공하면 결과 객체를 돌려주고, 실패하면 ComposeError 를 던진다.
+    ; 순서는 계약서 §2 의 15단계를 그대로 따른다.
+    FillDraft(draft) {
+        stage := "Precheck"
+        draftLeftOpen := false
+        composeHwnd := 0
+        session := 0
+        failure := ""
+        failed := false
+        note := ""
+
+        ; ---- 1~3. 사전 검사 (키를 하나도 보내기 전) ----
+        check := this.CheckSupported(draft)
+        if !check.IsValid
+            this._Fail("Precheck", this._JoinList(check.Errors, "`n"), 0, false, "")
+        info := this._InspectActive()
+        hwnd := info.Hwnd
+
+        ; 설정값 검증도 키를 보내기 전에 끝낸다 (중간에 숫자 오류로 멈추지 않도록)
+        try {
+            forwardKey := String(this._settings.Get("ForwardKey"))
+            tabCount := Integer(this._settings.Get("CcToBodyTabs")) + Integer(this._settings.Get("BccVisibleExtraTab"))
+            t := this._settings.TimingProfile()
+        } catch as cfgErr {
+            this._Fail("Precheck", "설정값을 읽을 수 없습니다: " . cfgErr.Message, 0, false, cfgErr)
+        }
+        if (Trim(forwardKey) = "")
+            this._Fail("Precheck", "전달 단축키(ForwardKey)가 비어 있습니다", 0, false, "")
+        if (tabCount < 0)
+            this._Fail("Precheck", "본문까지의 Tab 횟수가 음수입니다: " . tabCount, 0, false, "")
+        restoreOn := this._IsOn(this._settings.Get("RestoreClipboard"))
+
+        try {
+            ; ---- 4. 수정키가 떨어질 때까지 기다린다 ----
+            if !this._driver.WaitModifiersReleased()
+                throw SafetyError("[SafetyError] INV-06 위반: 수정키(Ctrl/Alt/Shift/Win)가 눌려 있어 전달 키를 보내지 않았습니다")
+
+            session := this._clipboard.BeginSession()
+
+            ; ---- 5. 전달 단축키 ----
+            stage := "OpenCompose"
+            this._driver.SendKeys(hwnd, forwardKey)
+            draftLeftOpen := true    ; 여기부터는 새 작성 창이 떴을 수 있다
+
+            ; ---- 6. 작성 창 로딩 대기. 창이 바뀌는 게 정상이므로 guardHwnd 를 주지 않는다 ----
+            this._driver.Wait(t.ForwardOpenMs)
+
+            ; ---- 7. 버그 A 수정: 대상 창 재해석. 이후 전부 이 핸들 기준 ----
+            active := this._driver.ActiveWindow()
+            if !active
+                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 없어 입력을 중단했습니다")
+            activeClass := this._driver.WindowClass(active)
+            unsupportedName := this.UnsupportedName(activeClass)
+            if (unsupportedName != "")
+                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 " . unsupportedName . " 입니다. " . unsupportedName . " 은(는) 지원하지 않아 입력을 중단했습니다")
+            if !this.Matches(activeClass)
+                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 Outlook 이 아니어서 입력을 중단했습니다 (클래스: " . activeClass . ")")
+            composeHwnd := active
+
+            ; ---- 8. To ----
+            stage := "To"
+            this._FillRecipientField(composeHwnd, session, draft.To, t)
+
+            ; ---- 9. To -> Cc ----
+            stage := "Cc"
+            this._driver.SendKeys(composeHwnd, "{Tab}")
+            this._driver.Wait(t.TabTransitionMs, composeHwnd)
+
+            ; ---- 10. Cc (없으면 붙여넣기와 확정을 건너뛴다. Tab 이동은 그대로) ----
+            if (this._CountNonEmpty(draft.Cc) > 0)
+                this._FillRecipientField(composeHwnd, session, draft.Cc, t)
+
+            ; ---- 11. 버그 B 수정: 본문까지 Tab (설정값) ----
+            stage := "NavigateBody"
+            loop tabCount {
+                this._driver.SendKeys(composeHwnd, "{Tab}")
+                this._driver.Wait(t.TabTransitionMs, composeHwnd)
+            }
+
+            ; ---- 12. 본문 에디터 안착 대기 ----
+            this._driver.Wait(t.BodyReadyMs, composeHwnd)
+
+            ; ---- 13. 본문 ----
+            stage := "Body"
+            html := String(draft.HtmlBody)
+            plain := String(draft.PlainBody)
+            if (Trim(html) = "" && Trim(plain) = "") {
+                ; 본문 HTML 을 이 파일에서 읽지 않는다. 비어 있으면 건너뛰고 사실을 알린다.
+                if (Trim(draft.BodyFileName) != "")
+                    note := "본문 내용이 비어 있어 본문 입력을 건너뛰었습니다 (본문 파일: " . draft.BodyFileName . ")."
+                else
+                    note := "본문이 지정되지 않아 본문 입력은 건너뛰었습니다."
+            } else {
+                if (Trim(html) != "")
+                    this._clipboard.PublishHtml(session, html, plain)
+                else
+                    this._clipboard.PublishText(session, plain)
+                this._driver.Wait(t.FieldPasteMs, composeHwnd)
+                this._driver.Paste(composeHwnd)
+                ; 버그 C 수정: WebView2 가 붙여넣기를 끝낼 때까지 복원하지 않고 기다린다
+                this._driver.Wait(t.ClipboardRestoreMs, composeHwnd)
+            }
+        } catch as err {
+            failed := true
+            failure := err
+        }
+
+        ; ---- 14. 성공이든 실패든 클립보드 복원을 시도한다 ----
+        if (IsObject(session) && restoreOn) {
+            try {
+                this._clipboard.Restore(session)
+            } catch as restoreErr {
+                note .= (note = "" ? "" : " ") . "클립보드 복원에 실패했습니다: " . restoreErr.Message
+            }
+        }
+
+        ; ---- 15. 결과 ----
+        if failed {
+            reason := (failure is Error) ? failure.Message : String(failure)
+            this._Fail(stage, reason . (note = "" ? "" : " " . note), composeHwnd, draftLeftOpen, failure)
+        }
+
+        msg := "초안 입력을 마쳤습니다. 수신자와 본문을 확인한 뒤 발송하세요. 입력 위치는 자동으로 확인되지 않았으므로 사람이 직접 봐야 합니다."
+        if (note != "")
+            msg .= " " . note
+        return this._Result(true, "Completed", msg, composeHwnd, false)
+    }
+
+    ; 받는 사람 칸 하나를 채우고 칩을 확정한다 (To / Cc 공용).
+    ; SendCommit 은 칩 확정용 {Enter} 의 유일하게 허용된 경로다.
+    _FillRecipientField(composeHwnd, session, addresses, t) {
+        this._clipboard.PublishText(session, this._JoinList(addresses, "; "))
+        this._driver.Wait(t.FieldPasteMs)
+        this._driver.Paste(composeHwnd)
+        this._driver.Wait(t.FieldCommitMs)
+        this._driver.SendCommit(composeHwnd)
+        this._driver.Wait(t.FieldCommitMs, composeHwnd)
+    }
+
+    ; 현재 활성 창을 살펴 { Hwnd, Class, Problem } 으로 돌려준다. Problem 이 "" 이면 지원 대상.
+    _InspectActive() {
+        hwnd := this._driver.ActiveWindow()
+        if !hwnd
+            return { Hwnd: 0, Class: "", Problem: "활성 창이 없습니다. Outlook 창을 선택한 뒤 다시 시도하세요" }
+        winClass := this._driver.WindowClass(hwnd)
+        unsupportedName := this.UnsupportedName(winClass)
+        if (unsupportedName != "")
+            return { Hwnd: hwnd, Class: winClass, Problem: unsupportedName . " 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요" }
+        if !this.Matches(winClass)
+            return { Hwnd: hwnd, Class: winClass, Problem: "활성 창이 New Outlook 이 아닙니다 (클래스: " . winClass . ")" }
+        return { Hwnd: hwnd, Class: winClass, Problem: "" }
+    }
+
+    ; 결과 객체. Verified 는 항상 false 다.
+    _Result(ok, stage, message, composeHwnd, draftLeftOpen) {
+        return { Ok: ok, Stage: stage, Message: message, ComposeHwnd: composeHwnd, DraftLeftOpen: draftLeftOpen, Verified: false }
+    }
+
+    ; 실패 결과를 만들어 ComposeError 로 던진다.
+    _Fail(stage, reason, composeHwnd, draftLeftOpen, cause) {
+        msg := reason
+        if draftLeftOpen
+            msg .= " 작성 중인 초안이 Outlook 에 남아 있을 수 있습니다. 직접 확인하고 필요하면 닫으세요."
+        e := ComposeError(msg)
+        e.Result := this._Result(false, stage, msg, composeHwnd, draftLeftOpen)
+        e.Cause := cause
+        throw e
+    }
+
+    _JoinList(items, delim) {
+        res := ""
+        first := true
+        for item in items {
+            s := Trim(String(item))
+            if (s = "")
+                continue
+            res .= (first ? "" : delim) . s
+            first := false
+        }
+        return res
+    }
+
+    _CountNonEmpty(items) {
+        n := 0
+        for item in items {
+            if (Trim(String(item)) != "")
+                n += 1
+        }
+        return n
+    }
+
+    ; 설정값이 켜짐인가. 빈 문자열, 0, "0", "false", "off", "no" 는 꺼짐.
+    _IsOn(value) {
+        s := StrLower(Trim(String(value)))
+        return !(s = "" || s = "0" || s = "false" || s = "off" || s = "no")
+    }
+}
+
+; ------------------------------------------------------------------------------
+; ComposeService - 활성 창을 보고 어댑터를 골라 실행한다
+; 새 클라이언트를 추가할 때는 이 파일의 기본 어댑터 목록만 고치면 된다.
+; ------------------------------------------------------------------------------
+class ComposeService {
+    ; adapters 를 비우면 기본 목록(New Outlook 하나)을 쓴다.
+    __New(driver, clipboard, settings, adapters := "") {
+        this._driver := driver
+        if IsObject(adapters)
+            this._adapters := adapters
+        else
+            this._adapters := [NewOutlookAdapter(driver, clipboard, settings)]
+    }
+
+    ; 현재 활성 창에 맞는 어댑터. 없으면 던진다.
+    ResolveAdapter() {
+        hwnd := this._driver.ActiveWindow()
+        if !hwnd
+            this._Refuse("활성 창이 없습니다. Outlook 창을 선택한 뒤 다시 시도하세요")
+
+        winClass := this._driver.WindowClass(hwnd)
+        for adapter in this._adapters {
+            if adapter.Matches(winClass)
+                return adapter
+        }
+        for adapter in this._adapters {
+            unsupportedName := adapter.UnsupportedName(winClass)
+            if (unsupportedName != "")
+                this._Refuse(unsupportedName . " 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요")
+        }
+        this._Refuse("활성 창이 지원하는 Outlook 이 아닙니다 (클래스: " . winClass . ")")
+    }
+
+    ; 어댑터를 골라 사전 검사 후 FillDraft 를 부른다. 키는 사전 검사를 통과한 뒤에만 나간다.
+    Execute(draft) {
+        adapter := this.ResolveAdapter()
+        check := adapter.CheckSupported(draft)
+        if !check.IsValid {
+            msg := ""
+            for line in check.Errors
+                msg .= (msg = "" ? "" : "`n") . line
+            e := ComposeError(msg)
+            e.Result := { Ok: false, Stage: "Precheck", Message: msg, ComposeHwnd: 0, DraftLeftOpen: false, Verified: false }
+            throw e
+        }
+        return adapter.FillDraft(draft)
+    }
+
+    _Refuse(msg) {
+        e := ComposeError(msg)
+        e.Result := { Ok: false, Stage: "Precheck", Message: msg, ComposeHwnd: 0, DraftLeftOpen: false, Verified: false }
+        throw e
+    }
+}

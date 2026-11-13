@@ -1,0 +1,746 @@
+﻿#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; test_entrypoint.ahk - 조립 루트(src/OutlookTemplate.ahk)의 배선 계약 검증
+;
+; 이 파일은 조립 루트를 #Include 하지 않는다. 포함하면 앱이 실제로 떠서
+; 단축키와 트레이가 등록되고, 테스트가 사용자 화면을 건드린다.
+; 대신 **소스를 읽어** 배선 규칙이 지켜졌는지 본다.
+;
+; 소스 검사는 약한 검증이다. 그래서 여기서는 "코드가 어떻게 생겼는지"가 아니라
+; 깨지면 실제로 사고가 나는 것만 본다:
+;
+;   - 옛 엔진은 **없다**. 돌아갈 곳이 없으므로 대신 고칠 자리로 데려간다 (6단계).
+;   - 설정 검증을 통과하기 전에는 단축키 주인을 만들지 않는다.
+;   - 단축키와 트레이의 주인은 MenuPresenter 하나다.
+;   - v0.5 이관은 시드 복사보다 **먼저** 돈다 (F-5).
+;   - 자기검사는 실제 설정 폴더를 보지도 쓰지도 않는다.
+;   - 조립 루트는 판단을 담지 않는다 (담으면 테스트가 닿지 못한다).
+;
+; 동작 자체는 tests/test_wiring.ahk 가 가짜 OS 로 검증한다.
+; ==============================================================================
+
+#Include TestHarness.ahk
+
+T.Init("EntryPoint")
+
+global RootPath := A_ScriptDir . "\..\src\OutlookTemplate.ahk"
+; ★ 읽으면서 줄 끝을 하나로 맞춘다.
+;
+;   이 파일의 여러 검사가 "`n이름()`n" 처럼 **줄 경계**를 바늘로 삼는다.
+;   그런데 작업 사본은 CRLF 로 놓여 있다(.gitattributes 는 LF 라고 적혀
+;   있고 core.autocrlf 는 true 다 — 둘이 어긋나 있다). 그러면 바늘이
+;   영원히 안 맞아 **생산 코드는 멀쩡한데 테스트가 실패한다.**
+;   실제로 두 건(F-160 · F-214)이 그렇게 실패했다.
+;
+;   줄 끝은 원래 검사 대상이 아니다. 한 번 걷어내고 본다.
+global RootSource := StrReplace(FileRead(RootPath, "UTF-8"), "`r`n", "`n")
+global SrcDir := A_ScriptDir . "\..\src"
+
+; 함수 하나의 본문만 떼어낸다 (여는 중괄호부터 짝이 맞는 곳까지, 중첩 깊이로 센다).
+; ★ 정의만 찾는다. 같은 이름의 "호출"(줄 맨 앞의 StartEngine() 등)에 걸리면
+;   엉뚱한 함수의 본문을 떼어와 테스트가 조용히 거짓말을 한다.
+FuncBody(name) {
+    pos := RegExMatch(RootSource, "m)^" . name . "\([^)\r\n]*\)\s*\{", &m)
+    if (!pos)
+        throw Error("조립 루트에 함수 정의가 없습니다: " . name)
+
+    open := InStr(RootSource, "{", , pos)
+    if (!open)
+        throw Error("함수 본문을 찾을 수 없습니다: " . name)
+
+    depth := 0
+    i := open
+    while (i <= StrLen(RootSource)) {
+        ch := SubStr(RootSource, i, 1)
+        if (ch = "{")
+            depth += 1
+        else if (ch = "}") {
+            depth -= 1
+            if (depth = 0)
+                return SubStr(RootSource, open, i - open + 1)
+        }
+        i += 1
+    }
+    throw Error("함수의 끝을 찾을 수 없습니다: " . name)
+}
+
+; ==============================================================================
+; 0. 도우미 자기 검사
+;    FuncBody 가 호출 지점에 걸리면 아래 모든 검사가 엉뚱한 함수를 보면서
+;    조용히 통과해버린다. 그러면 테스트가 있는데도 사고가 난다.
+; ==============================================================================
+
+CaseFuncBodyFindsDefinition() {
+    ; StartEngine 은 정의(아래쪽)보다 호출(줄 맨 앞, 위쪽)이 먼저 나온다
+    T.True(InStr(RootSource, "`nStartEngine()`n") > 0,
+        "전제가 깨졌습니다. 줄 맨 앞의 StartEngine() 호출이 없습니다")
+
+    body := FuncBody("StartEngine")
+    T.Contains(body, "BuildEngine()",
+        "FuncBody 가 호출 지점에 걸려 다른 함수의 본문을 떼어왔습니다")
+    T.False(InStr(body, "ShellRunner(") > 0,
+        "FuncBody 가 엉뚱한 함수(BuildEngine 등)의 본문을 떼어왔습니다")
+
+    T.Throws(() => FuncBody("NoSuchFunctionHere"), "정의가 없습니다",
+        "없는 함수를 조용히 통과시켰습니다")
+}
+T.Case("도우미: 호출이 아니라 정의를 찾는다", "F-160", CaseFuncBodyFindsDefinition)
+
+; ==============================================================================
+; 1. 스택이 조립 루트에 한 번씩만 포함되고, 계층 순서를 지키는가
+; ==============================================================================
+
+; 조립 루트의 #Include 목록이 **디스크에 있는 파일과 정확히 일치**해야 한다.
+;
+; ★ 전에는 28개 경로를 배열에 박아 두고 "각각 한 번 나오는가" 만 봤다. 그러면:
+;
+;   - 모듈을 새로 만들고 #Include 를 깜빡하면 **아무도 못 잡았다.** 박아 둔
+;     목록에 없는 파일은 이 테스트에 보이지도 않는다. 이 저장소에서 그 실수를
+;     잡는 장치는 하나도 없었다 (test_wiring 도, static-check 도, 자체 시험도).
+;   - 정당하게 파일을 추가하면 배열을 고칠 때까지 실패했다. 배선은 멀쩡한데.
+;   - 주석 처리한 `; #Include ...` 도 글자로는 들어 있으니 "포함됨" 으로 셌다.
+;
+; 그래서 목록을 사람이 관리하지 않는다. **양쪽을 다 디스크에서 읽어 비교한다.**
+; 계층 이름 네 개만 적어 둔다 — 그것은 아키텍처의 계약이고(ARCHITECTURE §2.1),
+; 파일 목록은 계약이 아니다.
+CaseIncludesMatchDiskExactly() {
+    layers := ["infra", "domain", "app", "ui"]
+
+    ; 1) 조립 루트가 실제로 #Include 하는 것. 주석 줄은 세지 않는다.
+    included := Map()
+    dupes := []
+    for line in StrSplit(RootSource, "`n") {
+        if !RegExMatch(Trim(line, " `t`r"), "^#Include\s+(\S+)$", &m)
+            continue
+        rel := StrReplace(m[1], "/", "\")
+        if included.Has(rel)
+            dupes.Push(rel)
+        included[rel] := true
+    }
+    T.Equal(dupes.Length, 0,
+        "같은 파일을 두 번 #Include 합니다: " . (dupes.Length ? dupes[1] : ""))
+
+    ; 2) 디스크에 있는 계층 파일. 경로를 잘라 쓰지 않고 폴더별로 훑는다 —
+    ;    SrcDir 에 "..\" 가 들어 있어서 길이로 잘라내면 이름 앞이 밀린다
+    ;    (AppPaths.CopyMissingFiles 가 바로 그 버그로 파일을 "sv" 로 복사했다).
+    onDisk := Map()
+    for layer in layers {
+        loop files SrcDir . "\" . layer . "\*.ahk"
+            onDisk[layer . "\" . A_LoopFileName] := true
+    }
+    T.True(onDisk.Count > 0, "계층 파일을 하나도 찾지 못했습니다")
+
+    ; 3) src\ 아래의 폴더가 그 네 개뿐인지. 새 폴더가 생기면 위 훑기가
+    ;    눈을 감으므로, 이 테스트가 조용히 헛돌지 않게 여기서 막는다.
+    unknown := []
+    loop files SrcDir . "\*", "D" {
+        found := false
+        for layer in layers {
+            if (StrCompare(A_LoopFileName, layer, false) = 0)
+                found := true
+        }
+        if !found
+            unknown.Push(A_LoopFileName)
+    }
+    T.Equal(unknown.Length, 0,
+        "★ src\ 에 계층이 아닌 폴더가 있습니다. 이 테스트가 그 안을 보지 못합니다: "
+        . (unknown.Length ? unknown[1] : ""))
+
+    ; 4) 양쪽이 같아야 한다
+    missing := []
+    for rel in onDisk {
+        if !included.Has(rel)
+            missing.Push(rel)
+    }
+    T.Equal(missing.Length, 0,
+        "★ src\ 에 있는데 조립 루트가 #Include 하지 않는 파일이 있습니다: "
+        . (missing.Length ? missing[1] : ""))
+
+    extra := []
+    for rel in included {
+        if !onDisk.Has(rel)
+            extra.Push(rel)
+    }
+    T.Equal(extra.Length, 0,
+        "★ 없는 파일을 #Include 합니다: " . (extra.Length ? extra[1] : ""))
+
+    ; src\ 바로 아래에는 조립 루트 하나만 남아야 한다. 나머지는 전부 계층 폴더 안이다.
+    loose := []
+    loop files SrcDir . "\*.ahk" {
+        if (A_LoopFileName != "OutlookTemplate.ahk")
+            loose.Push(A_LoopFileName)
+    }
+    T.Equal(loose.Length, 0,
+        "src\ 바로 아래에 계층 밖 파일이 있습니다: " . (loose.Length ? loose[1] : ""))
+}
+T.Case("★ #Include 목록이 디스크와 정확히 일치한다", "F-160", CaseIncludesMatchDiskExactly)
+
+CaseIncludeLayerOrder() {
+    order := []
+    for line in StrSplit(RootSource, "`n") {
+        if RegExMatch(Trim(line), "^#Include\s+(infra|domain|app|ui)\\", &m)
+            order.Push(m[1])
+    }
+    T.True(order.Length > 0, "계층별 #Include 를 찾지 못했습니다")
+    ; 개수가 맞는지는 CaseIncludesMatchDiskExactly 가 디스크와 대조해 본다.
+
+    rank := Map("infra", 1, "domain", 2, "app", 3, "ui", 4)
+    prev := 0
+    for layer in order {
+        now := rank[layer]
+        T.True(now >= prev,
+            "#Include 가 계층 순서를 거슬러 올라갑니다 (L0 -> L1 -> L2 -> L3): " . layer)
+        prev := now
+    }
+}
+T.Case("#Include 는 L0 -> L1 -> L2 -> L3 순서다", "F-160", CaseIncludeLayerOrder)
+
+; 조립 루트가 HtmlClipboard 를 ClipboardService 보다 먼저 포함해야 한다.
+; 예전에는 Config.ahk 가 대신 끌어왔는데, 그 파일이 6단계에서 사라졌다.
+CaseHtmlClipboardComesFirst() {
+    iHtml := InStr(RootSource, "#Include infra\HtmlClipboard.ahk")
+    iSvc := InStr(RootSource, "#Include infra\ClipboardService.ahk")
+    T.True(iHtml > 0 && iSvc > iHtml,
+        "★ ClipboardService 가 감싸는 HtmlClipboard 보다 먼저 포함됩니다")
+}
+T.Case("HtmlClipboard 가 ClipboardService 보다 먼저다", "F-160", CaseHtmlClipboardComesFirst)
+
+; ==============================================================================
+; 2. ★ 옛 엔진은 없다 (6단계)
+; ==============================================================================
+
+CaseLegacyFilesAreDeleted() {
+    for rel in ["Config.ahk", "CsvReader.ahk", "AtomicSettings.ahk", "MenuBuilder.ahk"
+        , "OutlookForwarder.ahk", "ActionDispatcher.ahk", "ManagerGui.ahk"] {
+        T.True(FileExist(SrcDir . "\" . rel) = "",
+            "옛 엔진 파일이 아직 있습니다: src\" . rel)
+    }
+    T.True(DirExist(SrcDir . "\legacy") = "",
+        "src\legacy 가 아직 있습니다. v0.5 원본은 git 기록에 남아 있습니다")
+}
+T.Case("★ 옛 엔진 파일이 지워졌다", "F-178", CaseLegacyFilesAreDeleted)
+
+CaseNoLegacyReferences() {
+    for name in ["AppConfig", "MenuBuilder", "OutlookForwarder", "ActionDispatcher"
+        , "ManagerGui", "CsvReader", "AtomicSettings"] {
+        T.False(RegExMatch(RootSource, "m)^\s*#Include\s+.*" . name) > 0,
+            "조립 루트가 지워진 파일을 포함합니다: " . name)
+        T.False(RegExMatch(RootSource, "m)^[^;]*\b" . name . "\.") > 0,
+            "조립 루트가 지워진 클래스를 부릅니다: " . name)
+    }
+}
+T.Case("★ 조립 루트에 옛 엔진 호출이 남아 있지 않다", "F-178", CaseNoLegacyReferences)
+
+; 엔진이 하나뿐이면 고를 것이 없다. 분기가 남아 있으면 읽는 사람이 헷갈린다.
+CaseNoEngineSetting() {
+    T.False(InStr(RootSource, 'Get("Engine")') > 0,
+        "사라진 Engine 설정을 아직 읽습니다")
+    T.False(InStr(RootSource, 'Set("Engine"') > 0,
+        "사라진 Engine 설정을 아직 씁니다")
+    T.False(RegExMatch(RootSource, "m)^ToggleEngine\(") > 0,
+        "엔진 전환 함수가 아직 있습니다")
+}
+T.Case("★ Engine 설정과 전환 경로가 사라졌다", "F-178", CaseNoEngineSetting)
+
+; ==============================================================================
+; 3. ★ 실패해도 사용자를 막다른 길에 두지 않는다
+;
+;    6단계 이전에는 설정이 깨지면 옛 엔진으로 내려갔다. 이제 내려갈 곳이 없다.
+;    그래서 (1) 무엇이 잘못됐는지 말하고 (2) 고칠 화면을 열어 주고
+;    (3) 그 상태로 단축키를 등록하지 않는다.
+; ==============================================================================
+
+CaseStartupFailureDoesNotInstallHotkey() {
+    body := FuncBody("StartEngine")
+    iCatch := InStr(body, "catch")
+    iInstall := InStr(body, "Presenter.Install()")
+    T.True(iCatch > 0, "조립 실패를 잡지 않습니다")
+    T.True(iInstall > iCatch, "실패 처리보다 단축키 등록이 먼저입니다")
+
+    iReturn := InStr(body, "return", , iCatch)
+    T.True(iReturn > iCatch && iReturn < iInstall,
+        "★ 조립에 실패한 뒤에도 단축키 등록으로 흘러갑니다. 깨진 설정으로 키를 보내게 됩니다")
+    T.Contains(body, "Engine := 0",
+        "실패했을 때 Engine 을 되돌리지 않습니다. 반쯤 켜진 상태가 남습니다")
+}
+T.Case("★ 조립에 실패하면 단축키를 등록하지 않는다", "F-162", CaseStartupFailureDoesNotInstallHotkey)
+
+CaseStartupFailureOffersRepair() {
+    body := FuncBody("ShowStartupFailure")
+    T.Contains(body, "SettingsWindow(",
+        "★ 고칠 화면을 열어 주지 않습니다. 되돌아갈 옛 엔진이 이제 없습니다")
+    T.Contains(body, "AppDataDir",
+        "설정 폴더가 어디인지 말해 주지 않습니다. 손으로 고칠 길까지 막힙니다")
+    ; ★ .bak1~5 는 1.1.6 에서 없어졌다. 되돌리는 길은 이제
+    ;   presets\_snapshots 의 날짜 폴더다. 길을 **안내하는지**를 보는 만큼
+    ;   여기에 주소가 주송하다.
+    T.Contains(body, "_snapshots",
+        "이전 설정으로 되돌리는 길을 알려주지 않습니다")
+    T.Contains(body, "README",
+        "어떻게 되돌리는지 찾을 자리를 알려주지 않습니다")
+}
+T.Case("★ 실패하면 고칠 화면과 폴더를 알려준다", "F-162", CaseStartupFailureOffersRepair)
+
+; 단축키가 하나도 등록되지 않으면 AHK 는 스크립트를 그냥 끝낸다.
+; 그러면 트레이도 설정 화면도 같이 사라져서 고칠 방법이 없어진다.
+CaseStaysAliveWithoutHotkey() {
+    T.Contains(RootSource, "Persistent(true)",
+        "★ 단축키 등록에 실패하면 앱이 조용히 종료됩니다")
+}
+T.Case("★ 단축키가 없어도 앱이 살아 있다", "F-162", CaseStaysAliveWithoutHotkey)
+
+CaseBuildValidatesBeforeHotkeyOwner() {
+    body := FuncBody("BuildEngine")
+    T.Contains(body, "Validate()",
+        "검증 없이 엔진을 켭니다. 깨진 설정으로 Outlook 에 키를 보낼 수 있습니다")
+
+    iValidate := InStr(body, "Validate()")
+    iPresenter := InStr(body, "MenuPresenter(")
+    T.True(iValidate > 0 && iPresenter > iValidate,
+        "★ 설정 검증보다 단축키 주인(MenuPresenter)을 먼저 만듭니다")
+}
+T.Case("★ 설정 검증을 통과해야 엔진을 켠다", "F-162", CaseBuildValidatesBeforeHotkeyOwner)
+
+CaseBuildDoesNotInstall() {
+    body := FuncBody("BuildEngine")
+    T.False(InStr(body, ".Install()") > 0,
+        "BuildEngine 이 단축키를 등록합니다. 등록은 StartEngine 한 곳이어야 합니다")
+}
+T.Case("조립과 등록을 분리한다", "F-162", CaseBuildDoesNotInstall)
+
+; ==============================================================================
+; 4. ★ 단축키와 트레이의 주인은 MenuPresenter 하나다
+; ==============================================================================
+
+CasePresenterOwnsTray() {
+    T.False(InStr(RootSource, "A_TrayMenu") > 0,
+        "★ 조립 루트가 트레이를 직접 만듭니다. 주인은 MenuPresenter 하나여야 합니다")
+    body := FuncBody("StartEngine")
+    T.Contains(body, "Presenter.Install()",
+        "프레젠터에게 트레이와 단축키를 넘기지 않습니다")
+}
+T.Case("★ 트레이의 주인은 프레젠터 하나다", "F-163", CasePresenterOwnsTray)
+
+CaseRootDefinesNoHotkeys() {
+    for line in StrSplit(RootSource, "`n") {
+        t := Trim(line)
+        if (SubStr(t, 1, 1) = ";")
+            continue
+        if RegExMatch(t, "^[\+\^!#<>*~$]*[A-Za-z0-9]::")
+            throw Error("★ 조립 루트가 단축키를 직접 정의합니다: " . t)
+    }
+}
+T.Case("★ 조립 루트는 단축키를 정의하지 않는다", "F-163", CaseRootDefinesNoHotkeys)
+
+; 트레이에서 쓰는 콜백이 전부 배선돼 있는가.
+; 1.0 재작성에서 기능이 조용히 빠진 전례가 있어서(ARCHITECTURE.md §3),
+; 옛 트레이에 있던 것이 이사 중에 사라지지 않았는지 여기서 못 박는다.
+CaseTrayCallbacksAllWired() {
+    body := FuncBody("BuildEngine")
+    for cb in ["OnSelect", "OnOpenManager", "OnPreview", "OnReload", "OnOpenDataDir"
+        , "OnToggleAutoStart", "IsAutoStart", "OnAbout", "OnExit"] {
+        T.Contains(body, cb . ":",
+            "트레이 콜백이 배선되지 않았습니다: " . cb)
+    }
+}
+T.Case("★ 트레이 콜백이 전부 배선된다", "F-163", CaseTrayCallbacksAllWired)
+
+; 자동 실행 토글은 옛 트레이에 있던 기능이다. 새 쪽에 없으면 기능이 빠진 것이다.
+CaseAutoStartSurvived() {
+    body := FuncBody("ToggleAutoStart")
+    T.Contains(body, "StartupManager", "자동 실행을 실제로 바꾸지 않습니다")
+    T.Contains(body, "RefreshTray",
+        "토글한 뒤 트레이를 다시 그리지 않습니다. 체크 표시가 실제와 어긋납니다")
+}
+T.Case("자동 실행 토글이 트레이에 남아 있다", "F-163", CaseAutoStartSurvived)
+
+; ==============================================================================
+; 5. ★ 설정 폴더 준비: 시드 말고는 아무것도 끼어들지 않는다
+;
+;    1.1.0 에서 v0.5 INI 이관을 배선했다가 첫 설치를 망가뜨렸다. 그 변환기는 실제
+;    v0.5 형식을 잘못 읽어(진짜 수신자는 [Rule.*] 에 있는데 보지 않았다) 존재하지
+;    않는 토큰만 가득한 설정을 만들었고, **시드보다 먼저 돌기 때문에** 멀쩡한
+;    기본값이 쓰이지도 못했다. 1.1.1 에서 제거했다.
+;
+;    여기서 못 박는 것: 설정 폴더를 준비하는 길은 **시드 하나뿐**이다.
+; ==============================================================================
+
+CaseOnlySeedingPreparesTheFolder() {
+    body := FuncBody("EnsureDataDir")
+    T.Contains(body, "AppPaths.Resolve()", "설정 폴더를 준비하지 않습니다")
+    for forbidden in ["LegacyImport", "Import", "ConvertIni", "WriteTextAtomic", "FileAppend"] {
+        T.False(InStr(body, forbidden) > 0,
+            "★ 설정 폴더 준비에 시드 말고 다른 것이 끼어듭니다: " . forbidden)
+    }
+}
+T.Case("★ 설정 폴더는 시드로만 준비된다", "F-5", CaseOnlySeedingPreparesTheFolder)
+
+; 지운 파일을 부르는 곳이 남아 있으면 로드 자체가 깨진다
+CaseNoLegacyImportAnywhere() {
+    T.False(InStr(RootSource, "LegacyImport") > 0,
+        "★ 조립 루트가 지워진 v0.5 이관을 아직 참조합니다")
+    T.True(FileExist(SrcDir . "\app\LegacyImport.ahk") = "",
+        "★ v0.5 이관 파일이 돌아왔습니다")
+}
+T.Case("★ v0.5 이관의 흔적이 남아 있지 않다", "F-5", CaseNoLegacyImportAnywhere)
+
+; ==============================================================================
+; 6. 미리보기 · 저장 반영
+; ==============================================================================
+
+CasePreviewOpensEvenWithoutEngine() {
+    body := FuncBody("ShowPreviewWindow")
+    T.Contains(body, "Repository(",
+        "엔진이 꺼진 상태에서 설정을 직접 읽지 않습니다. 미리보기가 안 열립니다")
+    T.Contains(body, "catch", "미리보기 실패가 앱으로 번집니다")
+}
+T.Case("전달 미리보기는 엔진이 없어도 열린다", "F-165", CasePreviewOpensEvenWithoutEngine)
+
+CaseApplyDoesNotRereadFiles() {
+    ; Repository.SaveDraft 가 이미 검증하고 Current 를 바꿔 두었다.
+    ; 여기서 파일을 다시 읽으면 방금 쓴 것을 또 읽는 군더더기이고,
+    ; 그 사이에 누가 파일을 건드리면 화면과 엔진이 어긋난다.
+    body := FuncBody("ApplyManagerChanges")
+    T.Contains(body, "Repo.Current", "Current 스냅샷을 쓰지 않습니다")
+    T.False(InStr(body, ".Load()") > 0, "★ 저장 직후에 파일을 다시 읽습니다")
+    T.False(InStr(body, ".Reload()") > 0, "★ 저장 직후에 파일을 다시 읽습니다")
+    T.Contains(body, "Presenter.UpdateCatalog", "메뉴가 새 설정을 보지 못합니다")
+}
+T.Case("★ 저장 직후에 파일을 다시 읽지 않는다", "F-167", CaseApplyDoesNotRereadFiles)
+
+; ==============================================================================
+; 7. 조립 루트는 배선만 한다 (판단은 테스트가 닿는 곳에)
+; ==============================================================================
+
+CaseRootHoldsNoLogicClasses() {
+    for name in ["ComposerBridge", "ShellRunner", "BodyLoader", "AppPaths"] {
+        T.False(RegExMatch(RootSource, "m)^class\s+" . name) > 0,
+            "조립 루트가 " . name . " 을 정의합니다. 테스트가 #Include 할 수 없습니다")
+    }
+    for needle in ["ComposerBridge(", "ShellRunner(", "BodyLoader.", "AppPaths."] {
+        T.Contains(RootSource, needle,
+            "조립 루트가 " . needle . " 를 쓰지 않습니다. 배선이 끊겼습니다")
+    }
+}
+T.Case("판단은 계층에 있고 루트는 배선만 한다", "F-166", CaseRootHoldsNoLogicClasses)
+
+CaseRootSendsNoKeys() {
+    T.False(RegExMatch(RootSource, 'i)(^|[^.\w])Send(Input|Play|Event|Text)?\s*[\("]') > 0,
+        "★ 조립 루트가 키를 직접 보냅니다. OS 경계는 WindowDriver 하나여야 합니다")
+}
+T.Case("★ 조립 루트는 키를 직접 보내지 않는다", "F-166", CaseRootSendsNoKeys)
+
+; Run 을 부르는 자리는 ShellRunner 하나다. 루트가 직접 부르면 경로 검사를 건너뛴다.
+CaseRootDoesNotRunDirectly() {
+    T.False(RegExMatch(RootSource, 'i)(^|[^.\w])Run(Wait)?\s*[\("]') > 0,
+        "★ 조립 루트가 Run 을 직접 부릅니다. 경로 검사가 있는 ShellRunner 를 거쳐야 합니다")
+    body := FuncBody("OpenDataDir")
+    T.Contains(body, "OpenPath(", "설정 폴더를 ShellRunner 를 거치지 않고 엽니다")
+}
+T.Case("★ 조립 루트는 Run 을 직접 부르지 않는다", "F-166", CaseRootDoesNotRunDirectly)
+
+CaseRunCommandNeedsConfirm() {
+    T.Contains(RootSource, "ShellRunner(ConfirmRunCommand)",
+        "ShellRunner 에 확인 절차를 주입하지 않습니다")
+    body := FuncBody("ConfirmRunCommand")
+    T.Contains(body, "YesNo", "확인 창이 예/아니오를 묻지 않습니다")
+    T.Contains(body, "Default2", "확인 창의 기본 선택이 [아니요] 가 아닙니다")
+}
+T.Case("★ runcommand 는 확인 창을 거친다", "F-166", CaseRunCommandNeedsConfirm)
+
+; ==============================================================================
+; 8. 설정 화면 배선
+; ==============================================================================
+
+CaseSettingsWindowIsWired() {
+    T.Contains(RootSource, "SettingsWindow({",
+        "설정 화면을 조립하지 않습니다")
+    ; ★ 한 줄의 철자가 아니라 "그 이름이 쓰였는가" 만 본다.
+    ;   정확한 표기까지 박아두면 이름을 바꿀 때마다 버그 없이 테스트만 깨진다.
+    body := FuncBody("BuildEngine")
+    for needle in ["ShowSettingsWindow", "ApplyManagerChanges", "AppSettings", "composer"] {
+        T.Contains(body, needle,
+            "설정 화면 배선에서 " . needle . " 가 빠졌습니다")
+    }
+}
+T.Case("설정 화면이 트레이와 저장 경로에 연결된다", "F-167", CaseSettingsWindowIsWired)
+
+; 트레이에서 본문을 건드리는 길은 없앴다. 서식 가져오기는 설정 화면에만 있다
+; — 트레이 항목은 누르면 바로 저장되는 것처럼 읽혀 오해를 샀고, 같은 기능이
+; 두 군데 있을 이유도 없다.
+CaseNoClipboardBodyItemInTray() {
+    body := FuncBody("BuildEngine")
+    T.False(InStr(body, "OnImportBody") > 0,
+        "★ 트레이의 클립보드 본문 항목이 되살아났습니다")
+    T.False(InStr(RootSource, "OnImportBody") > 0,
+        "★ 조립 루트에 OnImportBody 배선이 남아 있습니다")
+}
+T.Case("★ 트레이에 클립보드 본문 항목이 없다", "F-167", CaseNoClipboardBodyItemInTray)
+
+CaseNoSettingsHotkey() {
+    ; DEC-08: 설정 화면은 트레이 오른쪽 클릭으로만 연다.
+    ; v0.5 의 Win+Shift+E 는 복원하지 않는다 (SPEC §4.1).
+    for line in StrSplit(RootSource, "`n") {
+        t := Trim(line)
+        if (SubStr(t, 1, 1) = ";")
+            continue
+        if RegExMatch(t, "^[\+\^!#]*#[\+\^!]*e::")
+            throw Error("★ 설정 화면용 전역 단축키가 생겼습니다 (DEC-08 위반): " . t)
+    }
+}
+T.Case("★ 설정 화면용 전역 단축키를 만들지 않는다", "F-167", CaseNoSettingsHotkey)
+
+; ==============================================================================
+; 8.5 업데이트 배선 (7단계)
+; ==============================================================================
+
+; ★ 업데이터는 **엔진과 따로** 만든다. 설정이 깨져 엔진이 뜨지 못한 상태에서도
+;   업데이트는 되어야 한다 - 고칠 내용이 새 버전에 들어 있을 수 있다.
+CaseUpdaterIsIndependentOfEngine() {
+    iUpdater := InStr(RootSource, "`nStartUpdater()`n")
+    iEngine := InStr(RootSource, "`nStartEngine()`n")
+    T.True(iUpdater > 0, "업데이터를 시작하지 않습니다")
+    T.True(iEngine > iUpdater,
+        "★ 엔진을 먼저 세웁니다. 엔진이 실패하면 업데이터까지 못 뜹니다")
+
+    body := FuncBody("StartUpdater")
+    T.False(InStr(body, "Catalog") > 0, "업데이터가 카탈로그를 봅니다")
+    T.False(InStr(body, "Repository(") > 0, "업데이터가 설정을 읽습니다")
+    T.Contains(body, "catch", "업데이터 조립 실패가 앱을 멈춥니다")
+}
+T.Case("★ 업데이터는 엔진과 따로 뜬다", "F-214", CaseUpdaterIsIndependentOfEngine)
+
+; ★ 시작하자마자 네트워크를 건드리지 않는다. 확인은 뒤로 미루고, 실패해도
+;   단축키가 막히지 않는다 (SPEC §7.0: 확인과 설치를 분리한다).
+CaseStartupCheckIsDeferred() {
+    body := FuncBody("ScheduleStartupUpdateCheck")
+    T.Contains(body, "SetTimer", "★ 시작하면서 바로 확인합니다")
+    T.Contains(body, "IsEnabled", "꺼져 있어도 확인을 겁니다")
+    T.False(InStr(body, "CheckNow") > 0, "일정만 걸어야 하는데 바로 확인합니다")
+
+    run := FuncBody("RunStartupUpdateCheck")
+    T.Contains(run, "CheckNow(false)", "간격을 무시하고 매번 확인합니다")
+    T.False(InStr(run, "MsgBox") > 0,
+        "★ 시작 확인이 창을 띄웁니다. 일하는 중에 끼어들면 안 됩니다")
+}
+T.Case("★ 시작 확인은 미뤄서 조용히 한다", "F-214", CaseStartupCheckIsDeferred)
+
+; 끝나는 다른 길은 **하나의 정리**를 지나야 한다.
+;
+; ★ 전엔 설치로 넘어가는 길에만 정리가 있었고, 트레이의 [종료] 는 맨 ExitApp() 이었다.
+;   AHK 는 살아 있는 Gui 를 여러 개 남긴 상태로 끝나면 간헐적으로 0xC0000005 로 죽는다.
+;   사용자가 매일 주로 닫는 길이 정리 없는 쪽이었다. 그러지 않은지 본다.
+CaseEveryExitPathTearsDown() {
+    for name in ["FinishForInstall", "QuitApp"] {
+        body := FuncBody(name)
+        T.Contains(body, "CloseAllWindows()",
+            name . " 가 창을 정리하지 않고 끝냅니다")
+        T.Contains(body, "ExitApp", name . " 가 종료하지 않습니다")
+    }
+
+    T.Contains(FuncBody("BuildEngine"), "OnExit: (*) => QuitApp()",
+        "★ 트레이 [종료] 가 정리를 건너뜁니다")
+
+    teardown := FuncBody("CloseAllWindows")
+    T.Contains(teardown, "Presenter.Uninstall()", "단축키를 내리지 않습니다")
+    T.Contains(teardown, "Manager.Destroy()", "설정 창을 닫지 않습니다")
+    T.Contains(teardown, "PreviewWin.Close()", "미리보기 창을 닫지 않습니다")
+    T.Contains(teardown, "UpdateWin.Destroy()", "업데이트 창을 닫지 않습니다")
+
+    ; 정리 자신은 끝내지 않는다. 끝내는 것은 부르는 쪽의 일이다 —
+    ; 그렇게 나눠 두어야 설치 경로와 종료 경로가 같은 정리를 쓸 수 있다.
+    T.False(InStr(teardown, "ExitApp") > 0,
+        "정리 함수가 스스로 종료합니다")
+}
+T.Case("★ 끝나는 모든 길이 창을 정리한다", "F-214", CaseEveryExitPathTearsDown)
+
+CaseUpdateItemOpensReleasesPage() {
+    body := FuncBody("BuildEngine")
+    T.Contains(body, "OnUpdate", "트레이에 업데이트 항목이 배선되지 않았습니다")
+    T.Contains(body, "OpenReleasesPage", "★ 업데이트 항목이 릴리즈 페이지를 열지 않습니다")
+    T.False(InStr(body, "UpdateLabel") > 0,
+        "없어진 UpdateLabel 배선이 남아 있습니다")
+
+    ; 주소를 직접 이어 붙이지 않는다. 모양 검사를 거친 것만 Run 으로 간다.
+    fn := FuncBody("OpenReleasesPage")
+    T.Contains(fn, "UpdatePlan.ReleasesUrl", "★ 주소를 L1 을 거쳐 만들지 않습니다")
+    T.Contains(fn, "OpenUrl", "ShellRunner.OpenUrl 을 쓰지 않습니다")
+}
+T.Case("★ 업데이트 항목은 릴리즈 페이지를 열다", "F-214", CaseUpdateItemOpensReleasesPage)
+
+; ★ 토큰은 소스 어디에도 없다. 이 저장소를 복사해 공개할 때 지울 것이
+;   아예 없어야 한다 (DEC-09).
+CaseNoSecretsInRoot() {
+    for needle in ["ghp_", "github_pat_", "Bearer ey", "Authorization: "] {
+        T.False(InStr(RootSource, needle) > 0,
+            "★ 조립 루트에 비밀처럼 보이는 것이 있습니다: " . needle)
+    }
+    T.False(RegExMatch(RootSource, "i)https://api\.github\.com") > 0,
+        "저장소 주소를 루트에 박았습니다. 설정값이어야 합니다")
+}
+T.Case("★ 루트에 토큰도 저장소 주소도 없다", "F-214", CaseNoSecretsInRoot)
+
+; ==============================================================================
+; 9. ★ 자기검사(--self-test)는 실제 설정을 건드리지 않는다
+;
+;    릴리즈 파이프라인이 서명된 exe 에 대고 돌린다. 그때 사용자의 UserSetting 을
+;    읽거나 만들면, 검사 한 번이 실무 설정을 바꿔 놓을 수 있다.
+; ==============================================================================
+
+CaseSelfTestUsesNeutralSeedsOnly() {
+    body := FuncBody("RunSelfTest")
+    T.Contains(body, "default_data", "중립 시드를 쓰지 않습니다")
+    T.False(InStr(body, "UserSetting") > 0,
+        "★ 자기검사가 실제 설정 폴더 이름을 입에 올립니다")
+    T.False(InStr(body, "AppPaths.Resolve") > 0,
+        "★ 자기검사가 설정 폴더를 만들 수 있습니다")
+    T.False(InStr(body, "AppDataDir") > 0,
+        "★ 자기검사가 실제 설정 폴더를 봅니다")
+    T.False(InStr(body, "SaveDraft") > 0, "★ 자기검사가 설정 파일을 씁니다")
+}
+T.Case("★ 자기검사는 중립 시드만 본다", "F-168", CaseSelfTestUsesNeutralSeedsOnly)
+
+CaseSelfTestChecksWhatMatters() {
+    body := FuncBody("RunSelfTest")
+    T.Contains(body, "Validate()", "자기검사가 설정 검증을 돌리지 않습니다")
+    T.Contains(body, "BuildComposeDraft",
+        "자기검사가 초안을 만들어 보지 않습니다. 수신자 해석이 깨져도 통과합니다")
+    T.Contains(body, "BuildPopup",
+        "자기검사가 메뉴를 지어 보지 않습니다")
+}
+T.Case("자기검사가 검증·초안·메뉴를 모두 돌린다", "F-168", CaseSelfTestChecksWhatMatters)
+
+; 자기검사도 Outlook 을 건드리지 않는다. 초안을 만들어 볼 뿐 키는 보내지 않는다.
+CaseSelfTestSendsNothing() {
+    body := FuncBody("RunSelfTest")
+    T.False(InStr(body, "ComposeService") > 0,
+        "★ 자기검사가 전달 서비스를 만듭니다. Outlook 에 키가 나갈 수 있습니다")
+    T.False(InStr(body, "WindowDriver(") > 0,
+        "★ 자기검사가 키 입력 경계를 만듭니다")
+}
+T.Case("★ 자기검사는 Outlook 을 건드리지 않는다", "F-168", CaseSelfTestSendsNothing)
+
+; ==============================================================================
+; 6b. 설정 폴더를 덮어쓰는 주인은 하나다
+;
+; ★★ `--manager` 가 **단일 인스턴스 뮤텍스보다 먼저** 돌면서 `return` 하고 있었다.
+;    즉 단독 설정 화면은 그 검사를 건너뛰었다. 읽기만 할 때는 티가 안 났지만,
+;    [읽어오기] 가 표 네 장을 덮어쓰는 동작이 되면 **둘이 동시에 덮어쓸 수 있다.**
+;    섞인 설정이 생기는 길이 하나 더 있는 셈이다.
+; ==============================================================================
+
+CaseStandaloneManagerWaitsForTheMutex() {
+    argBlock := ""
+    pos := InStr(RootSource, "`nfor _, arg in A_Args")
+    T.True(pos > 0, "전제가 깨졌습니다. 인자 처리 루프를 찾지 못했습니다")
+    mutexPos := InStr(RootSource, "CreateMutexW")
+    T.True(mutexPos > 0, "전제가 깨졌습니다. 뮤텍스를 찾지 못했습니다")
+    argBlock := SubStr(RootSource, pos, mutexPos - pos)
+
+    T.False(InStr(argBlock, "ShowStandaloneManager()") > 0
+        , "★★ 뮤텍스 전에 단독 설정 화면을 띄웁니다. 그러면 설정 폴더를 덮어쓰는"
+        . " 주인이 둘이 될 수 있습니다")
+
+    ; 뮤텍스 뒤에서는 띄워야 한다
+    after := SubStr(RootSource, mutexPos)
+    T.Contains(after, "ShowStandaloneManager()"
+        , "뮤텍스 뒤에서 단독 설정 화면을 띄우지 않습니다 - --manager 가 죽습니다")
+
+    ; --self-test 는 그대로 앞에 있어야 한다 (설정 폴더를 보지 않으므로 안전하고,
+    ; 빌드 중에 돌고 있는 앱과 겹칠 수 있다)
+    T.Contains(argBlock, "RunSelfTest()"
+        , "자기검사가 뮤텍스 뒤로 갔습니다. 빌드가 돌고 있는 앱에 막힙니다")
+}
+T.Case("★★ 단독 설정 화면도 단일 인스턴스 규칙을 따른다", "PUB-06"
+    , CaseStandaloneManagerWaitsForTheMutex)
+
+; ==============================================================================
+; 6c. 끊긴 설정 적용을 **시드보다 먼저** 수습한다
+;
+; ★★ Resolve 는 이름을 바꾸고(MigrateTableNames), 빠진 표를 공장 기본값으로
+;    메우고(CopyMissingFiles), 실패하면 시드 폴더를 돌려준다. 셋 다 끊긴 상태를
+;    지워 버린다. 그래서 수습이 **Resolve 보다 앞**이어야 한다.
+; ==============================================================================
+
+CaseRecoveryRunsBeforeResolve() {
+    body := FuncBody("EnsureDataDir")
+    T.Contains(body, "SettingsPublisher"
+        , "★★ 끊긴 설정 적용을 수습하지 않습니다")
+    T.Contains(body, "HasPending", "하던 일이 있는지 보지 않습니다")
+
+    recoverPos := InStr(body, "Recover(")
+    resolvePos := InStr(body, "AppPaths.Resolve()")
+    T.True(recoverPos > 0, "수습을 부르지 않습니다")
+    T.True(resolvePos > 0, "Resolve 를 부르지 않습니다")
+    T.True(recoverPos < resolvePos
+        , "★★ Resolve 뒤에 수습합니다. 그때는 이미 이름이 바뀌고 빠진 표가 공장"
+        . " 기본값으로 메워져 있습니다 - 사용자 표와 공장 표가 섞입니다")
+
+    ; ★ 수습하지 못하면 Resolve 로 넘어가지 않아야 한다
+    T.Contains(body, "throw"
+        , "★ 수습에 실패해도 그냥 진행합니다. 시드가 섞는 것을 막지 못합니다")
+}
+T.Case("★★ 수습이 Resolve 보다 먼저다", "PUB-06", CaseRecoveryRunsBeforeResolve)
+
+; ==============================================================================
+; 6d. 끊긴 적용이 있으면 **돌고 있는 엔진에 넣지 않는다**
+;
+; ★★ 네 장 중 둘만 갈린 채 막히면 파일 이름은 네 개가 다 있고 검증도 통과한다 -
+;    그룹 이름이 **있긴** 하기 때문이다. 주소만 옛것이어서 새 메뉴가 엉뚱한 사람에게
+;    간다. 시작할 때는 EnsureDataDir 이 수습하지만, 켜 둔 채로 다시 읽는 길에는
+;    그 관문이 없었다.
+; ==============================================================================
+
+CaseReloadRefusesWhilePending() {
+    body := FuncBody("ReloadEngine")
+    T.Contains(body, "HasPending"
+        , "★★ 다시 읽기가 끝나지 않은 적용을 보지 않습니다. 섞인 설정이 돌기 시작합니다")
+
+    ; 보기만 하고 지나가면 안 된다 - 막고 돌아와야 한다
+    pos := InStr(body, "HasPending")
+    T.True(InStr(SubStr(body, pos, 400), "return") > 0
+        , "★★ 끝나지 않은 적용을 보고도 그대로 읽습니다")
+
+    ; 그리고 이전 설정을 그대로 쓴다고 말해야 한다
+    T.Contains(body, "이전 설정", "무엇이 돌고 있는지 말하지 않습니다")
+}
+T.Case("★★ 끝나지 않은 적용 중에는 엔진을 다시 읽지 않는다", "PUB-08"
+    , CaseReloadRefusesWhilePending)
+
+; ==============================================================================
+; 7. 설치본은 자기 버전을 안다
+;
+; ★ 설치본에는 VERSION 파일이 **없다** - installer/setup.iss 는 exe · data ·
+;   assets 만 깐다. 그래서 파일만 보던 때에는 설치해 쓰시는 분 모두가 설정 창에서
+;   "(v1.0.0)" 을 보셨고, 갱신 판단도 1.0.0 으로 했다. 눈에 보이는 것은 제목
+;   한 줄이지만 고장은 그게 아니다.
+;
+;   이 검사는 그 길이 **다시 사라지지 않게** 지킨다. 설치본에서만 드러나는
+;   고장이라 개발 중에는 아무도 모른다.
+; ==============================================================================
+
+CaseCompiledBuildReadsItsOwnVersion() {
+    body := FuncBody("ReadAppVersion")
+    T.Contains(body, "A_IsCompiled",
+        "★ 설치본과 소스를 가르지 않습니다. 설치본에는 VERSION 파일이 없습니다")
+    T.Contains(body, "FileGetVersion",
+        "★ exe 의 자기 버전 자원을 읽지 않습니다. 설치본이 1.0.0 으로 떨어집니다")
+    T.Contains(body, "VersionFromFileVersion",
+        "네 자리 파일 버전을 x.y.z 로 줄이지 않습니다")
+
+    ; 자원을 먼저 본다. 파일이 먼저면 어긋난 VERSION 이 exe 를 이긴다
+    T.True(InStr(body, "FileGetVersion") < InStr(body, "FileRead"),
+        "★ VERSION 파일을 exe 자원보다 먼저 믿습니다")
+}
+T.Case("★ 설치본은 exe 자원에서 버전을 읽는다", "F-190",
+    CaseCompiledBuildReadsItsOwnVersion)
+
+; 버전은 static-check 가 지키는 한 곳(`;@Ahk2Exe-SetVersion`)에서만 온다.
+CaseRootStampsCompiledVersion() {
+    T.True(RegExMatch(RootSource, "m)^;@Ahk2Exe-SetVersion\s+[0-9]+\.[0-9]+\.[0-9]+\.0\s*$") > 0,
+        "★ 컴파일 버전 지시가 없거나 모양이 다릅니다. 그러면 exe 가 버전을 안 들고 갑니다")
+}
+T.Case("★ 컴파일 버전 지시가 네 자리로 박혀 있다", "F-190", CaseRootStampsCompiledVersion)
+
+ExitApp T.Summary()

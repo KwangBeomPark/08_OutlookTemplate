@@ -1,0 +1,472 @@
+#Requires AutoHotkey v2.0
+
+; ==============================================================================
+; test_composeadapter.ahk - app/ComposeAdapter.ahk 검증
+;
+; ★ 3단계의 핵심. 실제 Outlook 없이 "어떤 키를 어떤 순서로 보내는지" 를 검증한다.
+;   기존 구현(src/OutlookForwarder.ahk)의 치명적 버그 3개가 고쳐졌는지가 주 목적이다.
+;
+;   A. 팝아웃 작성 창을 놓치고 이전 창에 타이핑하던 문제
+;   B. Bcc 칸이 보이면 Tab 이 밀려 본문이 제목에 들어가던 문제
+;   C. WebView2 가 붙여넣기를 끝내기 전에 클립보드를 복원하던 레이스
+;
+; 이 테스트가 증명하지 못하는 것: 그 키가 실제 New Outlook 창에서 맞게 먹히는지.
+;   OS 로 키를 보내지 않는다. 그건 사람이 확인해야 한다 (docs/SPEC.md §4.2.1).
+;
+; 계약 정본: step3b-adapter 계약서 §5 (동작 계약 26~53)
+; ==============================================================================
+
+#Include TestHarness.ahk
+#Include ..\src\infra\WindowDriver.ahk
+#Include ..\src\domain\Models.ahk
+#Include ..\src\app\ComposeAdapter.ahk
+#Include fixtures\FakeWindowDriver.ahk
+#Include fixtures\MemoryClipboard.ahk
+
+T.Init("ComposeAdapter")
+
+; ------------------------------------------------------------------------------
+; 가짜 설정 — 어댑터가 읽는 값만 흉내 낸다
+; ------------------------------------------------------------------------------
+class FakeSettings {
+    _vals := ""
+    Preset := "Balanced"
+
+    __New(overrides := "") {
+        v := Map()
+        v.CaseSense := "Off"
+        v["ForwardKey"] := "^f"
+        v["CcToBodyTabs"] := 2
+        v["BccVisibleExtraTab"] := 0
+        v["RestoreClipboard"] := true
+        v["TimingPreset"] := "Balanced"
+        v["OutlookProfile"] := "NewOutlook"
+        if (overrides is Map) {
+            for k, val in overrides
+                v[k] := val
+        }
+        this._vals := v
+        this.Preset := v["TimingPreset"]
+    }
+
+    Get(key) {
+        if !this._vals.Has(key)
+            throw Error("알 수 없는 설정 키: " . key)
+        return this._vals[key]
+    }
+
+    Set(key, value) {
+        this._vals[key] := value
+        if (key = "TimingPreset")
+            this.Preset := value
+    }
+
+    TimingProfile() {
+        switch this.Preset {
+            case "Fast":
+                return { ForwardOpenMs: 600, FieldPasteMs: 30, FieldCommitMs: 120,
+                         TabTransitionMs: 150, BodyReadyMs: 400, ClipboardRestoreMs: 500 }
+            case "Safe":
+                return { ForwardOpenMs: 1500, FieldPasteMs: 100, FieldCommitMs: 350,
+                         TabTransitionMs: 450, BodyReadyMs: 1000, ClipboardRestoreMs: 1200 }
+            default:
+                return { ForwardOpenMs: 900, FieldPasteMs: 50, FieldCommitMs: 200,
+                         TabTransitionMs: 250, BodyReadyMs: 600, ClipboardRestoreMs: 800 }
+        }
+    }
+}
+
+; ------------------------------------------------------------------------------
+; 자료 생성
+; ------------------------------------------------------------------------------
+MakeDraft(toList, ccList := "", html := "<p>본문</p>", bodyId := "BODY1") {
+    d := ComposeDraft()
+    d.To := toList
+    d.Cc := (ccList is Array) ? ccList : []
+    d.HtmlBody := html
+    d.PlainBody := (html != "") ? "본문" : ""
+    d.BodyId := bodyId
+    d.BodyFileName := (bodyId != "NONE" && bodyId != "") ? (bodyId . ".html") : ""
+    d.LevelName := "MenuGroup1"
+    d.MenuPath := "Request A > Item A"
+    return d
+}
+
+MakeSetup(overrides := "", winClass := "Outlook Host") {
+    tl := []
+    drv := FakeWindowDriver()
+    drv.SetTimeline(tl)
+    drv.AddWindow(1001, winClass, "받은 편지함")
+    drv.SetActive(1001)
+    clip := MemoryClipboard(tl)
+    st := FakeSettings(overrides)
+    return { Drv: drv, Clip: clip, Settings: st, Timeline: tl,
+             Service: ComposeService(drv, clip, st) }
+}
+
+; 타임라인에서 특정 Op 가 처음 나오는 위치
+IndexOfOp(timeline, src, op, nth := 1) {
+    hits := 0
+    for idx, e in timeline {
+        if (e.Src = src && e.Op = op) {
+            hits++
+            if (hits = nth)
+                return idx
+        }
+    }
+    return 0
+}
+
+CountKeys(drv, keys) {
+    n := 0
+    for k in drv.SentKeys {
+        if (k = keys)
+            n++
+    }
+    return n
+}
+
+; ------------------------------------------------------------------------------
+; 1. 어댑터 선택 (계약 26~29)
+; ------------------------------------------------------------------------------
+
+CaseSelectsNewOutlook() {
+    s := MakeSetup()
+    T.NoThrow(() => s.Service.Execute(MakeDraft(["a@corp.example"])))
+}
+T.Case("New Outlook 창이면 동작한다", "F-100", CaseSelectsNewOutlook)
+
+CaseRejectsClassicOutlook() {
+    s := MakeSetup("", "rctrl_renwnd32")
+    T.Throws(() => s.Service.Execute(MakeDraft(["a@corp.example"])), "Classic",
+        "미지원 클라이언트를 짐작으로 진행했습니다")
+    T.Equal(s.Drv.SentKeys.Length, 0, "미지원인데 키를 보냈습니다")
+}
+T.Case("Classic Outlook 은 미지원이라고 알리고 멈춘다", "F-100", CaseRejectsClassicOutlook)
+
+CaseRejectsNonOutlook() {
+    s := MakeSetup("", "Notepad")
+    T.Throws(() => s.Service.Execute(MakeDraft(["a@corp.example"])))
+    T.Equal(s.Drv.SentKeys.Length, 0)
+}
+T.Case("Outlook 이 아니면 멈춘다", "F-100", CaseRejectsNonOutlook)
+
+CaseRejectsNoActiveWindow() {
+    s := MakeSetup()
+    s.Drv.SetActive(0)
+    T.Throws(() => s.Service.Execute(MakeDraft(["a@corp.example"])))
+}
+T.Case("활성 창이 없으면 멈춘다", "F-100", CaseRejectsNoActiveWindow)
+
+; ------------------------------------------------------------------------------
+; 2. 사전 검사 (계약 30~32)
+; ------------------------------------------------------------------------------
+
+CaseEmptyToSendsNothing() {
+    s := MakeSetup()
+    T.Throws(() => s.Service.Execute(MakeDraft([])))
+    T.Equal(s.Drv.SentKeys.Length, 0,
+        "받는 사람이 없는데 전달 창을 열었습니다")
+}
+T.Case("To 가 비면 키를 하나도 보내지 않는다", "F-101", CaseEmptyToSendsNothing)
+
+CaseUnknownTokenBlocks() {
+    s := MakeSetup()
+    d := MakeDraft(["a@corp.example"])
+    d.UnknownTokens := ["Team_ZZ"]
+    T.Throws(() => s.Service.Execute(d))
+    T.Equal(s.Drv.SentKeys.Length, 0)
+}
+T.Case("모르는 그룹이 있으면 실행하지 않는다", "F-101", CaseUnknownTokenBlocks)
+
+CaseMissingBodyBlocks() {
+    s := MakeSetup()
+    d := MakeDraft(["a@corp.example"])
+    d.MissingBodyId := "B99"
+    T.Throws(() => s.Service.Execute(d))
+    T.Equal(s.Drv.SentKeys.Length, 0)
+}
+T.Case("없는 본문을 가리키면 실행하지 않는다", "F-101", CaseMissingBodyBlocks)
+
+; ------------------------------------------------------------------------------
+; 3. ★ 버그 A — 팝아웃 작성 창 (계약 33~36)
+; ------------------------------------------------------------------------------
+
+CasePopOutWindowIsAdopted() {
+    s := MakeSetup()
+    ; ^f 직후 첫 대기에서 새 작성 창이 뜬다
+    s.Drv.OnWait((d, n) => (n = 1 ? (d.AddWindow(2002, "Outlook Host", "전달 작성"), d.SetActive(2002)) : 0))
+
+    res := s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+
+    T.Equal(res.ComposeHwnd, 2002, "새로 뜬 작성 창을 채택하지 않았습니다")
+    ; ^f 이후의 모든 입력이 새 창으로 갔는가
+    for h in s.Drv.History {
+        if (h.Op = "SendKeys" && h.Arg = "^f")
+            continue
+        if (h.Op = "SendKeys" || h.Op = "Paste" || h.Op = "SendCommit")
+            T.Equal(h.Hwnd, 2002, "팝아웃 이후 입력이 이전 창(" . h.Hwnd . ")으로 갔습니다")
+    }
+}
+T.Case("팝아웃 작성 창이 뜨면 그 창을 채택한다", "F-102", CasePopOutWindowIsAdopted)
+
+CaseInlineComposeKeepsSameWindow() {
+    s := MakeSetup()
+    res := s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.Equal(res.ComposeHwnd, 1001, "창이 안 바뀌었는데 다른 핸들을 썼습니다")
+}
+T.Case("인라인 작성이면 같은 창을 그대로 쓴다", "F-102", CaseInlineComposeKeepsSameWindow)
+
+CaseAbortsIfFocusLeavesOutlook() {
+    s := MakeSetup()
+    s.Drv.OnWait((d, n) => (n = 1 ? (d.AddWindow(3003, "Notepad", "메모장"), d.SetActive(3003)) : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["a@corp.example"])))
+    ; ^f 외에는 아무것도 안 나갔어야 한다
+    T.Equal(s.Drv.SentKeys.Length, 1, "Outlook 을 벗어났는데 계속 입력했습니다")
+    T.Equal(s.Drv.SentKeys[1], "^f")
+}
+T.Case("전달 후 포커스가 Outlook 을 벗어나면 멈춘다", "F-102", CaseAbortsIfFocusLeavesOutlook)
+
+; ★ 지난 사고의 원인. 되찾으면 안 된다.
+CaseNeverStealsFocusBack() {
+    s := MakeSetup()
+    s.Drv.OnWait((d, n) => (n = 1 ? (d.AddWindow(2002, "Outlook Host", "전달"), d.SetActive(2002)) : 0))
+    s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.Equal(s.Drv.Activations.Length, 0,
+        "포커스를 되찾으려고 Activate 를 불렀습니다. 이게 지난 사고의 원인입니다")
+}
+T.Case("어떤 경우에도 포커스를 되찾지 않는다", "F-102", CaseNeverStealsFocusBack)
+
+; ------------------------------------------------------------------------------
+; 4. ★ 버그 B — 본문까지 Tab 횟수 (계약 37~39)
+; ------------------------------------------------------------------------------
+
+CaseTabCountDefault() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    ; To->Cc 1번 + Cc->본문 2번 = 3번
+    T.Equal(CountKeys(s.Drv, "{Tab}"), 3,
+        "기본 설정에서 Tab 횟수가 다릅니다")
+}
+T.Case("기본값이면 Tab 이 3번 나간다", "F-103", CaseTabCountDefault)
+
+CaseTabCountWithVisibleBcc() {
+    ov := Map()
+    ov["BccVisibleExtraTab"] := 1
+    s := MakeSetup(ov)
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    T.Equal(CountKeys(s.Drv, "{Tab}"), 4,
+        "Bcc 칸이 보이는 환경 보정이 적용되지 않았습니다")
+}
+T.Case("Bcc 보정값이 Tab 횟수에 더해진다", "F-103", CaseTabCountWithVisibleBcc)
+
+CaseTabCountConfigurable() {
+    ov := Map()
+    ov["CcToBodyTabs"] := 3
+    s := MakeSetup(ov)
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    T.Equal(CountKeys(s.Drv, "{Tab}"), 4, "CcToBodyTabs 설정이 무시됐습니다")
+}
+T.Case("Tab 횟수가 설정값이다 (코드에 박혀 있지 않다)", "F-103", CaseTabCountConfigurable)
+
+; ------------------------------------------------------------------------------
+; 5. ★ 버그 C — 클립보드 복원 시점 (계약 40~42)
+; ------------------------------------------------------------------------------
+
+CaseRestoreHappensAfterBodyPaste() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+
+    ; 타임라인에서 마지막 Paste 와 Restore 위치를 본다
+    lastPaste := 0
+    restoreAt := 0
+    for idx, e in s.Timeline {
+        if (e.Src = "drv" && e.Op = "Paste")
+            lastPaste := idx
+        if (e.Src = "clip" && e.Op = "Restore")
+            restoreAt := idx
+    }
+    T.True(lastPaste > 0, "본문 붙여넣기가 없습니다")
+    T.True(restoreAt > 0, "클립보드를 복원하지 않았습니다")
+    T.True(restoreAt > lastPaste, "붙여넣기 전에 클립보드를 복원했습니다 (버그 C)")
+
+    ; 그 사이에 복원 대기가 있었는가
+    waitBetween := 0
+    idx := lastPaste + 1
+    while (idx < restoreAt) {
+        e := s.Timeline[idx]
+        if (e.Src = "drv" && e.Op = "Wait")
+            waitBetween += e.Ms
+        idx++
+    }
+    T.True(waitBetween >= 800,
+        "본문 붙여넣기와 복원 사이 대기가 부족합니다 (" . waitBetween . "ms). WebView2 가 아직 읽는 중일 수 있습니다")
+}
+T.Case("본문 붙여넣기 뒤 충분히 기다린 다음 복원한다", "F-104", CaseRestoreHappensAfterBodyPaste)
+
+CaseRestoreCanBeDisabled() {
+    ov := Map()
+    ov["RestoreClipboard"] := false
+    s := MakeSetup(ov)
+    s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.Equal(IndexOfOp(s.Timeline, "clip", "Restore"), 0, "복원하지 않기로 했는데 복원했습니다")
+}
+T.Case("설정으로 복원을 끌 수 있다", "F-104", CaseRestoreCanBeDisabled)
+
+CaseRestoreEvenOnFailure() {
+    s := MakeSetup()
+    ; 본문 직전 대기에서 창이 바뀌어 실패시킨다
+    s.Drv.OnWait((d, n) => (n >= 6 ? d.SetActive(9999) : 0))
+    try s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    T.True(IndexOfOp(s.Timeline, "clip", "Restore") > 0
+        || IndexOfOp(s.Timeline, "clip", "RestoreFailed") > 0,
+        "중간에 실패했는데 클립보드를 복원하지 않았습니다")
+}
+T.Case("중간에 실패해도 클립보드를 복원한다", "F-104", CaseRestoreEvenOnFailure)
+
+; ------------------------------------------------------------------------------
+; 6. 타이밍이 설정에서 온다 (계약 43~44)
+; ------------------------------------------------------------------------------
+
+CaseTimingComesFromSettings() {
+    ovF := Map()
+    ovF["TimingPreset"] := "Fast"
+    fast := MakeSetup(ovF)
+    fast.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+
+    ovS := Map()
+    ovS["TimingPreset"] := "Safe"
+    safe := MakeSetup(ovS)
+    safe.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+
+    T.True(safe.Drv.TotalWaitMs > fast.Drv.TotalWaitMs,
+        "프리셋을 바꿔도 대기 시간이 같습니다. 지연값이 코드에 박혀 있습니다")
+}
+T.Case("프리셋을 바꾸면 대기 시간이 바뀐다", "F-105", CaseTimingComesFromSettings)
+
+; ------------------------------------------------------------------------------
+; 7. 키 순서 (계약 45~47)
+; ------------------------------------------------------------------------------
+
+CaseFullKeyOrder() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    T.Equal(s.Drv.KeyTrace(),
+        "^f ^v {Enter} {Tab} ^v {Enter} {Tab} {Tab} ^v",
+        "전달 순서가 계약과 다릅니다")
+}
+T.Case("전체 키 순서가 계약대로다", "F-106", CaseFullKeyOrder)
+
+CaseNoCcSkipsPasteAndCommit() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.Equal(s.Drv.KeyTrace(),
+        "^f ^v {Enter} {Tab} {Tab} {Tab} ^v",
+        "Cc 가 없는데 빈 붙여넣기나 확정을 보냈습니다")
+}
+T.Case("Cc 가 없으면 붙여넣기와 확정을 건너뛴다", "F-106", CaseNoCcSkipsPasteAndCommit)
+
+CaseNoBodySkipsBodyPaste() {
+    s := MakeSetup()
+    res := s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"], "", "NONE"))
+    T.Equal(s.Drv.KeyTrace(),
+        "^f ^v {Enter} {Tab} ^v {Enter} {Tab} {Tab}",
+        "본문이 없는데 붙여넣었습니다")
+    T.True(res.Ok, "본문 없는 전달이 실패로 보고됐습니다")
+}
+T.Case("본문이 NONE 이면 본문 붙여넣기가 없다", "F-106", CaseNoBodySkipsBodyPaste)
+
+CaseRecipientsJoinedWithSemicolon() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example", "b@corp.example"]))
+    T.Equal(s.Clip.Published[1].Text, "a@corp.example; b@corp.example",
+        "수신자 구분자가 다릅니다")
+}
+T.Case("수신자를 세미콜론으로 잇는다", "F-106", CaseRecipientsJoinedWithSemicolon)
+
+; ------------------------------------------------------------------------------
+; 8. 안전 (계약 48~51)
+; ------------------------------------------------------------------------------
+
+CaseNeverSendsMail() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    for k in s.Drv.SentKeys {
+        T.False(WindowDriver.IsSendKeystroke(k) && k != "{Enter}",
+            "발송 키가 나갔습니다: " . k)
+    }
+    ; {Enter} 는 SendCommit 경로로만 나가야 한다
+    commits := 0
+    for h in s.Drv.History {
+        if (h.Op = "SendCommit")
+            commits++
+        if (h.Op = "SendKeys" && InStr(h.Arg, "{Enter}"))
+            T.True(false, "SendKeys 로 Enter 를 보냈습니다")
+    }
+    T.Equal(commits, 2, "수신자 확정 Enter 횟수가 다릅니다")
+}
+T.Case("어떤 경로에서도 발송 키가 나가지 않는다", "F-107", CaseNeverSendsMail)
+
+CaseVerifiedIsAlwaysFalse() {
+    s := MakeSetup()
+    res := s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.False(res.Verified,
+        "키보드만으로 입력을 증명할 수 없는데 Verified 를 참으로 보고했습니다")
+}
+T.Case("Verified 는 언제나 거짓이다", "F-107", CaseVerifiedIsAlwaysFalse)
+
+CaseMessageAsksUserToCheck() {
+    s := MakeSetup()
+    res := s.Service.Execute(MakeDraft(["a@corp.example"]))
+    T.True(InStr(res.Message, "확인") || InStr(res.Message, "검토"),
+        "사람이 확인해야 한다는 것이 메시지에 없습니다: " . res.Message)
+}
+T.Case("완료 메시지가 사람의 확인을 요구한다", "F-107", CaseMessageAsksUserToCheck)
+
+CaseFailureReportsStageAndLeftOpen() {
+    s := MakeSetup()
+    s.Drv.OnWait((d, n) => (n >= 3 ? d.SetActive(9999) : 0))
+    failed := false
+    try {
+        s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    } catch as err {
+        failed := true
+        ; ★ 전에는 InStr(err.Message, "초안") || InStr(err.Message, "창") 이었다.
+        ;   WindowDriver 가 던지는 "대상 창이 활성에서 벗어났습니다" 에 이미 "창" 이
+        ;   있으므로 둘째 항이 **언제나 참**이었고, 첫 항이 깨져도 통과했다.
+        ;   케이스 이름이 Stage 와 LeftOpen 이니, 문자열이 아니라 구조를 본다 —
+        ;   ComposeAdapter 는 e.Result 에 { Ok, Stage, Message, DraftLeftOpen, ... } 을 붙인다.
+        T.True(IsObject(err.Result), "실패에 Result 가 붙지 않았습니다: " . err.Message)
+        T.True(Trim(String(err.Result.Stage)) != "",
+            "어느 단계에서 실패했는지 알려주지 않습니다")
+        T.True(err.Result.DraftLeftOpen,
+            "남은 초안을 사람이 확인해야 한다는 것을 알리지 않습니다")
+        T.Contains(err.Message, "초안",
+            "실패 메시지가 남은 초안을 설명하지 않습니다: " . err.Message)
+    }
+    T.True(failed, "창이 바뀌었는데 성공했다고 보고했습니다")
+}
+T.Case("중간 실패를 숨기지 않고 알린다", "F-107", CaseFailureReportsStageAndLeftOpen)
+
+; ------------------------------------------------------------------------------
+; 9. 계층 (계약 52~53)
+; ------------------------------------------------------------------------------
+
+CaseLayerRules() {
+    src := FileRead(A_ScriptDir . "\..\src\app\ComposeAdapter.ahk", "UTF-8")
+    T.False(RegExMatch(src, "im)^\s*#Include") > 0, "L2 에 #Include 가 있습니다")
+    T.False(RegExMatch(src, "im)^\s*global\s") > 0, "전역 변수가 있습니다")
+    T.False(RegExMatch(src, "i)(^|[^.\w])WinActivate\s*\(") > 0, "OS 를 직접 호출합니다")
+    T.False(RegExMatch(src, "i)(^|[^.\w])FileRead\s*\(") > 0, "파일을 직접 읽습니다")
+    T.False(RegExMatch(src, "i)(^|[^.\w])MsgBox\b") > 0, "L2 에 GUI 호출이 있습니다")
+}
+T.Case("L2 계층 규칙을 지킨다", "F-108", CaseLayerRules)
+
+CaseNoHardcodedDelays() {
+    src := FileRead(A_ScriptDir . "\..\src\app\ComposeAdapter.ahk", "UTF-8")
+    T.False(RegExMatch(src, "i)(^|[^.\w])Sleep\s+\d") > 0,
+        "Sleep 에 숫자가 직접 박혀 있습니다. 주입받은 드라이버의 Wait 를 쓰십시오")
+}
+T.Case("지연값이 코드에 박혀 있지 않다", "F-108", CaseNoHardcodedDelays)
+
+ExitApp T.Summary()

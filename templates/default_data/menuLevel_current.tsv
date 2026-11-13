@@ -1,0 +1,4 @@
+﻿seq	level_name	enabled	note
+1	MenuGroup1	1	
+2	MenuGroup2	1	
+3	MenuGroup3 (recipients only)	1	Fills recipients only and leaves the body alone

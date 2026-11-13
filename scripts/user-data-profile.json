@@ -1,0 +1,12 @@
+{
+  "appId": "App08_OutlookTemplate",
+  "displayName": "Outlook Template",
+  "installFolder": "OutlookTemplate",
+  "executableNames": [
+    "OutlookTemplate.exe"
+  ],
+  "optionalDataFolders": [],
+  "externalData": [
+    "Legacy Roaming settings/backups preserved after migration"
+  ]
+}

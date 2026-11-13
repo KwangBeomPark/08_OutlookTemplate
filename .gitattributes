@@ -1,0 +1,12 @@
+# Deterministic line endings: every checkout gets LF regardless of core.autocrlf
+* text=auto eol=lf
+
+*.png binary
+*.gif binary
+*.ico binary
+*.jpg binary
+*.cer binary
+*.pfx binary
+*.exe binary
+*.dll binary
+*.zip binary
