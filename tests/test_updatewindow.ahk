@@ -124,6 +124,65 @@ CaseHasOnlyWhatIsNeeded() {
 T.Case("★ 창에는 필요한 것만 있다", "F-210", CaseHasOnlyWhatIsNeeded)
 
 ; ------------------------------------------------------------------------------
+; 1.5 정보 (1.4.1: 옛 [ℹ 정보] MsgBox 를 이 창으로 합쳤다)
+; ------------------------------------------------------------------------------
+
+; ★ 사용법은 앱이 하는 일을 일반적인 말로 적는다. 결재 · 승인은 사용자의 설정 안에만
+;   있는 의미다 (INV-08). 옛 정보 창은 "승인 메일 전달", "결재 단계" 라고 적었다.
+CaseUsageIsGeneric() {
+    usage := UpdateWindow.UsageText()
+    T.Contains(usage, "Win + Shift + Z", "단축키를 말하지 않습니다")
+    T.Contains(usage, "Z 를 한 번 더", "Z 누름 횟수가 그룹을 바꾼다는 것을 말하지 않습니다")
+    T.Contains(usage, "메뉴 그룹")
+    T.Contains(usage, "전달 초안")
+    T.Contains(usage, "보내지 않습니다", "앱이 메일을 보내지 않는다는 것을 말하지 않습니다")
+    for word in ["결재", "승인", "팀장", "임원", "PLN"]
+        T.False(InStr(usage, word) > 0, "★ 사용법이 특정 업무를 압니다: " . word)
+
+    src := FileRead(WindowSrc, "UTF-8")
+    code := ""
+    for line in StrSplit(src, "`n") {
+        if (SubStr(Trim(line), 1, 1) = ";")
+            continue
+        code .= line . "`n"
+    }
+    for word in ["결재", "승인"]
+        T.False(InStr(code, word) > 0, "★ 창 코드에 업무 용어가 있습니다: " . word)
+}
+T.Case("★ 사용법은 업무를 모른다", "F-210", CaseUsageIsGeneric)
+
+; 지금 설정된 메뉴 그룹을 "Z n번 → 이름" 으로 보여준다. 이름은 사용자의 것이다.
+CaseGroupsText() {
+    ; ★ 변수 이름을 t 로 짓지 않는다 - AHK 는 대소문자를 가리지 않아 T(시험 도구)를 가린다
+    txt := UpdateWindow.GroupsText(["첫 그룹", "둘째 그룹"])
+    T.Contains(txt, "Z 1번 → 첫 그룹")
+    T.Contains(txt, "Z 2번 → 둘째 그룹")
+    T.Contains(UpdateWindow.GroupsText(""), "읽지 못해", "설정을 못 읽었는데 그렇게 말하지 않습니다")
+    T.Contains(UpdateWindow.GroupsText([]), "없습니다")
+}
+T.Case("메뉴 그룹을 Z 누름 횟수와 함께 보여준다", "F-210", CaseGroupsText)
+
+ThrowingLevelNames(*) {
+    throw Error("설정 없음")
+}
+
+; 창에 실제로 들어가는지, 그리고 그룹 이름을 못 읽어도 창은 열리는지.
+CaseAboutSectionIsShown() {
+    kit := MakeWindow("unknown", "", false, { AppName: "Outlook Template"
+        , DataDir: "C:\예시\UserSetting", LevelNames: (*) => ["가", "나", "다"] })
+    T.Contains(kit.Win.UsageShown, "Win + Shift + Z")
+    T.Contains(kit.Win.GroupsShown, "Z 3번 → 다")
+    T.Contains(kit.Win._gui.Title, "Outlook Template", "창 제목에 앱 이름이 없습니다")
+    kit.Win.Destroy()
+
+    bad := MakeWindow("unknown", "", false, { LevelNames: ThrowingLevelNames })
+    T.True(bad.Win.IsOpen, "★ 메뉴 그룹을 못 읽으면 창이 열리지 않습니다 (업데이트까지 막힙니다)")
+    T.Contains(bad.Win.GroupsShown, "읽지 못해")
+    bad.Win.Destroy()
+}
+T.Case("★ 정보가 창에 나오고, 설정을 못 읽어도 창은 열린다", "F-210", CaseAboutSectionIsShown)
+
+; ------------------------------------------------------------------------------
 ; 2. 상태를 보여준다
 ; ------------------------------------------------------------------------------
 

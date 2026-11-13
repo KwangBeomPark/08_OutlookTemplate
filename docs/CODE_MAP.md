@@ -66,15 +66,20 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   (registry's Composer contract -> `ComposeService`).
 - `src/ui/` (L3): `MenuPresenter.ahk` the `Win+Shift+Z` state machine and the tray — it is the
   tray's only owner, and the items the old tray had that no screen replaced (open the settings
-  folder, the Windows-startup toggle, About) moved here rather than being dropped,
+  folder, the Windows-startup toggle, About) moved here rather than being dropped — since
+  1.4.1 About is not its own item but the top of the update window (`ℹ 정보 · 업데이트`),
   `PreviewWindow.ahk` every (level x item) combination with no Outlook involved,
   `ManagerWindow.ahk` the four-tab settings screen — it only renders and dispatches; the
   rules live in `EditSession` and `Repository`, so redrawing it changes no behaviour.
   Its settings tab reads labels and bounds from `SettingsStore.Schema` rather than
   repeating them, and Excel reload and backup restore both go through `TableDiff` before
   anything is adopted,
-  `UpdateWindow.ahk` the update screen — version, status, [Check now], [Download and
-  install], [Open releases page] and one "check once a day" checkbox. Nothing else: since
+  `UpdateWindow.ahk` the About & Update screen — app name and version, a usage section in
+  generic words (hotkey, each Z press = next menu group, a forward draft is built, nothing
+  is sent; no approval wording, INV-08), the user's current menu groups and settings folder,
+  then status, [Check now], [Download and install], [Open releases page] and one "check once
+  a day" checkbox. The usage text grows with the group names, so its controls are stacked
+  from their measured height. Nothing else: since
   1.4.1 there is one public repository to read from, so the source/repository/share/interval
   fields and the token buttons were removed along with `CredentialStore` and the `LocalShare`
   channel ("too much", the owner said).

@@ -52,7 +52,6 @@
 #Include ui\UpdateWindow.ahk
 
 global AppName := "Outlook Template"
-global AppSuiteId := "App08"
 global AppVersion := ReadAppVersion()
 global IconPath := ResolveAppIcon()
 
@@ -334,7 +333,7 @@ StartUpdater() {
 ; 처음 한 번만 묻는다: "새 버전을 확인할까요?" (1.4.0)
 ;
 ; ★ 기본값은 그대로 Off 다. 묻기 전에는 네트워크로 한 번도 나가지 않는다.
-;   그런데 Off 를 켜는 길이 [업데이트] 창 하나뿐이면 사실상 아무도 켜지 않는다 -
+;   그런데 Off 를 켜는 길이 [정보 · 업데이트] 창 하나뿐이면 사실상 아무도 켜지 않는다 -
 ;   설치해 쓰시는 분은 새 판이 나온 줄도 모르고 옛 판을 쓴다. 그래서 한 번 묻는다.
 ; ★ 한 번 물은 뒤에는 답과 상관없이 다시 묻지 않는다 (OfferLegacyTidy 와 같은 규칙).
 ; ★ 이미 켜 둔 PC 에는 묻지 않는다. 고른 것을 바꾸지 않는다.
@@ -355,7 +354,7 @@ OfferUpdateCheck() {
             . " **설치는 언제나 직접 고르십니다.**"
             . "`n`n확인할 때 보내는 것은 '최신 버전이 무엇인가' 하는 요청뿐입니다."
             . " 설정 · 주소록 · 메일은 어디에도 보내지 않습니다."
-            . "`n`n나중에 트레이의 [업데이트] 에서 언제든 바꿀 수 있습니다."
+            . "`n`n나중에 트레이의 [정보 · 업데이트] 에서 언제든 바꿀 수 있습니다."
             . "`n(이 질문은 다시 뜨지 않습니다)",
             AppName, "YesNo Icon? Default1")
 
@@ -478,7 +477,6 @@ BuildEngine() {
         IsAutoStart: (*) => StartupManager.IsEnabled(),
         OnUpdate: (*) => ShowUpdateWindow(),
         UpdateLabel: (*) => UpdateTrayLabel(),
-        OnAbout: (*) => ShowAbout(),
         OnExit: (*) => QuitApp()
     })
 
@@ -668,7 +666,7 @@ OpenDataDir() {
 }
 
 ; 깃허브 릴리즈 페이지를 브라우저로 연다. **업데이터가 뜨지 못했을 때** 트레이의
-; [업데이트] 가 여기로 온다 - 고칠 내용이 새 버전에 있을 수 있으니 길을 끊지 않는다.
+; [정보 · 업데이트] 가 여기로 온다 - 고칠 내용이 새 버전에 있을 수 있으니 길을 끊지 않는다.
 ;
 ; 이 앱이 사는 곳(DefaultRepository)의 릴리즈 페이지다. 업데이터가 확인하는 곳과 같다.
 ; 주소를 만드는 일은 L1(UpdatePlan.ReleasesUrl)이 한다 - 설정에서 온 글자가
@@ -692,7 +690,8 @@ OpenReleasesPage() {
     }
 }
 
-; 업데이트 창. 트레이의 [업데이트] 가 연다.
+; 정보 · 업데이트 창. 트레이의 [ℹ 정보 · 업데이트] 가 연다 (1.4.1 에 옛 [ℹ 정보] MsgBox 를
+; 이 창으로 합쳤다 - 앱 이름 · 버전 · 사용법 · 지금 메뉴 그룹 · 설정 폴더가 위에 있다).
 ;
 ; 1.1.4 ~ 1.3.x 에는 아무도 이 함수를 부르지 않았다 (트레이는 릴리즈 페이지만 열었다).
 ; 비공개 저장소라 받을 곳이 마땅치 않아 얼려 두었고, 공개 저장소로 옮긴 1.4.0 에
@@ -710,6 +709,9 @@ ShowUpdateWindow() {
         if (UpdateWin = 0) {
             UpdateWin := UpdateWindow({
                 Manager: Updater,
+                AppName: AppName,
+                DataDir: AppDataDir,
+                LevelNames: (*) => CurrentLevelNames(),
                 Shell: ShellRunner(ConfirmRunCommand),
                 BeforeInstall: (*) => InstallBlocker(),
                 OnChanged: (*) => RefreshUpdateTray(),
@@ -718,8 +720,20 @@ ShowUpdateWindow() {
         }
         UpdateWin.Show()
     } catch as err {
-        MsgBox("업데이트 창을 열지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
+        MsgBox("정보 · 업데이트 창을 열지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
     }
+}
+
+; 지금 돌고 있는 설정의 메뉴 그룹 이름 (Z 누름 횟수 순서). 엔진이 없으면 "" 다.
+; ★ 이름은 사용자의 설정(menuLevel_current.tsv)에서 온다. 앱은 그 뜻을 모른다 (INV-08).
+CurrentLevelNames() {
+    global Engine
+    if (Engine = 0)
+        return ""
+    names := []
+    for lvl in Engine.Catalog.Levels
+        names.Push(lvl.Name)
+    return names
 }
 
 ; 설치하면 앱이 닫힌다. 닫혀서 잃는 것이 있으면 그 까닭을 돌려준다 ("" 이면 괜찮다).
@@ -797,26 +811,6 @@ ToggleAutoStart() {
     } catch as err {
         MsgBox("자동 실행 설정을 바꾸지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
     }
-}
-
-ShowAbout() {
-    levelText := "설정을 읽지 못했습니다"
-    if (Engine != 0) {
-        parts := []
-        for lvl in Engine.Catalog.Levels
-            parts.Push(A_Index . "회: " . lvl.Name)
-        levelText := ""
-        for p in parts
-            levelText .= (levelText = "" ? "" : "`n  ") . p
-    }
-
-    MsgBox(AppName . " v" . AppVersion . " (" . AppSuiteId . ")`n`n"
-        . "New Outlook (Outlook Host) 승인 메일 전달 및 업무 액션 도크`n`n"
-        . "단축키: Win + Shift + Z`n"
-        . "  (누른 채 Z 를 다시 누르면 결재 단계가 바뀝니다)`n"
-        . "  " . levelText . "`n`n"
-        . "설정 위치: " . AppDataDir,
-        AppName, "Iconi")
 }
 
 ; runcommand 액션의 확인 절차. 이 콜백이 없으면 ShellRunner 는 실행을 거부한다.

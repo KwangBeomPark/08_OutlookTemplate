@@ -44,7 +44,6 @@ MakeCallbacks(log) {
         OnToggleAutoStart: (*) => log.Push("autostart"),
         IsAutoStart: (*) => false,
         OnUpdate: (*) => log.Push("update"),
-        OnAbout: (*) => log.Push("about"),
         OnExit: (*) => log.Push("exit")
     }
 }
@@ -266,7 +265,7 @@ CaseTrayKeepsEverydayItems() {
     src := FileRead(PresenterSrc, "UTF-8")
     for cb in ["OnOpenManager", "OnPreview", "OnReload", "OnOpenDataDir"
         , "OnToggleAutoStart", "IsAutoStart", "OnUpdate"
-        , "OnAbout", "OnExit"]
+        , "OnExit"]
         T.True(InStr(src, cb) > 0, "트레이에서 " . cb . " 가 사라졌습니다")
 }
 T.Case("트레이가 매일 쓰는 항목을 전부 들고 있다", "F-179", CaseTrayKeepsEverydayItems)
@@ -349,6 +348,21 @@ CaseUpdateLabelDefaultsAgree() {
         "★ 트레이 기본 글자가 UpdatePlan 과 다릅니다")
 }
 T.Case("트레이 기본 글자가 UpdatePlan 과 같다", "F-179", CaseUpdateLabelDefaultsAgree)
+
+; ★ 1.4.1: [ℹ 정보] 와 [업데이트...] 를 [ℹ 정보 · 업데이트] 하나로 합쳤다.
+;   둘 다 남아 있으면 같은 버전을 두 창이 따로 보여준다.
+CaseAboutMergedIntoUpdateItem() {
+    src := FileRead(PresenterSrc, "UTF-8")
+    T.False(InStr(src, '"OnAbout"') > 0, "★ 따로 있던 [ℹ 정보] 항목이 남아 있습니다")
+    T.Contains(MenuPresenter.UpdateLabelDefault, "정보", "합친 항목 글자에 '정보' 가 없습니다")
+    T.Contains(MenuPresenter.UpdateLabelDefault, "업데이트")
+
+    p := MenuPresenter(Fx.Standard(), { OnUpdate: (*) => 0 })
+    p._BuildTrayMenu()
+    T.NoThrow(() => A_TrayMenu.Uncheck("ℹ 정보 · 업데이트"), "트레이에 합친 항목이 없습니다")
+    T.Throws(() => A_TrayMenu.Uncheck("ℹ 정보"), "", "★ 옛 [ℹ 정보] 항목이 트레이에 남아 있습니다")
+}
+T.Case("★ 정보와 업데이트는 트레이 항목 하나다", "F-179", CaseAboutMergedIntoUpdateItem)
 
 ; 콜백이 없어도(업데이터가 못 떴을 때) 트레이가 그려져야 한다
 CaseTrayBuildsWithoutUpdater() {

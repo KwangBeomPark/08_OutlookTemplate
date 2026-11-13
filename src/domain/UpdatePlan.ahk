@@ -363,7 +363,7 @@ class UpdatePlan {
     ; 트레이 업데이트 항목의 글자. 할 일이 있을 때만 말이 달라진다.
     ;
     ; ★ 모르는 것은 말하지 않는다. 확인하지 않았거나 실패했으면 "새 버전 없음" 이 아니라
-    ;   그냥 [업데이트] 다. 상태를 말하는 글자가 틀리면 없느니만 못하다 (1.1.4 교훈).
+    ;   그냥 [정보 · 업데이트] 다. 상태를 말하는 글자가 틀리면 없느니만 못하다 (1.1.4 교훈).
     static TrayLabel(state) {
         if UpdatePlan.NeedsAttention(state) {
             latest := state.HasProp("LatestVersion") ? Trim(String(state.LatestVersion)) : ""
@@ -371,5 +371,6 @@ class UpdatePlan {
         }
         return UpdatePlan.TrayLabelDefault
     }
-    static TrayLabelDefault := "⬆ 업데이트..."
+    ; 평소 글자. 이 항목은 앱 정보와 업데이트를 함께 여는 창이다 (1.4.1).
+    static TrayLabelDefault := "ℹ 정보 · 업데이트"
 }

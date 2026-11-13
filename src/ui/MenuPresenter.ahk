@@ -23,7 +23,7 @@ class MenuPresenter {
 
     ; cat: Catalog, cbs: { OnSelect, OnOpenManager, OnPreview, OnReload,
     ;   OnOpenDataDir, OnToggleAutoStart, IsAutoStart -> bool,
-    ;   OnUpdate, UpdateLabel -> string, OnAbout, OnExit }
+    ;   OnUpdate, UpdateLabel -> string, OnExit }
     ; 없는 콜백은 해당 항목이 비활성화되거나 아무 일도 하지 않는다.
     __New(cat, cbs) {
         this._cat := cat
@@ -212,8 +212,8 @@ class MenuPresenter {
     ;
     ;   설정   고치기 / 폴더 열기 / 다시 읽기   ← 같은 것을 다른 방식으로 다룬다
     ;   확인   전달 미리보기
-    ;   이 PC  자동 실행 · 업데이트
-    ;   기타   정보 · 종료
+    ;   이 PC  자동 실행
+    ;   기타   정보 · 업데이트 / 종료
     _BuildTrayMenu() {
         A_TrayMenu.Delete()
 
@@ -233,15 +233,16 @@ class MenuPresenter {
         ; --- 이 PC ---
         A_TrayMenu.Add()
         this._AddAutoStartItem()
-        this._AddUpdateItem()
 
         ; --- 기타 ---
         A_TrayMenu.Add()
-        this._AddUtility(A_TrayMenu, "ℹ 정보", "OnAbout")
+        this._AddUpdateItem()
         this._AddUtility(A_TrayMenu, "× 종료", "OnExit")
     }
 
-    ; 업데이트 창을 연다 (1.4.0 에 다시 배선했다. 1.1.4 ~ 1.3.x 는 릴리즈 페이지만 열었다).
+    ; 정보 · 업데이트 창을 연다. 1.4.1 에 [ℹ 정보] 와 [업데이트...] 를 이 하나로 합쳤다 -
+    ; 둘 다 버전을 보여주고 둘 다 가끔 한 번 보는 것이다.
+    ; (1.1.4 ~ 1.3.x 의 업데이트 항목은 릴리즈 페이지만 열었다)
     ;
     ; ★ 프레젠터는 업데이트 상태를 **모른다.** 글자는 루트가 UpdateLabel 로 준다 -
     ;   판단은 L1 에 있다. 콜백이 없거나 던지면 고정 글자다.
@@ -257,7 +258,7 @@ class MenuPresenter {
         }
         this._AddUtility(A_TrayMenu, label, "OnUpdate")
     }
-    static UpdateLabelDefault := "⬆ 업데이트..."
+    static UpdateLabelDefault := "ℹ 정보 · 업데이트"
 
     ; 체크 표시는 콜백이 알려주는 **실제 상태**로 그린다. 토글한 뒤에는 루트가
     ; RefreshTray() 를 불러 다시 짓는다 - 표시와 실제가 어긋난 메뉴는 없느니만 못하다.

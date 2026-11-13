@@ -339,10 +339,13 @@ T.Case("★ 조립 루트는 단축키를 정의하지 않는다", "F-163", Case
 CaseTrayCallbacksAllWired() {
     body := FuncBody("BuildEngine")
     for cb in ["OnSelect", "OnOpenManager", "OnPreview", "OnReload", "OnOpenDataDir"
-        , "OnToggleAutoStart", "IsAutoStart", "OnAbout", "OnExit"] {
+        , "OnToggleAutoStart", "IsAutoStart", "OnUpdate", "UpdateLabel", "OnExit"] {
         T.Contains(body, cb . ":",
             "트레이 콜백이 배선되지 않았습니다: " . cb)
     }
+    ; 1.4.1: [ℹ 정보] 는 [정보 · 업데이트] 창으로 합쳤다. 따로 배선하지 않는다.
+    T.False(InStr(body, "OnAbout") > 0, "★ 합친 [ℹ 정보] 항목이 다시 배선돼 있습니다")
+    T.False(InStr(RootSource, "`nShowAbout(") > 0, "★ 옛 정보 MsgBox 가 남아 있습니다")
 }
 T.Case("★ 트레이 콜백이 전부 배선된다", "F-163", CaseTrayCallbacksAllWired)
 
@@ -583,6 +586,12 @@ CaseUpdateItemOpensUpdateWindow() {
         "★ 설치 전에 잃을 것이 있는지 묻지 않습니다")
     T.Contains(show, "OnChanged: (*) => RefreshUpdateTray()",
         "창에서 확인한 결과가 트레이에 반영되지 않습니다")
+    ; 1.4.1: 이 창이 앱 정보도 보여준다 - 메뉴 그룹 이름은 지금 설정에서 받는다
+    T.Contains(show, "LevelNames: (*) => CurrentLevelNames()",
+        "★ 정보 창이 지금 메뉴 그룹을 모릅니다")
+    T.Contains(show, "DataDir: AppDataDir", "정보 창이 설정 폴더를 모릅니다")
+    T.Contains(FuncBody("CurrentLevelNames"), "Engine.Catalog.Levels",
+        "메뉴 그룹 이름을 지금 설정에서 읽지 않습니다")
 
     ; 주소를 직접 이어 붙이지 않는다. 모양 검사를 거친 것만 Run 으로 간다.
     fn := FuncBody("OpenReleasesPage")
