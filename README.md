@@ -38,9 +38,9 @@ In routine administration, workers repeatedly type the same recipient lists, for
    - Sibling temporary files + `FlushFileBuffers` + atomic Windows API replacement prevent file corruption.
    - An empty settings folder is always filled from the packaged defaults. Nothing else writes it: 1.1.0 briefly shipped a v0.5 INI importer that ran ahead of seeding, read the old format wrong, and left a configuration the app refused to start on — 1.1.1 removed it.
 7. **Opt-In Automatic Updates (off by default)**:
-   - Two channels, one updater: a private GitHub repository (read-only token) or a folder on a company share (no token). The verification chain—size, SHA-256, then Authenticode—is identical for both.
+   - Two channels, one updater: GitHub releases (`GitHub`, no token needed for a public repository) or a folder on a company share (`LocalShare`). The verification chain—size, SHA-256, then Authenticode—is identical for both. Updates are off until you turn them on.
    - The downloaded installer must be signed by the **same publisher as the running app**. No certificate thumbprint is stored in the source, and a publisher change stops automatic updates until a release is installed by hand.
-   - The token is kept in Windows Credential Manager only: never in the source, the executable, the settings file, or a release asset.
+   - A read-only token is only needed if you point the updater at a private repository. It is kept in Windows Credential Manager only: never in the source, the executable, the settings file, or a release asset.
    - Checking is quiet and deferred; installing is always the user's choice. `UserSetting` is never written to by an update.
 
 ---

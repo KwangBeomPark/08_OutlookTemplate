@@ -757,23 +757,31 @@ New Outlook 작성 창의 칸 순서는 `받는 사람 → 참조 → (숨은 �
 
 | 채널 | 쓰는 사람 | 출처 | 인증 |
 |---|---|---|---|
-| **`GitHubPrivate`** | **비공개 저장소에서 받는 경우** | 비공개 저장소의 릴리즈 | 읽기 전용 토큰 필요 |
+| **`GitHub`** | 개인 PC | 저장소의 릴리즈 (저장소 칸이 비면 `DefaultRepository`) | **공개 저장소는 불필요.** 비공개 저장소일 때만 읽기 전용 토큰 |
 | **`LocalShare`** | **팀원** | 사내 공유 디스크 폴더 | **토큰 불필요** |
 | `Off` | — | 확인하지 않음 | — |
 
-##### `GitHubPrivate` 채널에서 반드시 지킬 것
+`GitHub` 채널은 1.4.0 까지 `GitHubPrivate` 였다. 옛 이름은 **별칭으로 그대로 읽는다**
+(`UpdatePlan.ChannelAliases`, `SettingsStore` 의 `aliases`) — 목록 밖이라고 Off 로 떨어뜨리면
+업데이트를 받던 PC 가 아무 말 없이 받지 않게 된다. 다음 저장 때 새 이름으로 쓰인다.
 
-저장소가 비공개이므로 공개 저장소용 코드를 그대로 쓰면 두 곳에서 실패한다.
+##### `GitHub` 채널에서 반드시 지킬 것
 
-1. 비인증 `GET /repos/{owner}/{repo}/releases/latest` 는 **404** 가 난다
-2. `browser_download_url` 로는 자산을 받을 수 없다. **API 자산 URL**
-   (`https://api.github.com/repos/{owner}/{repo}/releases/assets/{id}`) 에
-   `Accept: application/octet-stream` 과 `Authorization: Bearer <token>` 을 보내야 한다
+토큰은 **있으면 쓰고 없으면 안 쓴다** (1.4.0). 공개 저장소의 사용자는 토큰이 없다.
+
+1. 토큰이 없으면 `Authorization` 을 **아예 달지 않는다.** 빈 `Bearer ` 는 공개 저장소도 401 로 거절한다
+2. 자산은 공개 · 비공개 모두 **API 자산 URL**
+   (`https://api.github.com/repos/{owner}/{repo}/releases/assets/{id}`) 로
+   `Accept: application/octet-stream` 을 보내 받는다 (토큰이 있으면 `Authorization: Bearer <token>`).
+   비공개 저장소는 `browser_download_url` 로 받을 수 없고, 길을 하나로 두려고 공개도 같은 길로 받는다
+2a. `releases/latest` 의 **404 는 사람 말로 바꾼다.** 깃허브는 릴리즈가 아직 없는 공개 저장소에도,
+   토큰 없이 본 비공개 저장소에도 404 를 준다. 토큰 없이 받은 **403 은 횟수 제한**(인증 없는 요청은
+   IP 당 시간당 60회)으로 알린다 — "토큰 만료" 라고 하지 않는다
 3. **★ 그 엔드포인트는 `objects.githubusercontent.com` 으로 302 리다이렉트한다.**
    `WinHttp` 가 자동 리다이렉트하면서 `Authorization` 헤더를 스토리지 서버로 함께 넘기면
    **다중 인증 충돌로 거부된다.** 자동 리다이렉트를 끄고(`Option[6] := false`),
    `Location` 을 꺼내 **`Authorization` 헤더를 뺀 2단계 요청**으로 받아야 한다
-4. 토큰은 저장소 하나 읽기 전용(fine-grained, `Contents: Read-only`)으로 제한하고
+4. 토큰을 쓸 때는 저장소 하나 읽기 전용(fine-grained, `Contents: Read-only`)으로 제한하고
    **Windows 자격 증명 관리자**에 보관한다. exe·CSV·INI·릴리즈 자산에 평문으로 넣지 않는다
 5. 토큰 만료·권한 부족은 별도 상태로 표시하고, 브라우저로 릴리즈를 여는 수동 경로를 함께 둔다
 

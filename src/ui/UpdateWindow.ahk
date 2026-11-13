@@ -118,7 +118,7 @@ class UpdateWindow {
 
         this._Label(g, 20, 254, "저장소")
         this._ctrls["Repository"] := g.Add("Edit", "x150 y252 w300 h24")
-        this._Hint(g, 458, 256, 162, "소유자/이름")
+        this._Hint(g, 458, 256, 162, "소유자/이름. 비우면 기본 저장소")
 
         this._Label(g, 20, 286, "공유 폴더")
         this._ctrls["SharePath"] := g.Add("Edit", "x150 y284 w300 h24")
@@ -141,7 +141,8 @@ class UpdateWindow {
 
         g.SetFont("s8 c707070")
         g.Add("Text", "x288 y438 w332 h36",
-            "토큰은 Windows 자격 증명 관리자에만 저장됩니다. 설정 파일이나 프로그램 안에는 들어가지 않습니다.")
+            "공개 저장소는 토큰이 필요 없습니다. 비공개 저장소에서 받을 때만 넣으세요."
+            . " 토큰은 Windows 자격 증명 관리자에만 저장됩니다.")
         g.SetFont("s9 c000000")
     }
 
@@ -199,14 +200,14 @@ class UpdateWindow {
             text .= "`n" . state.AssetName . " (" . this._Mb(state.Size) . ")"
         this._statusTxt.Text := text
         this._tokenTxt.Text := this._mgr.HasToken()
-            ? "들어 있습니다" : "아직 넣지 않았습니다"
+            ? "들어 있습니다" : "아직 넣지 않았습니다 (공개 저장소는 필요 없습니다)"
     }
 
     ; 채널에 따라 쓸 수 없는 칸은 잠근다. 고쳐도 반영되지 않는 칸을 열어 두면
     ; "고쳤는데 왜 안 되지" 를 겪는다 (설정 탭과 같은 규칙).
     _ApplyEnabled() {
         channel := this._ctrls.Has("Channel") ? String(this._ctrls["Channel"].Text) : "Off"
-        isGit := (channel = "GitHubPrivate")
+        isGit := (channel = "GitHub")
         isShare := (channel = "LocalShare")
 
         this._Enable("Repository", isGit)
@@ -325,7 +326,8 @@ class UpdateWindow {
         hours := Trim(String(this._ctrls["CheckIntervalHours"].Value))
 
         try {
-            if (channel = "GitHubPrivate")
+            ; 비워 두면 기본 저장소를 쓴다 - 비운 것은 틀린 것이 아니다
+            if (channel = "GitHub" && repo != "")
                 UpdatePlan.ValidateRepository(repo)
             if (channel = "LocalShare")
                 share := UpdatePlan.ValidateSharePath(share)

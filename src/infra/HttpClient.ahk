@@ -107,8 +107,13 @@ class HttpClient {
                 throw Error("서버가 계속 다른 곳으로 되돌립니다. 중단했습니다.")
         }
 
-        if (status != 200)
-            throw Error("서버가 HTTP " . status . " 를 돌려줬습니다.")
+        if (status != 200) {
+            ; 상태 번호를 달아 둔다. 404 의 뜻은 부르는 쪽이 안다
+            ; (릴리즈가 아직 없다 / 비공개 저장소다).
+            err := Error("서버가 HTTP " . status . " 를 돌려줬습니다.")
+            err.Status := status
+            throw err
+        }
         return req
     }
 
@@ -180,6 +185,7 @@ class HttpClient {
         err := Error("접근이 거부되었습니다 (HTTP " . status . ")."
             . "`n`n토큰이 만료되었거나 저장소 읽기 권한이 없습니다.")
         err.IsAuthFailure := true
+        err.Status := status
         return err
     }
 }

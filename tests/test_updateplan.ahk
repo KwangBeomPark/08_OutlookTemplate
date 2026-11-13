@@ -113,7 +113,12 @@ T.Case("버전 비교가 숫자로 된다", "F-190", CaseClassify)
 
 CaseChannels() {
     T.True(UpdatePlan.IsChannel("Off"))
-    T.True(UpdatePlan.IsChannel("githubprivate"), "대소문자를 가립니다")
+    T.True(UpdatePlan.IsChannel("github"), "대소문자를 가립니다")
+    ; ★ 옛 이름은 별칭으로 받는다 (1.4.0 에서 GitHubPrivate -> GitHub)
+    T.True(UpdatePlan.IsChannel("githubprivate"), "옛 채널 이름을 모릅니다")
+    T.Equal(UpdatePlan.NormalizeChannel("GitHubPrivate"), "GitHub"
+        , "★ 옛 이름이 새 이름으로 바뀌지 않았습니다. 업데이트를 받던 PC 가 Off 가 됩니다")
+    T.Equal(UpdatePlan.NormalizeChannel("github"), "GitHub")
     T.False(UpdatePlan.IsChannel("Anything"))
 }
 T.Case("채널 이름을 안다", "F-191", CaseChannels)

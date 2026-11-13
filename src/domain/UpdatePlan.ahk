@@ -24,7 +24,13 @@
 
 class UpdatePlan {
     ; settings.ini [Update] Channel 이 받는 값
-    static Channels := ["Off", "GitHubPrivate", "LocalShare"]
+    ;
+    ; ★ "GitHub" 는 1.4.0 까지 "GitHubPrivate" 였다. 저장소가 공개되면서 토큰 없이도
+    ;   확인하게 됐고, 이름이 "비공개 저장소 전용" 처럼 읽혀서 바꿨다. 옛 이름은
+    ;   **별칭으로 그대로 받는다** - 이미 그렇게 적힌 settings.ini 가 조용히 Off 로
+    ;   떨어지면, 업데이트를 받던 PC 가 아무 말 없이 받지 않게 된다.
+    static Channels := ["Off", "GitHub", "LocalShare"]
+    static ChannelAliases := Map("githubprivate", "GitHub")
 
     ; 릴리즈 자산에 들어 있는 우리 설치 파일 이름 (scripts/ReleaseSafety.ps1
     ; Get-SuiteArtifactNames 가 만드는 그것). 밑줄 변형도 받는다 - 스위트의 다른 앱이
@@ -100,7 +106,7 @@ class UpdatePlan {
             if (StrCompare(one, Trim(String(name)), false) = 0)
                 return true
         }
-        return false
+        return UpdatePlan.ChannelAliases.Has(StrLower(Trim(String(name))))
     }
 
     ; 설정에 적힌 채널 이름을 스키마 표기로 되돌린다. 모르는 값은 Off 다 -
@@ -110,6 +116,9 @@ class UpdatePlan {
             if (StrCompare(one, Trim(String(name)), false) = 0)
                 return one
         }
+        low := StrLower(Trim(String(name)))
+        if UpdatePlan.ChannelAliases.Has(low)
+            return UpdatePlan.ChannelAliases[low]
         return "Off"
     }
 
@@ -175,11 +184,11 @@ class UpdatePlan {
     }
 
     ; ==========================================================================
-    ; 4. 릴리즈 응답 읽기 (GitHubPrivate)
+    ; 4. 릴리즈 응답 읽기 (GitHub)
     ;
-    ; 비공개 저장소라 자산을 browser_download_url 로 받을 수 없다. API 자산 URL 에
-    ; 토큰을 보내야 하므로 **자산 id** 가 필요하다 (SPEC §7.0). 그래서 이름만이 아니라
-    ; id 까지 꺼낸다.
+    ; 자산은 **API 자산 URL** 로 받는다 - 비공개 저장소는 browser_download_url 로
+    ; 받을 수 없고, 공개 저장소도 같은 주소로 받으면 길이 하나다. 그래서 **자산 id**
+    ; 가 필요하다 (SPEC §7.0). 이름만이 아니라 id 까지 꺼낸다.
     ; ==========================================================================
 
     static ParseRelease(jsonText) {

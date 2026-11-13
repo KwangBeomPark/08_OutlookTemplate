@@ -38,9 +38,9 @@ W codziennej pracy pracownicy wielokrotnie wprowadzają te same listy odbiorców
    - Atomowa wymiana plików przez API Windows z `FlushFileBuffers` zapobiega uszkodzeniom danych.
    - Pusty folder ustawień jest zawsze wypełniany domyślnymi plikami z pakietu i nic innego do niego nie zapisuje. Wersja 1.1.0 zawierała przez chwilę import starego pliku INI (v0.5), który uruchamiał się przed kopiowaniem domyślnych plików, błędnie odczytywał stary format i zostawiał konfigurację uniemożliwiającą start — w 1.1.1 został usunięty.
 7. **Automatyczne aktualizacje (domyślnie wyłączone)**:
-   - Dwa kanały, jeden mechanizm: prywatne repozytorium GitHub (token tylko do odczytu) albo folder na dysku firmowym (bez tokenu). Łańcuch weryfikacji — rozmiar, SHA-256, podpis Authenticode — jest dla obu **identyczny**.
+   - Dwa kanały, jeden mechanizm: wydania GitHub (`GitHub`, publiczne repozytorium nie wymaga tokenu) albo folder na dysku firmowym (`LocalShare`). Dopóki ich nie włączysz, nic nie jest sprawdzane. Łańcuch weryfikacji — rozmiar, SHA-256, podpis Authenticode — jest dla obu **identyczny**.
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. W kodzie nie ma żadnego odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.
-   - Token przechowywany jest wyłącznie w Menedżerze poświadczeń systemu Windows — nigdy w kodzie, pliku wykonywalnym, konfiguracji ani w zasobach wydania.
+   - Token tylko do odczytu jest potrzebny wyłącznie dla prywatnego repozytorium. Przechowywany jest wyłącznie w Menedżerze poświadczeń systemu Windows — nigdy w kodzie, pliku wykonywalnym, konfiguracji ani w zasobach wydania.
    - Sprawdzanie przebiega w tle i z opóźnieniem, a instalację zawsze wybiera użytkownik. Aktualizacja nie zapisuje niczego w `UserSetting`.
 
 ---

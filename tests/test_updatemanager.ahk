@@ -7,7 +7,8 @@
 ; 인터넷도 토큰도 서명된 빌드도 없이 **순서와 거부 조건**을 검증할 수 있다.
 ;
 ; ★ 여기서 지키려는 것은 세 가지다:
-;   1. 토큰이 없거나 틀렸을 때 **네트워크로 나가지 않거나** 따로 구분된다
+;   1. 토큰은 **있으면 쓰고 없으면 안 쓴다** - 없으면 Authorization 을 달지 않고
+;      공개 릴리즈를 본다 (1.4.0). 틀린 토큰의 거절은 따로 구분된다
 ;   2. 검증 사슬(크기 → 해시 → 서명)이 **두 채널 모두** 같고, 하나라도 틀리면 멈춘다
 ;   3. 토큰이 **오류 메시지에 절대 섞이지 않는다** (그 메시지는 화면과 로그로 간다)
 ; ==============================================================================
@@ -38,6 +39,8 @@ class FakeHttp {
     Replies := Map()        ; url 조각 -> 응답 문자열
     FailWith := ""          ; 던질 오류 (있으면 모든 호출이 실패)
     AuthFail := false
+    FailStatus := 0         ; 0 이 아니면 그 HTTP 상태로 실패 (진짜 HttpClient 처럼 .Status 를 단다)
+    RejectToken := false    ; Authorization 이 달린 요청만 401 로 거절 (만료된 토큰 + 공개 저장소)
     Downloads := []
 
     __New() {
@@ -53,6 +56,7 @@ class FakeHttp {
 
     GetText(url, headers := "") {
         this.Calls.Push({ Url: url, Headers: headers })
+        this._MaybeRejectToken(headers)
         this._MaybeFail()
         for part, text in this.Replies {
             if InStr(url, part)
@@ -64,15 +68,31 @@ class FakeHttp {
     DownloadToFile(url, destPath, headers := "") {
         this.Calls.Push({ Url: url, Headers: headers })
         this.Downloads.Push(url)
+        this._MaybeRejectToken(headers)
         this._MaybeFail()
         FileAppend("fake installer bytes", destPath, "UTF-8-RAW")
         return FileGetSize(destPath)
+    }
+
+    _MaybeRejectToken(headers) {
+        if (this.RejectToken && (headers is Map) && headers.Has("Authorization")) {
+            err := Error("접근이 거부되었습니다 (HTTP 401).")
+            err.IsAuthFailure := true
+            err.Status := 401
+            throw err
+        }
     }
 
     _MaybeFail() {
         if this.AuthFail {
             err := Error("접근이 거부되었습니다 (HTTP 403).")
             err.IsAuthFailure := true
+            err.Status := 403
+            throw err
+        }
+        if (this.FailStatus != 0) {
+            err := Error("서버가 HTTP " . this.FailStatus . " 를 돌려줬습니다.")
+            err.Status := this.FailStatus
             throw err
         }
         if (this.FailWith != "")
@@ -173,7 +193,7 @@ ReleaseText(version := "1.0.2") {
         . '{"id":13,"name":"SHA256SUMS.txt","size":90}]}'
 }
 
-; 완전히 배선된 GitHubPrivate 업데이터
+; 완전히 배선된 GitHub 업데이터
 MakeGit(opts := "") {
     http := (IsObject(opts) && opts.HasProp("Http")) ? opts.Http : FakeHttp()
     if !IsObject(opts) || !opts.HasProp("Http") {
@@ -184,12 +204,14 @@ MakeGit(opts := "") {
     hasher := (IsObject(opts) && opts.HasProp("Hasher")) ? opts.Hasher : FakeHasher(GoodSha)
     verifier := (IsObject(opts) && opts.HasProp("Verifier")) ? opts.Verifier : FakeVerifier()
     settings := (IsObject(opts) && opts.HasProp("Settings")) ? opts.Settings
-        : FakeSettings(Map("Channel", "GitHubPrivate"))
+        : FakeSettings(Map("Channel", "GitHub"))
+    defRepo := (IsObject(opts) && opts.HasProp("DefaultRepository")) ? opts.DefaultRepository : ""
 
     mgr := UpdateManager({
         Settings: settings, CurrentVersion: "1.0.1",
         StatePath: T.TempDir() . "\UpdateState.ini",
         ExePath: A_ScriptFullPath,
+        DefaultRepository: defRepo,
         Http: http, Cred: cred, Hasher: hasher, Verifier: verifier,
         Launch: (path) => 0
     })
@@ -225,16 +247,47 @@ T.Case("모르는 채널은 꺼진 것으로 다룬다", "F-200", CaseUnknownCha
 ; 2. 토큰
 ; ------------------------------------------------------------------------------
 
-; ★ 토큰이 없으면 나가지 않는다. 어차피 401 을 받을 요청을 보낼 이유가 없고,
-;   "네트워크 오류" 로 뭉뚱그려지면 토큰 문제인 것을 모른다.
-CaseNoTokenStopsBeforeNetwork() {
+HasAuthHeader(call) {
+    h := call.Headers
+    return (h is Map) && h.Has("Authorization")
+}
+
+; ★★ 토큰이 없으면 **인증 없이** 공개 릴리즈를 본다 (1.4.0).
+;
+;    전에는 토큰이 없으면 나가지도 않았다 - 저장소가 비공개였기 때문이다. 저장소가
+;    공개되자 그 규칙이 공개 사용자 전부의 자동 업데이트를 막는 규칙이 됐다.
+;    받은 뒤의 검사(크기 · SHA-256 · 서명)는 토큰과 무관하므로 그대로다.
+CaseNoTokenChecksPublicReleases() {
     kit := MakeGit({ Cred: FakeCred("") })
     state := kit.Mgr.CheckNow(true)
-    T.Equal(state.Status, "auth", "토큰이 없는데 auth 로 구분하지 않습니다")
-    T.Equal(kit.Http.Calls.Length, 0, "★ 토큰도 없이 네트워크로 나갔습니다")
+    T.Equal(state.Status, "available", "★ 토큰이 없다고 공개 릴리즈를 보지 않습니다")
+    T.True(kit.Http.Calls.Length >= 2, "릴리즈와 매니페스트를 다 읽지 않았습니다")
+    for c in kit.Http.Calls
+        T.False(HasAuthHeader(c), "★ 토큰이 없는데 Authorization 을 달았습니다 (빈 Bearer 는 401 이 된다)")
     T.False(kit.Mgr.HasToken())
 }
-T.Case("★ 토큰이 없으면 나가기 전에 멈춘다", "F-201", CaseNoTokenStopsBeforeNetwork)
+T.Case("★★ 토큰이 없으면 인증 없이 공개 릴리즈를 본다", "F-201", CaseNoTokenChecksPublicReleases)
+
+CaseTokenIsSentWhenPresent() {
+    kit := MakeGit()
+    kit.Mgr.CheckNow(true)
+    T.True(kit.Http.Calls.Length >= 1)
+    for c in kit.Http.Calls {
+        T.True(HasAuthHeader(c), "토큰이 있는데 Authorization 을 달지 않았습니다 (비공개 저장소에서 막힌다)")
+        T.Equal(c.Headers["Authorization"], "Bearer " . SecretToken)
+    }
+}
+T.Case("토큰이 있으면 Authorization 을 단다", "F-201", CaseTokenIsSentWhenPresent)
+
+CaseNoTokenDownloadHasNoAuthorization() {
+    kit := MakeGit({ Cred: FakeCred(""), Hasher: FakeHasher(GoodSha) })
+    kit.Mgr.CheckNow(true)
+    try kit.Mgr.PrepareInstall(T.TempDir())
+    last := kit.Http.Calls[kit.Http.Calls.Length]
+    T.Contains(last.Url, "/releases/assets/12", "설치 파일을 받으러 가지 않았습니다")
+    T.False(HasAuthHeader(last), "★ 토큰이 없는데 내려받기에 Authorization 을 달았습니다")
+}
+T.Case("토큰이 없으면 내려받기도 인증 없이 간다", "F-201", CaseNoTokenDownloadHasNoAuthorization)
 
 CaseAuthFailureIsDistinct() {
     http := FakeHttp()
@@ -245,6 +298,98 @@ CaseAuthFailureIsDistinct() {
     T.Contains(UpdatePlan.StatusText(state), "권한")
 }
 T.Case("권한 거부를 따로 구분한다", "F-201", CaseAuthFailureIsDistinct)
+
+; ★ 토큰 없이 받은 403 은 대개 **횟수 제한**이다. "토큰이 만료됐다" 고 하면 거짓말이다.
+CaseTokenless403IsRateLimitNotAuth() {
+    http := FakeHttp()
+    http.AuthFail := true
+    kit := MakeGit({ Http: http, Cred: FakeCred("") })
+    state := kit.Mgr.CheckNow(true)
+    T.Equal(state.Status, "error", "★ 토큰도 없는데 '권한(토큰) 문제' 로 알립니다")
+    T.Contains(state.ErrorMessage, "횟수 제한")
+}
+T.Case("★ 토큰 없이 받은 403 은 횟수 제한으로 알린다", "F-201", CaseTokenless403IsRateLimitNotAuth)
+
+; ★★ 만료된 토큰이 공개 저장소의 업데이트까지 막으면 안 된다.
+;    fine-grained 토큰은 만료일이 있다. 토큰으로 거절당하면 한 번만 토큰 없이 다시 본다.
+CaseExpiredTokenFallsBackToTokenless() {
+    http := FakeHttp()
+    http.Reply("/releases/latest", ReleaseText())
+    http.Reply("/releases/assets/11", ManifestText())
+    http.RejectToken := true
+    kit := MakeGit({ Http: http })          ; 토큰은 들어 있다 (SecretToken)
+    state := kit.Mgr.CheckNow(true)
+    T.Equal(state.Status, "available", "★ 만료된 토큰 때문에 공개 릴리즈를 보지 못했습니다")
+    T.True(HasAuthHeader(http.Calls[1]), "처음에는 토큰을 달고 가야 합니다 (비공개 저장소일 수 있다)")
+    T.False(HasAuthHeader(http.Calls[2]), "거절당한 뒤 토큰 없이 다시 보지 않았습니다")
+    T.False(HasAuthHeader(http.Calls[http.Calls.Length]), "나머지 요청에 거절당한 토큰을 또 달았습니다")
+
+    try kit.Mgr.PrepareInstall(T.TempDir())
+    last := http.Calls[http.Calls.Length]
+    T.Contains(last.Url, "/releases/assets/12", "설치 파일을 받으러 가지 않았습니다")
+    T.False(HasAuthHeader(last), "★ 내려받기가 거절당한 토큰으로 끝났습니다")
+}
+T.Case("★★ 토큰이 거절되면 한 번만 토큰 없이 다시 본다", "F-201", CaseExpiredTokenFallsBackToTokenless)
+
+; 비공개 저장소에서 토큰이 진짜로 막힌 경우는 그대로 '권한' 으로 알린다
+CaseRealAuthFailureStillReported() {
+    http := FakeHttp()
+    http.AuthFail := true                   ; 토큰이 있든 없든 거절
+    kit := MakeGit({ Http: http })
+    state := kit.Mgr.CheckNow(true)
+    T.Equal(state.Status, "auth", "토큰 없이도 안 되는데 권한 문제로 알리지 않았습니다")
+    T.Equal(http.Calls.Length, 2, "토큰 없이 다시 보는 것은 한 번뿐이어야 합니다")
+}
+T.Case("토큰 없이도 막히면 권한 문제로 알린다", "F-201", CaseRealAuthFailureStillReported)
+
+; ★ 404 는 "주소가 틀렸다" 가 아닐 때가 많다 - 릴리즈가 아직 없는 공개 저장소에도,
+;   토큰 없이 본 비공개 저장소에도 깃허브는 404 를 준다.
+Case404IsExplained() {
+    http := FakeHttp()
+    http.FailStatus := 404
+    kit := MakeGit({ Http: http, Cred: FakeCred("") })
+    state := kit.Mgr.CheckNow(true)
+    T.Equal(state.Status, "error")
+    T.Contains(state.ErrorMessage, "릴리즈를 찾지 못했습니다")
+    T.Contains(state.ErrorMessage, "아직 공개된 릴리즈가 없거나")
+    T.Contains(state.ErrorMessage, "토큰", "토큰 없이 404 면 비공개 저장소일 수 있다고 말해야 합니다")
+
+    http2 := FakeHttp()
+    http2.FailStatus := 404
+    withToken := MakeGit({ Http: http2 })
+    s2 := withToken.Mgr.CheckNow(true)
+    T.False(InStr(s2.ErrorMessage, "토큰을 넣어") > 0, "토큰이 있는데 토큰을 넣으라고 합니다")
+}
+T.Case("★ 404 를 사람 말로 바꾼다", "F-201", Case404IsExplained)
+
+; ★ 옛 채널 이름(GitHubPrivate)이 적힌 설정도 그대로 GitHub 로 돈다.
+CaseLegacyChannelNameStillWorks() {
+    kit := MakeGit({ Settings: FakeSettings(Map("Channel", "GitHubPrivate")) })
+    T.Equal(kit.Mgr.Channel, "GitHub", "★ 옛 이름이 Off 로 떨어졌습니다. 업데이트를 받던 PC 가 조용히 멈춥니다")
+    T.Equal(kit.Mgr.CheckNow(true).Status, "available")
+}
+T.Case("★ 옛 채널 이름도 그대로 돈다", "F-200", CaseLegacyChannelNameStillWorks)
+
+; ★ 공개 사용자는 저장소 이름을 모른다. 칸이 비어 있으면 기본 저장소를 본다.
+CaseEmptyRepositoryUsesDefault() {
+    kit := MakeGit({ Settings: FakeSettings(Map("Channel", "GitHub", "Repository", ""))
+        , DefaultRepository: "Default/Repo" })
+    state := kit.Mgr.CheckNow(true)
+    T.Equal(state.Status, "available")
+    T.Contains(kit.Http.Calls[1].Url, "/repos/Default/Repo/releases/latest"
+        , "저장소 칸이 비었는데 기본 저장소를 보지 않았습니다")
+    T.Equal(kit.Mgr.EffectiveRepository, "Default/Repo")
+
+    named := MakeGit({ Settings: FakeSettings(Map("Channel", "GitHub", "Repository", "Owner/Other"))
+        , DefaultRepository: "Default/Repo" })
+    named.Mgr.CheckNow(true)
+    T.Contains(named.Http.Calls[1].Url, "/repos/Owner/Other/", "적어 둔 저장소보다 기본값을 앞세웠습니다")
+
+    none := MakeGit({ Settings: FakeSettings(Map("Channel", "GitHub", "Repository", "")) })
+    T.Equal(none.Mgr.CheckNow(true).Status, "error", "저장소를 모르는데 오류로 두지 않았습니다")
+    T.Equal(none.Http.Calls.Length, 0, "저장소를 모르는데 네트워크로 나갔습니다")
+}
+T.Case("★ 저장소 칸이 비면 기본 저장소를 본다", "F-202", CaseEmptyRepositoryUsesDefault)
 
 ; ★★ 가장 중요한 검사. 토큰이 어떤 상태 메시지에도 섞이면 안 된다 -
 ;     그 메시지는 화면에 뜨고 사용자가 복사해서 보낸다.
@@ -293,7 +438,7 @@ CaseSetTokenErrorHidesValue() {
 T.Case("★ 토큰 거부 메시지가 값을 되풀이하지 않는다", "F-201", CaseSetTokenErrorHidesValue)
 
 ; ------------------------------------------------------------------------------
-; 3. GitHubPrivate 확인 경로
+; 3. GitHub 확인 경로
 ; ------------------------------------------------------------------------------
 
 CaseGitHubHappyPath() {
@@ -321,7 +466,7 @@ CaseUsesApiAssetUrls() {
         "자산을 받을 때 octet-stream 을 요구하지 않습니다")
     T.Contains(manifestCall.Headers["Authorization"], "Bearer ")
 }
-T.Case("★ 자산은 API 주소로 받는다 (비공개 저장소)", "F-202", CaseUsesApiAssetUrls)
+T.Case("★ 자산은 API 주소로 받는다", "F-202", CaseUsesApiAssetUrls)
 
 CaseUpToDateAndNewer() {
     kit := MakeGit()

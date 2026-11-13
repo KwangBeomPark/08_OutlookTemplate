@@ -113,7 +113,7 @@ T.Case("두 번 닫아도 괜찮다", "F-210", CaseDestroyTwiceIsSafe)
 ; ------------------------------------------------------------------------------
 
 CaseShowsVersionWhenAvailable() {
-    kit := MakeWindow("available", "1.0.2", "GitHubPrivate", true)
+    kit := MakeWindow("available", "1.0.2", "GitHub", true)
     T.Contains(kit.Win.StatusText, "1.0.2", "새 버전 번호를 보여주지 않습니다")
     T.Contains(kit.Win.StatusText, "App08_OutlookTemplate-Setup_v1.0.2.exe"
         , "무엇을 받는지 보여주지 않습니다")
@@ -129,11 +129,11 @@ CaseShowsOffState() {
 T.Case("꺼져 있으면 그렇게 말한다", "F-211", CaseShowsOffState)
 
 CaseShowsTokenPresence() {
-    kit := MakeWindow("unknown", "", "GitHubPrivate", false)
+    kit := MakeWindow("unknown", "", "GitHub", false)
     T.Contains(kit.Win.TokenText, "아직", "토큰이 없는데 있다고 합니다")
     kit.Win.Destroy()
 
-    kit2 := MakeWindow("unknown", "", "GitHubPrivate", true)
+    kit2 := MakeWindow("unknown", "", "GitHub", true)
     T.Contains(kit2.Win.TokenText, "들어", "토큰이 있는데 없다고 합니다")
     kit2.Win.Destroy()
 }
@@ -165,11 +165,11 @@ Ctrl(win, key) {
 
 ; ★ 받을 것이 없는데 [설치] 가 눌리면, 사용자는 눌렀는데 아무 일도 안 일어난다.
 CaseInstallDisabledWithoutUpdate() {
-    kit := MakeWindow("up_to_date", "1.0.1", "GitHubPrivate", true)
+    kit := MakeWindow("up_to_date", "1.0.1", "GitHub", true)
     T.False(Ctrl(kit.Win, "install").Enabled, "★ 설치할 것이 없는데 [설치] 가 열려 있습니다")
     kit.Win.Destroy()
 
-    kit2 := MakeWindow("available", "1.0.2", "GitHubPrivate", true)
+    kit2 := MakeWindow("available", "1.0.2", "GitHub", true)
     T.True(Ctrl(kit2.Win, "install").Enabled, "새 버전이 있는데 [설치] 가 잠겨 있습니다")
     kit2.Win.Destroy()
 }
@@ -185,7 +185,7 @@ T.Case("꺼져 있으면 확인 버튼이 잠긴다", "F-212", CaseCheckDisabled
 ; 채널에 맞지 않는 칸은 잠근다. 고쳐도 반영되지 않는 칸을 열어 두면
 ; "고쳤는데 왜 안 되지" 를 겪는다.
 CaseFieldsFollowChannel() {
-    git := MakeWindow("unknown", "", "GitHubPrivate", true)
+    git := MakeWindow("unknown", "", "GitHub", true)
     T.True(Ctrl(git.Win, "Repository").Enabled, "GitHub 채널인데 저장소 칸이 잠겨 있습니다")
     T.False(Ctrl(git.Win, "SharePath").Enabled, "GitHub 채널인데 공유 폴더 칸이 열려 있습니다")
     T.True(Ctrl(git.Win, "token").Enabled, "GitHub 채널인데 토큰 버튼이 잠겨 있습니다")
@@ -201,7 +201,7 @@ CaseFieldsFollowChannel() {
 T.Case("채널에 맞지 않는 칸은 잠근다", "F-212", CaseFieldsFollowChannel)
 
 CaseFillsSettingsFromStore() {
-    kit := MakeWindow("unknown", "", "GitHubPrivate", true)
+    kit := MakeWindow("unknown", "", "GitHub", true)
     T.Equal(String(Ctrl(kit.Win, "Repository").Value), "Owner/Repo"
         , "저장소 값을 칸에 채우지 않았습니다")
     T.Equal(String(Ctrl(kit.Win, "CheckIntervalHours").Value), "24")

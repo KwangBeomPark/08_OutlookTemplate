@@ -104,6 +104,17 @@ CaseEnumInvalid() {
 }
 T.Case("목록 밖 enum 은 기본값으로 되돌린다", "F-111", CaseEnumInvalid)
 
+; ★ 옛 채널 이름(GitHubPrivate)은 경고 없이 새 이름(GitHub)으로 읽는다 (1.4.0).
+;   목록 밖이라고 기본값(Off)으로 떨어뜨리면 업데이트를 받던 PC 가 조용히 멈춘다.
+CaseLegacyChannelAlias() {
+    st := LoadIni("[Update]`nChannel=GitHubPrivate`n")
+    T.Equal(st.Get("Channel"), "GitHub", "★ 옛 채널 이름이 새 이름으로 읽히지 않았습니다")
+    T.False(HasWarningAbout(st, "Channel"), "사용자 잘못이 아닌데 경고를 올렸습니다")
+    st2 := LoadIni("[Update]`nChannel=github`n")
+    T.Equal(st2.Get("Channel"), "GitHub")
+}
+T.Case("★ 옛 채널 이름을 새 이름으로 읽는다", "F-111", CaseLegacyChannelAlias)
+
 CaseBoolForms() {
     T.True(LoadIni("[Automation]`nRestoreClipboard=1`n").Get("RestoreClipboard"))
     T.True(LoadIni("[Automation]`nRestoreClipboard=true`n").Get("RestoreClipboard"))

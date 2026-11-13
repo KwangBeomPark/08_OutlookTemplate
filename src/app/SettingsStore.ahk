@@ -43,7 +43,7 @@ class SettingsStore {
         ; ★ 기본값은 Off 다. 업데이트는 고장나면 **고치는 수단까지 같이 잃는** 기능이라
         ;   켜겠다고 해야 켜진다. 새 엔진을 Legacy 로 두었던 것과 같은 이유다.
         ; 저장소 이름과 공유 폴더는 설정값이다 - 사내 고유값을 코드에 박지 않는다 (DEC-09).
-        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHubPrivate", "LocalShare"], default: "Off", label: "업데이트 확인 방식" },
+        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHub", "LocalShare"], aliases: Map("githubprivate", "GitHub"), default: "Off", label: "업데이트 확인 방식" },
         { key: "Repository", section: "Update", type: "string", default: "", label: "저장소 (소유자/이름)" },
         { key: "SharePath", section: "Update", type: "string", default: "", label: "공유 폴더 경로" },
         { key: "CheckIntervalHours", section: "Update", type: "int", min: 0, max: 720, default: 24, label: "확인 간격 (시간)" },
@@ -432,6 +432,10 @@ class SettingsStore {
             if (StrLower(opt) = StrLower(s))
                 return { ok: true, value: opt, msg: "" }     ; 목록의 표기로 정규화
         }
+        ; ★ 옛 이름은 새 이름으로 받는다 (예: Channel=GitHubPrivate -> GitHub).
+        ;   경고 없이 받는다 - 사용자가 잘못한 것이 아니다. 다음 저장 때 새 이름으로 쓰인다.
+        if (item.HasProp("aliases") && item.aliases.Has(StrLower(s)))
+            return { ok: true, value: item.aliases[StrLower(s)], msg: "" }
         return SettingsStore._Reject(item, strict, "허용 목록에 없는 값 '" . s . "'")
     }
 

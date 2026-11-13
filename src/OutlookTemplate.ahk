@@ -320,7 +320,8 @@ StartUpdater() {
         Updater := UpdateManager({
             Settings: AppSettings,
             CurrentVersion: AppVersion,
-            ExePath: A_ScriptFullPath
+            ExePath: A_ScriptFullPath,
+            DefaultRepository: DefaultRepository
         })
     } catch as err {
         ; 업데이터가 없다고 앱이 멈추지 않는다. 트레이 항목만 비활성화된다.
@@ -599,9 +600,8 @@ OpenDataDir() {
 ; 주소를 만드는 일은 L1(UpdatePlan.ReleasesUrl)이 한다 - 설정에서 온 글자가
 ; 모양 검사도 없이 Run 으로 가면 안 된다.
 ;
-; ★ 권한이 있는지 미리 확인하지 않는다. 토큰 없이 확인하면 비공개 저장소는 404 라
-;   "권한 없음" 으로 보이는데, 정작 브라우저에서는 로그인돼 있어 잘 열린다.
-;   그렇게 거짓말하느니 열기 전에 사실을 알려 주고 맡긴다.
+; ★ 권한이 있는지 미리 확인하지 않는다. 설정의 저장소가 비공개라면 브라우저에
+;   로그인돼 있어야 열린다 - 그것은 열기 전에 한 줄로 알려 주고 맡긴다.
 OpenReleasesPage() {
     repo := ""
     try repo := AppSettings.Get("Repository")
@@ -614,9 +614,8 @@ OpenReleasesPage() {
     }
 
     if (MsgBox("브라우저로 깃허브 릴리즈 페이지를 엽니다.`n`n" . url
-        . "`n`n★ 비공개 저장소입니다. 깃허브에 로그인돼 있지 않거나 권한이 없으면"
-        . " 페이지가 404 로 보입니다 — 그건 주소가 틀린 것이 아니라"
-        . " 접근 권한이 없다는 뜻입니다.",
+        . "`n`n저장소를 비공개로 바꿔 쓰고 계시다면, 깃허브에 로그인돼 있지 않거나"
+        . " 권한이 없을 때 페이지가 404 로 보입니다.",
         AppName, "OKCancel Iconi") != "OK")
         return
 
