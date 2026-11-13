@@ -28,7 +28,7 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Everything is validated, and every change is shown *before* it is adopted. If anything is wrong, nothing changes — the error names the sheet and row.
    - Cells are pre-formatted as text so `1-2` and leading zeros survive; columns you add are kept; formulas are refused.
    - The four tables are replaced together. If that is interrupted, the app finishes the job on the next start before it uses the settings.
-   - **Snapshot Restore** (스냅샷에서 되돌리기): a copy is taken before every change; pick one and see what it reverts before adopting it.
+   - **Automatic backup & restore** (이전 설정으로 되돌리기, in the 일반/General tab): a copy is taken automatically before every change (the last 10 are kept); pick one and see what it reverts before adopting it.
    - **HTML Bodies** are edited in the app: built-in editor, browser preview, and one-click capture of formatting copied from Outlook.
    - **Tab-Move Test**: fills a draft with findable markers so you can tell the app how many Tab presses your Outlook layout needs, instead of guessing.
 4. **Action Types**:

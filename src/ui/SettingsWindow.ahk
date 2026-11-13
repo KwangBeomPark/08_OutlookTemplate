@@ -364,19 +364,19 @@ class SettingsWindow {
         g.OnEvent("Close", (*) => this._OnClose())
         g.OnEvent("Escape", (*) => this._OnClose())
 
-        tabs := ["  메뉴 구성  ", "  수신자 그룹  ", "  이메일 본문  "]
-        if IsObject(this._settings)
-            tabs.Push("  이 PC 설정  ")
+        ; ★ 4번째 [일반] 탭은 **언제나** 만든다. 자동 백업(되돌리기)이 거기 산다 -
+        ;   settings.ini 를 못 읽은 PC 에서 되돌리는 길까지 없어지면 안 된다.
+        ;   전달 동작 칸만 settings.ini 를 읽었을 때 나온다.
+        tabs := ["  메뉴 구성  ", "  수신자 그룹  ", "  이메일 본문  ", "  일반  "]
         this._tab := g.Add("Tab3", "x10 y10 w950 h640", tabs)
 
         this._BuildTabMenus(g)
         this._BuildTabGroups(g)
         this._BuildTabBodies(g)
-        if IsObject(this._settings)
-            this._BuildTabSettings(g)
+        this._BuildTabGeneral(g)
 
         this._tab.UseTab()
-        this._status := g.Add("Text", "x22 y664 w290 h22 +0x200", "")
+        this._status := g.Add("Text", "x22 y664 w556 h22 +0x200", "")
 
         ; ★★ 아래 줄이 이 판의 전부다.
         ;
@@ -385,13 +385,15 @@ class SettingsWindow {
         ;    보여주고, 받아들이면 그 자리에서 네 장을 함께 기록한다. 한 걸음이다.
         ;
         ;    [되돌리기] 도 없다. 작업 사본이 없으니 되돌릴 것이 없다. 되돌리기는
-        ;    **스냅샷에서 복원**하는 일이 됐다 - 그것이 유일한 그물이다.
-        this._Btn(g, "x318 y660 w132 h28", "엑셀에서 편집하기", (*) => this._EditInExcel())
-        this._Btn(g, "x454 y660 w132 h28", "엑셀에서 읽어오기", (*) => this._ImportFromExcel())
-        this._Btn(g, "x590 y660 w152 h28", "스냅샷에서 되돌리기", (*) => this._RestoreSnapshot())
-        this._Btn(g, "x746 y660 w70 h28", "스냅샷", (*) => this._OpenSnapshotsFolder())
-        this._Btn(g, "x820 y660 w60 h28", "검증", (*) => this._ShowValidation())
-        this._Btn(g, "x884 y660 w70 h28", "닫기", (*) => this._OnClose())
+        ;    **자동 백업에서 복원**하는 일이 됐다 - 그것이 유일한 그물이다.
+        ;
+        ; ★ 1.4.1: 아래 줄은 매일 쓰는 셋뿐이다 - [엑셀에서 편집하기] [엑셀에서 읽어오기]
+        ;   [검증]. 사장님이 "버튼이 너무 많아 헷갈린다" 고 하셨다. 되돌리기와 백업 폴더는
+        ;   사고가 났을 때만 쓰는 것이라 [일반] 탭의 '자동 백업' 으로 옮겼고, [닫기] 는
+        ;   창의 X · Esc 와 같은 일이라 뺐다.
+        this._Btn(g, "x590 y660 w132 h28", "엑셀에서 편집하기", (*) => this._EditInExcel())
+        this._Btn(g, "x726 y660 w132 h28", "엑셀에서 읽어오기", (*) => this._ImportFromExcel())
+        this._Btn(g, "x862 y660 w90 h28", "검증", (*) => this._ShowValidation())
     }
 
     _Btn(g, opts, text, handler) {
@@ -483,76 +485,180 @@ class SettingsWindow {
     }
 
     ; --------------------------------------------------------------------------
-    ; 탭 4: 이 PC 설정 (settings.ini)
+    ; 탭 4: 일반 - 전달 동작(이 PC, settings.ini) · 자동 백업
     ;
-    ; 네 표(.tsv)와 달리 이 탭은 **이 PC 만의 설정**이다. 그래서 저장도 따로 한다.
+    ; ★ 전달 동작은 **매크로가 실제로 도는 순서**로 한 줄씩 적는다 (1.4.1, 사장님 제안).
+    ;   전달이 어느 단계에서 막히면 그 줄의 값만 고치면 된다. 줄마다
+    ;     단계 | 누르는 키 · 값 | ⏱ 대기
+    ;   로 나누고, 대기는 세로 구분선 오른쪽 한 열에 맞춘다.
+    ;
+    ;   순서는 ComposeAdapter 가 하는 그대로다:
+    ;     전달 키 → 창 열림 대기 → 받는 사람 붙여넣기 · Enter → Tab → 참조 붙여넣기 ·
+    ;     Enter → Tab × (CcToBodyTabs + BccVisibleExtraTab) → 본문 준비 → 본문 붙여넣기
+    ;     → 클립보드 복원 전 대기 → 클립보드 되돌리기
+    ;
+    ; ★★ 대기 값 몇 개는 **여러 단계가 같이 쓴다** (붙여넣기 후 · 확정 후 · 칸 이동 후).
+    ;    단계마다 고칠 칸을 그리면 ④를 고쳤는데 ②도 바뀌어 헷갈린다. 그래서 처음 나오는
+    ;    줄에서만 고치게 하고, 다시 쓰이는 줄에는 회색으로 "(②와 같은 값)" 이라고 적는다.
+    ;
+    ; 자동 백업은 **팀이 같이 쓰는 표와 본문**을 되돌린다 - 이 PC 설정이 아니다. 누르면
+    ; 바로 실행된다. [설정 저장] 과 헷갈리지 않게 구분선으로 떼어 둔다.
+    ;
     ; 라벨 · 선택지 · 최소/최대는 SettingsStore.Schema 에서 읽는다. 여기에 베껴 적으면
     ; 스키마를 고쳤을 때 화면이 조용히 어긋난다.
     ; --------------------------------------------------------------------------
-    _BuildTabSettings(g) {
+
+    ; 표의 열 위치
+    static ColStep := 25
+    static ColAction := 205
+    static ColRule := 600
+    static ColWait := 615
+
+    _BuildTabGeneral(g) {
         this._tab.UseTab(4)
 
-        g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y46 w910 h18",
-            "이 탭은 이 PC 에만 적용되는 설정입니다 (settings.ini). 팀과 공유되는 네 표와 달리 따로 저장합니다.")
-        g.SetFont("s9 c000000")
-
-        this._SectionTitle(g, 25, 70, "전달 동작")
-
-        this._SetLabel(g, 25, 96, "ForwardKey")
-        dd := g.Add("DropDownList", "x215 y94 w170", SettingsWindow.KeyChoices())
-        this._setCtrls["ForwardKey"] := dd
-        this._Hint(g, 395, 98, 530, "Outlook 에서 전달 창을 여는 키. 허용된 것만 고를 수 있습니다")
-
-        this._SetLabel(g, 25, 126, "CcToBodyTabs")
-        this._setCtrls["CcToBodyTabs"] := g.Add("Edit", "x215 y124 w60 h24 Number")
-        this._Hint(g, 285, 128, 640, "참조 칸에서 본문 칸까지 Tab 을 몇 번 누르는가 (보통 2)")
-
-        this._SetLabel(g, 25, 156, "BccVisibleExtraTab")
-        this._setCtrls["BccVisibleExtraTab"] := g.Add("Edit", "x215 y154 w60 h24 Number")
-        this._Btn(g, "x285 y153 w150 h26", "Tab 이동 테스트", (*) => this._RunTabProbe())
-        this._Hint(g, 443, 158, 492,
-            "숨은 참조(Bcc) 칸을 펼쳐 두면 칸이 하나 더 있어 Tab 이 밀립니다")
-
-        chk := g.Add("CheckBox", "x215 y186 w300 h22", "작업이 끝나면 클립보드를 되돌린다")
-        this._setCtrls["RestoreClipboard"] := chk
-
-        this._SectionTitle(g, 25, 218, "입력 속도")
-
-        this._SetLabel(g, 25, 244, "TimingPreset")
-        ddp := g.Add("DropDownList", "x215 y242 w170", SettingsStore.Describe("TimingPreset").options)
-        ddp.OnEvent("Change", (*) => this._OnPresetChange())
-        this._setCtrls["TimingPreset"] := ddp
-        this._Hint(g, 395, 246, 530,
-            "Custom 이 아니면 아래 숫자는 프리셋 값으로 덮어써지고 고칠 수 없습니다")
-
-        ; 6개 타이밍: 2열 x 3행
-        for i, key in SettingsStore.TimingKeys {
-            col := (i <= 3) ? 0 : 1
-            row := Mod(i - 1, 3)
-            x := 25 + col * 470
-            y := 276 + row * 30
-            this._SetLabel(g, x, y, key, 190)
-            this._setCtrls[key] := g.Add("Edit", "x" . (x + 195) . " y" . (y - 2) . " w70 h24 Number")
-            g.SetFont("s8 c707070")
-            g.Add("Text", "x" . (x + 270) . " y" . (y + 2) . " w60 h18", "밀리초")
+        if IsObject(this._settings) {
+            this._BuildMacroTable(g)
+        } else {
+            this._SectionTitle(g, 25, 54, "전달 동작 (이 PC)")
+            g.SetFont("s9 c707070")
+            g.Add("Text", "x25 y80 w910 h40",
+                "이 PC 설정(settings.ini)을 읽지 못해 전달 동작은 여기서 고칠 수 없습니다."
+                . " 아래 자동 백업은 그대로 쓸 수 있습니다.")
             g.SetFont("s9 c000000")
         }
+        this._BuildBackupSection(g, 480)
+    }
 
-        this._SectionTitle(g, 25, 384, "기타")
+    _BuildMacroTable(g) {
+        cs := SettingsWindow.ColStep, ca := SettingsWindow.ColAction
+        cr := SettingsWindow.ColRule, cw := SettingsWindow.ColWait
 
+        this._SectionTitle(g, 25, 44, "전달 동작 (이 PC)")
+        this._Btn(g, "x700 y40 w110 h26", "설정 저장", (*) => this._SaveSettings())
+        this._Btn(g, "x816 y40 w120 h26", "기본값으로", (*) => this._ResetSettings())
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y66 w660 h16",
+            "이 PC 에만 적용됩니다 (settings.ini). 고친 뒤 [설정 저장] 을 눌러야 반영됩니다.")
+        g.SetFont("s9 c000000")
 
+        ; 입력 속도 프리셋 - 아래 ⏱ 칸 전부를 정한다
+        this._SetLabel(g, cs, 92, "TimingPreset", 170)
+        ddp := g.Add("DropDownList", "x" . ca . " y90 w150", SettingsStore.Describe("TimingPreset").options)
+        ddp.OnEvent("Change", (*) => this._OnPresetChange())
+        this._setCtrls["TimingPreset"] := ddp
+        this._Hint(g, ca + 160, 94, 560, "Custom 일 때만 ⏱ 칸을 고칠 수 있습니다. 전달이 어긋나면 Safe 로 올려 보세요")
 
-        this._Btn(g, "x25 y452 w110 h30", "설정 저장", (*) => this._SaveSettings())
-        this._Btn(g, "x143 y452 w120 h30", "기본값으로", (*) => this._ResetSettings())
+        ; 머리줄
+        g.SetFont("s8 bold c505050")
+        g.Add("Text", "x" . cs . " y126 w170 h16", "단계")
+        g.Add("Text", "x" . ca . " y126 w380 h16", "누르는 키 · 값")
+        g.Add("Text", "x" . cw . " y126 w320 h16", "⏱ 대기")
+        g.SetFont("s9 norm c000000")
+        g.Add("Text", "x25 y144 w910 h1 0x10")
+
+        y := 152
+        rh := 30
+        ; ① 전달 창 열기
+        this._StepName(g, y, "① 전달 창 열기")
+        dd := g.Add("DropDownList", "x" . ca . " y" . (y - 2) . " w150", SettingsWindow.KeyChoices())
+        this._setCtrls["ForwardKey"] := dd
+        this._StepNote(g, ca + 160, y, 220, "Outlook 의 전달 키")
+        this._WaitCell(g, y, "ForwardOpenMs")
+        y += rh
+        ; ② 받는 사람 넣기 (붙여넣기 → Enter)
+        this._StepName(g, y, "② 받는 사람 넣기")
+        this._StepNote(g, ca, y, 380, "붙여넣기 → Enter (확정)", false)
+        this._WaitCell(g, y, "FieldPasteMs")
+        y += rh
+        this._WaitCell(g, y, "FieldCommitMs")
+        y += rh
+        ; ③ 참조 칸으로 (Tab 한 번)
+        this._StepName(g, y, "③ 참조 칸으로")
+        this._StepNote(g, ca, y, 380, "Tab × 1", false)
+        this._WaitCell(g, y, "TabTransitionMs")
+        y += rh
+        ; ④ 참조 넣기 - 대기는 ② 와 같은 값
+        this._StepName(g, y, "④ 참조 넣기")
+        this._StepNote(g, ca, y, 380, "붙여넣기 → Enter (확정) · 참조가 없으면 건너뜀", false)
+        this._SameAs(g, y, "②와 같은 값 (붙여넣기 후 · 확정 후)")
+        y += rh
+        ; ⑤ 본문 칸으로 - Tab × (참조→본문 + Bcc 보정), 대기는 ③ 과 같은 값
+        this._StepName(g, y, "⑤ 본문 칸으로")
+        g.Add("Text", "x" . ca . " y" . (y + 3) . " w44 h20", "Tab ×")
+        this._setCtrls["CcToBodyTabs"] := g.Add("Edit", "x" . (ca + 44) . " y" . (y - 1) . " w40 h24 Number")
+        g.Add("Text", "x" . (ca + 90) . " y" . (y + 3) . " w82 h20", "+ Bcc 보정")
+        this._setCtrls["BccVisibleExtraTab"] := g.Add("Edit", "x" . (ca + 172) . " y" . (y - 1) . " w40 h24 Number")
+        this._Btn(g, "x" . (ca + 220) . " y" . (y - 2) . " w150 h26", "Tab 이동 테스트", (*) => this._RunTabProbe())
+        this._SameAs(g, y, "③과 같은 값 (Tab 한 번마다)")
+        y += rh
+        ; ⑥ 본문 넣기 - 본문 준비 대기 뒤 붙여넣기 (붙여넣기 대기는 ② 와 같은 값)
+        this._StepName(g, y, "⑥ 본문 넣기")
+        this._StepNote(g, ca, y, 380, "본문 붙여넣기 (그 직전 대기는 ②와 같은 값)", false)
+        this._WaitCell(g, y, "BodyReadyMs")
+        y += rh
+        ; ⑦ 클립보드 되돌리기
+        this._StepName(g, y, "⑦ 클립보드 되돌리기")
+        chk := g.Add("CheckBox", "x" . ca . " y" . y . " w380 h22", "작업이 끝나면 클립보드를 되돌린다")
+        this._setCtrls["RestoreClipboard"] := chk
+        this._WaitCell(g, y, "ClipboardRestoreMs")
+        y += rh
+
+        ; 세로 구분선: 키 · 값 열과 ⏱ 대기 열 사이
+        g.Add("Text", "x" . cr . " y122 w1 h" . (y - 122) . " 0x11")
+        g.Add("Text", "x25 y" . (y + 2) . " w910 h1 0x10")
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y522 w910 h66",
-            "입력 속도를 올리면 빨라지지만, Outlook 이 느린 날에는 칸이 채워지기 전에 다음 키가 나갈 수 있습니다."
-            . " 전달이 어긋나기 시작하면 Safe 로 올려 보세요.`n`n"
-            . "[Tab 이동 테스트] 는 표식을 넣은 초안을 하나 만들어, 본문이 어느 칸에 들어가는지 직접 보게 합니다."
-            . " 표식 주소는 받는 사람이 존재하지 않는 도메인이고, 이 프로그램은 메일을 보내지 않습니다.")
+        ; 줄을 직접 나눈다 - 한 줄로 길게 두면 창 오른쪽에서 잘린다 (미리보기에서 확인)
+        g.Add("Text", "x25 y" . (y + 10) . " w900 h48",
+            "Bcc 보정: 숨은 참조(Bcc) 칸을 펼쳐 두면 칸이 하나 더 있어 Tab 이 밀립니다. 그만큼 더합니다.`n"
+            . "[Tab 이동 테스트] 는 표식을 넣은 초안을 하나 만들어, 본문이 어느 칸에 들어가는지 직접 보게 합니다.`n"
+            . "표식 주소는 존재하지 않는 도메인이고, 이 프로그램은 메일을 보내지 않습니다.")
         g.SetFont("s9 c000000")
+    }
+
+    _StepName(g, y, text) {
+        g.Add("Text", "x" . SettingsWindow.ColStep . " y" . (y + 3) . " w175 h20", text)
+    }
+
+    _StepNote(g, x, y, w, text, grey := true) {
+        if grey
+            g.SetFont("s8 c707070")
+        g.Add("Text", "x" . x . " y" . (y + (grey ? 5 : 3)) . " w" . w . " h20", text)
+        g.SetFont("s9 c000000")
+    }
+
+    ; ⏱ [값] ms  라벨(스키마)
+    _WaitCell(g, y, key) {
+        cw := SettingsWindow.ColWait
+        g.Add("Text", "x" . cw . " y" . (y + 3) . " w18 h20", "⏱")
+        this._setCtrls[key] := g.Add("Edit", "x" . (cw + 20) . " y" . (y - 1) . " w60 h24 Number Right")
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x" . (cw + 84) . " y" . (y + 5) . " w24 h18", "ms")
+        g.SetFont("s9 c000000")
+        label := key
+        try label := SettingsStore.Describe(key).label
+        g.Add("Text", "x" . (cw + 110) . " y" . (y + 3) . " w210 h20", label)
+    }
+
+    _SameAs(g, y, text) {
+        g.SetFont("s8 c909090")
+        g.Add("Text", "x" . (SettingsWindow.ColWait + 20) . " y" . (y + 5) . " w300 h18", "(" . text . ")")
+        g.SetFont("s9 c000000")
+    }
+
+    ; 자동 백업 - 팀이 같이 쓰는 표 네 장과 본문을 덮어쓰기 직전마다 남긴 것
+    _BuildBackupSection(g, y) {
+        g.Add("Text", "x25 y" . y . " w910 h1 0x10")
+        this._SectionTitle(g, 25, y + 10, "자동 백업")
+        g.SetFont("s8 c707070")
+        g.Add("Text", "x25 y" . (y + 34) . " w910 h34",
+            "설정 표 네 장과 본문을 덮어쓰기 직전마다(엑셀에서 읽어오기 · 본문 저장 · 되돌리기) 자동으로 한 벌씩 남깁니다."
+            . " 최근 " . SettingsWindow.SnapshotKeep . "벌을 보관합니다. 이 PC 설정(settings.ini)은 들어가지 않습니다.`n"
+            . "되돌리기는 누르는 즉시 실행되며, 되돌리기 직전의 설정도 한 벌 남깁니다.")
+        g.SetFont("s9 c000000")
+        this._Btn(g, "x25 y" . (y + 74) . " w180 h28", "이전 설정으로 되돌리기", (*) => this._RestoreSnapshot())
+        this._Btn(g, "x211 y" . (y + 74) . " w160 h28", "자동 백업 폴더 열기", (*) => this._OpenSnapshotsFolder())
     }
 
     _SectionTitle(g, x, y, text) {
@@ -1334,7 +1440,7 @@ class SettingsWindow {
         if (!IsObject(this._repo) || this._dataDir = "")
             return { Ok: false, Dir: "", Reason: "설정 폴더를 알 수 없습니다." }
         if !HasMethod(this._repo, "CopyLiveSet")
-            return { Ok: false, Dir: "", Reason: "이 창에서는 스냅샷을 남길 수 없습니다." }
+            return { Ok: false, Dir: "", Reason: "이 창에서는 자동 백업을 남길 수 없습니다." }
         dir := this._FreeSnapshotDir()
         if (dir = "")
             return { Ok: false, Dir: "", Reason: "남길 폴더 이름을 만들지 못했습니다." }
@@ -1345,7 +1451,7 @@ class SettingsWindow {
             return { Ok: false, Dir: "", Reason: err.Message }
         }
         if !IsObject(res)
-            return { Ok: false, Dir: "", Reason: "스냅샷 결과를 알 수 없습니다." }
+            return { Ok: false, Dir: "", Reason: "자동 백업 결과를 알 수 없습니다." }
         if (res.Copied.Length = 0) {
             why := (res.Incomplete.Length > 0)
                 ? res.Incomplete[1]
@@ -1626,8 +1732,8 @@ class SettingsWindow {
         }
         for w in got.Parts.Warnings
             body .= "`n★ " . w
-        body .= "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 스냅샷으로"
-            . " 한 벌 남깁니다."
+        body .= "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 자동 백업으로"
+            . " 한 벌 남깁니다. 잘못 들어갔으면 [일반] 탭의 [이전 설정으로 되돌리기] 로 돌아갈 수 있습니다."
 
         if !this._AskLongConfirm("엑셀에서 읽어오기", body)
             return
@@ -1639,7 +1745,9 @@ class SettingsWindow {
         this._PublishParts(got.Parts, src, "workbook-import", "엑셀에서 읽어오기")
     }
 
-    ; 스냅샷 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
+    ; 자동 백업 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
+    ; (안에서는 여전히 snapshot 이라고 부른다 - 폴더 이름 presets\_snapshots 도 그대로다.
+    ;  화면에 나오는 말만 "자동 백업" 이다. 1.4.1)
     _RestoreSnapshot() {
         if this._BlockedByPending("되돌리기")
             return
@@ -1647,7 +1755,7 @@ class SettingsWindow {
         try sets := AppPaths.SnapshotSets(this._dataDir)
         if (sets.Length = 0) {
             this._Note("되돌릴 수 있는 한 벌이 없습니다." . "`n`n"
-                . "스냅샷은 설정을 덮어쓰기 직전에 자동으로 남습니다."
+                . "자동 백업은 설정을 덮어쓰기 직전에 저절로 남습니다."
                 . " 아직 한 번도 바꾸지 않으셨다면 없는 것이 정상입니다.")
             return
         }
@@ -1655,8 +1763,9 @@ class SettingsWindow {
         labels := []
         for one in sets
             labels.Push(SettingsWindow.StampText(one.Stamp))
-        pick := this._AskChoice("스냅샷에서 되돌리기"
-            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)", labels, 1)
+        pick := this._AskChoice("이전 설정으로 되돌리기"
+            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)" . "`n"
+            . "읽어오기 · 본문 저장 · 되돌리기 직전마다 자동으로 남긴 설정입니다.", labels, 1)
         if (pick = 0)
             return
 
@@ -1670,17 +1779,17 @@ class SettingsWindow {
             return
         }
 
-        if !this._AskLongConfirm("스냅샷에서 되돌리기"
+        if !this._AskLongConfirm("이전 설정으로 되돌리기"
             , SettingsWindow.StampText(sets[pick].Stamp) . " 로 되돌립니다." . "`n`n"
             . SnapshotRestore.Summary(plan) . "`n`n"
-            . "되돌리기 직전의 설정도 스냅샷으로 한 벌 남깁니다.")
+            . "되돌리기 직전의 설정도 자동 백업으로 한 벌 남깁니다.")
             return
 
         src := Map()
         src["kind"] := "snapshot"
         src["path"] := SettingsPublisher.Relative(this._dataDir, sets[pick].Path)
         this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore"
-            , "스냅샷에서 되돌리기")
+            , "이전 설정으로 되돌리기")
     }
 
     ; ==========================================================================

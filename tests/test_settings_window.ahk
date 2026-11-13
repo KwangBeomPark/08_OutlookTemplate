@@ -483,6 +483,112 @@ CaseWindowWorksWithoutSettings() {
 }
 T.Case("설정 저장소가 없어도 창이 뜬다", "MGR-16", CaseWindowWorksWithoutSettings)
 
+; ------------------------------------------------------------------------------
+; 1.4.1: 버튼 정리 · [일반] 탭 · 매크로 순서 표
+; ------------------------------------------------------------------------------
+
+; 창 안의 버튼 글자들. 아래 줄(y >= 650)만 고를 수도 있다.
+ButtonTexts(mw, bottomOnly := false) {
+    out := []
+    for hwnd, ctl in mw._gui {
+        if (ctl.Type != "Button")
+            continue
+        x := 0, y := 0, w := 0, h := 0
+        ctl.GetPos(&x, &y, &w, &h)
+        if (bottomOnly && y < 650)
+            continue
+        out.Push(ctl.Text)
+    }
+    return out
+}
+
+HasText(arr, want) {
+    for one in arr {
+        if (one = want)
+            return true
+    }
+    return false
+}
+
+; ★ 아래 줄은 매일 쓰는 셋뿐이다. 사장님: "버튼이 너무 많아 헷갈린다".
+;   되돌리기 · 백업 폴더는 사고 때만 쓰는 것이라 [일반] 탭으로 갔고, [닫기] 는 X · Esc 와 같다.
+CaseBottomBarHasOnlyEverydayButtons() {
+    h := OpenWindowWithSettings(NewDataDir())
+    try {
+        bottom := ButtonTexts(h.W, true)
+        T.Equal(bottom.Length, 3, "★ 아래 줄 버튼이 셋이 아닙니다: " . bottom.Length)
+        for want in ["엑셀에서 편집하기", "엑셀에서 읽어오기", "검증"]
+            T.True(HasText(bottom, want), "아래 줄에 [" . want . "] 이 없습니다")
+    } finally {
+        h.W.Destroy()
+    }
+}
+T.Case("★ 아래 줄에는 편집 · 읽어오기 · 검증만 있다", "MGR-32", CaseBottomBarHasOnlyEverydayButtons)
+
+; ★ 자동 백업(되돌리기)은 settings.ini 를 못 읽은 PC 에서도 있어야 한다 - 사고가 난
+;   바로 그때 쓰는 것이다. 화면 어디에도 "스냅샷" 이라는 말은 없다 (자동 백업).
+CaseBackupLivesInGeneralTabAlways() {
+    with := OpenWindowWithSettings(NewDataDir())
+    without := OpenWindow(NewDataDir())
+    try {
+        for mw in [with.W, without] {
+            all := ButtonTexts(mw)
+            T.True(HasText(all, "이전 설정으로 되돌리기"), "★ [이전 설정으로 되돌리기] 가 없습니다")
+            T.True(HasText(all, "자동 백업 폴더 열기"), "[자동 백업 폴더 열기] 가 없습니다")
+            for t2 in all
+                T.False(InStr(t2, "스냅샷") > 0, "★ 버튼에 '스냅샷' 이 남아 있습니다: " . t2)
+        }
+        src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
+        T.Contains(src, '"  일반  "', "4번째 탭 이름이 [일반] 이 아닙니다")
+        T.False(InStr(src, '"  이 PC 설정  "') > 0, "옛 탭 이름이 남아 있습니다")
+    } finally {
+        with.W.Destroy()
+        without.Destroy()
+    }
+}
+T.Case("★ 자동 백업은 [일반] 탭에 언제나 있다", "MGR-32", CaseBackupLivesInGeneralTabAlways)
+
+; ★ 전달 동작은 매크로가 실제로 도는 순서대로 위에서 아래로 놓인다 (ComposeAdapter):
+;   전달 키 · 창 열림 대기 → 붙여넣기 대기 → 확정 대기 → 칸 이동 대기 →
+;   본문까지 Tab 횟수 → 본문 준비 대기 → 클립보드 되돌리기 · 복원 전 대기.
+;   막힌 단계의 줄만 고치면 되게 하려는 것이다.
+CaseMacroTableFollowsComposeOrder() {
+    h := OpenWindowWithSettings(NewDataDir())
+    try {
+        PosY(key) {
+            x := 0, y := 0, w := 0, hh := 0
+            h.W._setCtrls[key].GetPos(&x, &y, &w, &hh)
+            return y
+        }
+        PosX(key) {
+            x := 0, y := 0, w := 0, hh := 0
+            h.W._setCtrls[key].GetPos(&x, &y, &w, &hh)
+            return x
+        }
+        order := ["ForwardOpenMs", "FieldPasteMs", "FieldCommitMs", "TabTransitionMs"
+            , "CcToBodyTabs", "BodyReadyMs", "ClipboardRestoreMs"]
+        loop order.Length - 1 {
+            a := order[A_Index], b := order[A_Index + 1]
+            T.True(PosY(a) < PosY(b), "★ 매크로 순서가 아닙니다: " . a . " 가 " . b . " 보다 위여야 합니다")
+        }
+        ; 같은 단계는 같은 줄이다
+        ; (드롭다운과 입력 칸은 높이가 달라 1~2px 어긋나 놓인다 - 같은 줄로 본다)
+        T.True(Abs(PosY("ForwardKey") - PosY("ForwardOpenMs")) <= 3, "전달 키와 창 열림 대기가 다른 줄입니다")
+        T.True(Abs(PosY("CcToBodyTabs") - PosY("BccVisibleExtraTab")) <= 3, "Tab 횟수와 Bcc 보정이 다른 줄입니다")
+        T.True(Abs(PosY("RestoreClipboard") - PosY("ClipboardRestoreMs")) <= 2, "클립보드 되돌리기와 그 대기가 다른 줄입니다")
+        ; ⏱ 대기는 한 열에 맞춘다
+        for key in SettingsStore.TimingKeys
+            T.Equal(PosX(key), PosX("ForwardOpenMs"), "★ 대기 칸이 한 열에 맞지 않습니다: " . key)
+        ; 여러 단계가 같이 쓰는 값은 그렇다고 적는다
+        src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
+        T.Contains(src, "②와 같은 값", "같이 쓰는 대기 값을 알려 주지 않습니다")
+        T.Contains(src, "③과 같은 값")
+    } finally {
+        h.W.Destroy()
+    }
+}
+T.Case("★ 전달 동작은 매크로 순서대로, 대기는 한 열에", "MGR-32", CaseMacroTableFollowsComposeOrder)
+
 CasePeekPartsDoesNotCommit() {
     dir := NewDataDir()
     repo := Repository(dir)

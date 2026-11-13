@@ -28,7 +28,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Wszystko jest sprawdzane, a każda zmiana pokazywana *przed* zatwierdzeniem. Jeśli coś jest nie tak, nic się nie zmienia — komunikat wskazuje arkusz i wiersz.
    - Komórki mają format tekstowy, więc `1-2` i zera wiodące nie giną; dodane kolumny są zachowywane; formuły są odrzucane.
    - Cztery tabele są podmieniane razem. Jeśli zostanie to przerwane, program dokończy zmianę przy następnym uruchomieniu, zanim użyje ustawień.
-   - **Przywracanie z kopii** (스냅샷에서 되돌리기): przed każdą zmianą tworzona jest kopia; wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
+   - **Automatyczna kopia i przywracanie** (이전 설정으로 되돌리기, w zakładce 일반/Ogólne): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
    - **Treści HTML** edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i przechwytywanie formatowania skopiowanego z Outlooka jednym kliknięciem.
    - **Test przesunięcia Tab**: wypełnia szkic rozpoznawalnymi znacznikami, dzięki czemu wiadomo, ile naciśnięć Tab wymaga dany układ Outlooka — bez zgadywania.
 4. **Typy akcji**:

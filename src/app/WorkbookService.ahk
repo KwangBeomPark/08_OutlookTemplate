@@ -394,11 +394,11 @@ class WorkbookService {
                 . " settings.ini."
             , "  · 이 PC 설정(Tab 횟수 · Outlook 프로필 · 갱신 채널)은 settings.ini 입니다."],
             ["", ""],
-            ["Restoring a snapshot does not change this workbook. After a restore,"
+            ["Restoring an automatic backup does not change this workbook. After a restore,"
                 . " importing this workbook brings the old content back. To keep the"
                 . " restored state, rename this file and press [엑셀에서 편집하기]"
                 . " (Edit in Excel) to create a new one."
-            , "스냅샷에서 되돌려도 이 통합문서는 그대로입니다. 되돌린 뒤 이것을 읽어오면"
+            , "[이전 설정으로 되돌리기] 를 해도 이 통합문서는 그대로입니다. 되돌린 뒤 이것을 읽어오면"
                 . " 되돌리기 전 내용이 다시 들어갑니다. 되돌린 상태를 유지하시려면 이 파일의"
                 . " 이름을 바꿔 두시고 [엑셀에서 편집하기] 로 새로 만드십시오."]
         ]
