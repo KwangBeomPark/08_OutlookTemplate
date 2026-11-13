@@ -41,14 +41,13 @@ class SettingsStore {
         ; 처음 한 번 "새 버전을 확인할까요?" 를 물었는가. 답과 상관없이 다시 묻지 않는다.
         { key: "UpdateAsked", section: "General", type: "bool", default: false, label: "업데이트 확인을 물어봤는가" },
 
-        ; 업데이트 (SPEC §7.0 / DEC-07). 업데이터는 하나이고 채널만 고른다.
+        ; 업데이트 (SPEC §7.0 / DEC-07). Channel=GitHub 면 자동 확인이 켜져 있다.
         ; ★ 기본값은 Off 다. 업데이트는 고장나면 **고치는 수단까지 같이 잃는** 기능이라
         ;   켜겠다고 해야 켜진다. 새 엔진을 Legacy 로 두었던 것과 같은 이유다.
-        ; 저장소 이름과 공유 폴더는 설정값이다 - 사내 고유값을 코드에 박지 않는다 (DEC-09).
-        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHub", "LocalShare"], aliases: Map("githubprivate", "GitHub"), default: "Off", label: "업데이트 확인 방식" },
-        { key: "Repository", section: "Update", type: "string", default: "", label: "저장소 (소유자/이름)" },
-        { key: "SharePath", section: "Update", type: "string", default: "", label: "공유 폴더 경로" },
-        { key: "CheckIntervalHours", section: "Update", type: "int", min: 0, max: 720, default: 24, label: "확인 간격 (시간)" },
+        ; ★ 1.4.1 에서 Repository · SharePath · CheckIntervalHours 를 지웠다. 공개 저장소
+        ;   하나만 보고 간격은 고정(UpdatePlan.CheckIntervalHours)이다. 옛 settings.ini 에
+        ;   남은 그 줄들은 모르는 키로 보존되고 무시된다. 옛 값 LocalShare 는 Off 로 읽는다.
+        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHub"], aliases: Map("githubprivate", "GitHub", "localshare", "Off"), default: "Off", label: "새 버전 자동 확인" },
 
 
         { key: "OutlookProfile", section: "Automation", type: "enum", options: ["NewOutlook"], default: "NewOutlook", label: "Outlook 종류" },

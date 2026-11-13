@@ -43,11 +43,11 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Pliki tymczasowe + `FlushFileBuffers` + atomowa podmiana przez API Windows zapobiegają częściowo zapisanym plikom.
    - Pusty folder ustawień jest wypełniany domyślnymi plikami z pakietu, z przykładowymi adresami (`@corp.example`) — przed użyciem zastąp je własnymi.
 7. **Automatyczne aktualizacje (domyślnie wyłączone)**:
-   - Dwa kanały, jeden mechanizm: wydania GitHub (`GitHub`, publiczne repozytorium nie wymaga tokenu) albo folder na dysku firmowym (`LocalShare`). Dopóki ich nie włączysz, nic nie jest sprawdzane. Łańcuch weryfikacji — rozmiar, SHA-256, podpis Authenticode — jest dla obu **identyczny**.
+   - Aktualizacje pochodzą z wydań GitHub tego repozytorium. Jest publiczne, więc nie potrzeba tokenu ani żadnej konfiguracji. Pobrany instalator jest sprawdzany kolejno: rozmiar, SHA-256, podpis Authenticode — i nie zostanie zainstalowany, jeśli którykolwiek test zawiedzie.
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. Program nie przechowuje odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.
-   - Token tylko do odczytu jest potrzebny wyłącznie dla prywatnego repozytorium. Przechowywany jest wyłącznie w Menedżerze poświadczeń systemu Windows — nigdy w kodzie, pliku wykonywalnym, konfiguracji ani w zasobach wydania.
    - Sprawdzanie przebiega w tle i z opóźnieniem, a instalację zawsze wybiera użytkownik. Aktualizacja nie zapisuje niczego w `UserSetting`.
-   - Pozycja **[업데이트...]** (Aktualizacja) w menu zasobnika służy do wyboru kanału, sprawdzania i instalacji. Przy pierwszym uruchomieniu program raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
+   - Okno **[업데이트...]** (Aktualizacja) w menu zasobnika pokazuje bieżącą wersję i stan oraz przyciski **Sprawdź teraz**, **Pobierz i zainstaluj**, **Otwórz stronę wydań** i jedno pole wyboru: **sprawdzaj raz dziennie**. „Sprawdź teraz” działa także wtedy, gdy codzienne sprawdzanie jest wyłączone.
+   - Przy pierwszym uruchomieniu program raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
    - Instalacja zamyka program, uruchamia instalator z samym paskiem postępu i **ponownie uruchamia program**. Jeśli okno ustawień jest otwarte, program poprosi o jego zamknięcie. Aktualizacja nie zmienia ustawienia autostartu.
 
 ---

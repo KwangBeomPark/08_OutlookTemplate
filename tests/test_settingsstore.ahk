@@ -112,6 +112,10 @@ CaseLegacyChannelAlias() {
     T.False(HasWarningAbout(st, "Channel"), "사용자 잘못이 아닌데 경고를 올렸습니다")
     st2 := LoadIni("[Update]`nChannel=github`n")
     T.Equal(st2.Get("Channel"), "GitHub")
+    ; ★ 1.4.1 에서 지운 사내 공유 폴더 채널은 꺼진 것으로 읽는다. 사용자 잘못이 아니다.
+    st3 := LoadIni("[Update]`nChannel=LocalShare`nSharePath=\\server\share`nCheckIntervalHours=6`n")
+    T.Equal(st3.Get("Channel"), "Off", "★ 지운 채널이 켜진 것으로 읽힙니다")
+    T.False(HasWarningAbout(st3, "Channel"), "지운 채널 값에 경고를 올렸습니다")
 }
 T.Case("★ 옛 채널 이름을 새 이름으로 읽는다", "F-111", CaseLegacyChannelAlias)
 

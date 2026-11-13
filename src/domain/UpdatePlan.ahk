@@ -23,14 +23,19 @@
 ; ==============================================================================
 
 class UpdatePlan {
-    ; settings.ini [Update] Channel 이 받는 값
+    ; settings.ini [Update] Channel 이 받는 값. GitHub 면 자동 확인이 켜져 있다.
     ;
-    ; ★ "GitHub" 는 1.4.0 까지 "GitHubPrivate" 였다. 저장소가 공개되면서 토큰 없이도
-    ;   확인하게 됐고, 이름이 "비공개 저장소 전용" 처럼 읽혀서 바꿨다. 옛 이름은
-    ;   **별칭으로 그대로 받는다** - 이미 그렇게 적힌 settings.ini 가 조용히 Off 로
-    ;   떨어지면, 업데이트를 받던 PC 가 아무 말 없이 받지 않게 된다.
-    static Channels := ["Off", "GitHub", "LocalShare"]
-    static ChannelAliases := Map("githubprivate", "GitHub")
+    ; ★ 옛 이름은 **별칭으로 받는다** - 목록 밖이라고 경고를 올리면 사용자는 자기가
+    ;   무엇을 잘못했는지 모른다. 다음 저장 때 새 이름으로 쓰인다.
+    ;   - "GitHubPrivate" (1.4.0 전) -> GitHub. 받던 PC 가 조용히 멈추면 안 된다
+    ;   - "LocalShare" (1.4.0 까지의 사내 공유 폴더 채널, 1.4.1 에서 지웠다) -> Off.
+    ;     가져올 곳이 없어졌으므로 켜진 척하지 않는다. 창의 체크박스로 다시 켤 수 있다
+    static Channels := ["Off", "GitHub"]
+    static ChannelAliases := Map("githubprivate", "GitHub", "localshare", "Off")
+
+    ; 자동 확인의 간격(시간). 설정으로 두지 않는다 - 하루 한 번이면 충분하고,
+    ; 인증 없는 확인의 횟수 제한(IP 당 시간당 60회)에도 닿지 않는다.
+    static CheckIntervalHours := 24
 
     ; 릴리즈 자산에 들어 있는 우리 설치 파일 이름 (scripts/ReleaseSafety.ps1
     ; Get-SuiteArtifactNames 가 만드는 그것). 밑줄 변형도 받는다 - 스위트의 다른 앱이
@@ -122,21 +127,7 @@ class UpdatePlan {
         return "Off"
     }
 
-    ; 공유 디스크 경로. 로컬 폴더나 UNC 만 받는다.
-    ; http(s) 를 여기 적어 두고 "사내 공유" 라고 믿는 일이 없어야 한다 -
-    ; LocalShare 채널은 토큰이 없으므로 네트워크로 나가면 인증 없는 다운로드가 된다.
-    static ValidateSharePath(path) {
-        p := Trim(String(path))
-        if (p = "")
-            throw Error("공유 폴더 경로가 비어 있습니다.")
-        if RegExMatch(p, "i)^[a-z][a-z0-9+.-]*://")
-            throw Error("공유 폴더에는 주소(URL)를 쓸 수 없습니다. 폴더 경로를 적어주세요: " . p)
-        if !RegExMatch(p, "i)^([A-Z]:\\|\\\\[^\\])")
-            throw Error("공유 폴더는 드라이브 경로나 \\서버\공유 형태여야 합니다: " . p)
-        return RTrim(p, "\/")
-    }
-
-    ; 저장소 이름. 소스에 상수로 박지 않고 설정값으로 둔다 (DEC-09).
+    ; 저장소 이름 "소유자/이름". 모양이 맞는 것만 주소에 들어간다.
     static ValidateRepository(spec) {
         s := Trim(String(spec))
         if !RegExMatch(s, "^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})?)/([A-Za-z0-9._-]{1,100})$", &m)
@@ -257,14 +248,14 @@ class UpdatePlan {
     }
 
     ; ==========================================================================
-    ; 5. build-manifest.json 읽기 (두 채널 공통)
+    ; 5. build-manifest.json 읽기
     ;
     ; 릴리즈 파이프라인이 이미 이 파일을 자산으로 게시한다. 새 자산을 만들지 않는다
     ; (SPEC §7.0: 3개 파일 계약을 건드리지 않는다).
     ; ==========================================================================
 
-    ; expectedVersion 이 비어 있으면 매니페스트가 말하는 버전을 쓴다
-    ; (LocalShare 는 폴더를 열기 전에는 버전을 모른다).
+    ; expectedVersion 이 비어 있으면 매니페스트가 말하는 버전을 쓴다.
+    ; 주어지면(릴리즈 태그) 둘이 같아야 한다.
     static ParseManifest(manifestText, expectedVersion := "") {
         doc := ReleaseJson.Parse(manifestText)
         if !(doc is Map)
@@ -356,8 +347,6 @@ class UpdatePlan {
                 return "최신입니다 (v" . latest . ")."
             case "local_newer":
                 return "이 PC 가 더 새 버전입니다 (배포본 v" . latest . ")."
-            case "auth":
-                return "접근 권한이 없습니다. 토큰이 만료되었거나 권한이 부족합니다."
             case "error":
                 return "확인하지 못했습니다" . (err = "" ? "." : ": " . err)
         }
@@ -368,7 +357,7 @@ class UpdatePlan {
     static NeedsAttention(state) {
         if !IsObject(state) || !state.HasProp("Status")
             return false
-        return (state.Status = "available" || state.Status = "auth")
+        return (state.Status = "available")
     }
 
     ; 트레이 업데이트 항목의 글자. 할 일이 있을 때만 말이 달라진다.
@@ -377,11 +366,8 @@ class UpdatePlan {
     ;   그냥 [업데이트] 다. 상태를 말하는 글자가 틀리면 없느니만 못하다 (1.1.4 교훈).
     static TrayLabel(state) {
         if UpdatePlan.NeedsAttention(state) {
-            if (state.Status = "available") {
-                latest := state.HasProp("LatestVersion") ? Trim(String(state.LatestVersion)) : ""
-                return (latest != "") ? ("⬆ 새 버전 v" . latest . " 설치하기") : "⬆ 새 버전 설치하기"
-            }
-            return "⚠ 업데이트 확인 권한 문제"
+            latest := state.HasProp("LatestVersion") ? Trim(String(state.LatestVersion)) : ""
+            return (latest != "") ? ("⬆ 새 버전 v" . latest . " 설치하기") : "⬆ 새 버전 설치하기"
         }
         return UpdatePlan.TrayLabelDefault
     }

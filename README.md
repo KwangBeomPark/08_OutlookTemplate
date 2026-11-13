@@ -43,11 +43,11 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Sibling temporary files + `FlushFileBuffers` + atomic Windows API replacement prevent half-written files.
    - An empty settings folder is filled from the packaged defaults, which use example addresses (`@corp.example`) — replace them with your own before use.
 7. **Opt-In Automatic Updates (off by default)**:
-   - Two channels, one updater: GitHub releases (`GitHub`, no token needed for a public repository) or a folder on a company share (`LocalShare`). The verification chain—size, SHA-256, then Authenticode—is identical for both. Nothing is checked until you turn it on.
+   - Updates come from this repository's GitHub releases. It is public, so there is no token and nothing to configure. A downloaded installer is checked for size, SHA-256 and Authenticode, in that order, and is not installed if any of them fails.
    - The downloaded installer must be signed by the **same publisher as the running app**. The app stores no certificate thumbprint; a publisher change stops automatic updates until a release is installed by hand.
-   - A read-only token is only needed if you point the updater at a private repository. It is kept in Windows Credential Manager only: never in the source, the executable, the settings file, or a release asset.
    - Checking is quiet and deferred; installing is always your choice. `UserSetting` is never written to by an update.
-   - The tray menu's **[업데이트...]** (Update) item picks the channel, checks, and installs. On first run the app asks once whether to check for new versions (it never asks again, whatever the answer). When a new version exists only the tray label changes; no window pops up.
+   - The tray menu's **[업데이트...]** (Update) window shows the current version and status, **Check now**, **Download and install**, **Open releases page**, and one checkbox: **check once a day**. Check now works even when the daily check is off.
+   - On first run the app asks once whether to check for new versions (it never asks again, whatever the answer). When a new version exists only the tray label changes; no window pops up.
    - Installing closes the app, runs the installer with a progress bar only, and **starts the app again** afterwards. If the settings window is open you are asked to close it first. An update leaves your autostart setting as it was.
 
 ---

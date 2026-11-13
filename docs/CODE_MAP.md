@@ -33,9 +33,8 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   `StartupManager.ahk` the Windows startup shortcut,
   `HttpClient.ahk` the only place this app reaches the network — https only, and it turns
   auto-redirect **off** so the second request to GitHub's storage server goes without the
-  `Authorization` header (sending it there is rejected, and leaks the token),
-  `CredentialStore.ahk` the Windows Credential Manager boundary (the update token lives there
-  and nowhere else — not in source, the exe, the ini or a release asset),
+  `Authorization` header (the updater no longer sends one — the repository is public — but
+  the guard stays so a header added later cannot leak to another server),
   `FileHasher.ahk` streaming SHA-256,
   `SignatureVerifier.ahk` asks the OS whether a downloaded installer is signed by the **same
   publisher as the running exe** — no certificate thumbprint is written down anywhere.
@@ -51,7 +50,7 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   two apps cannot read the same manifest differently),
   `UpdatePlan.ahk` every judgement about updating — version comparison, channel rules, which
   asset is ours, whether a manifest may be trusted, when to check again. It is pure, so the
-  whole update decision is tested with strings: no network, no token, no signed build.
+  whole update decision is tested with strings: no network, no signed build.
 - `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini`,
   `Repository.ahk` format
   detection plus the in-memory legacy loader, the `OpenDraft`/`SaveDraft` pair that
@@ -74,8 +73,11 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   Its settings tab reads labels and bounds from `SettingsStore.Schema` rather than
   repeating them, and Excel reload and backup restore both go through `TableDiff` before
   anything is adopted,
-  `UpdateWindow.ahk` the update screen — status, check, install, channel settings. It shows
-  whether a token is stored but never reads its value back onto the screen.
+  `UpdateWindow.ahk` the update screen — version, status, [Check now], [Download and
+  install], [Open releases page] and one "check once a day" checkbox. Nothing else: since
+  1.4.1 there is one public repository to read from, so the source/repository/share/interval
+  fields and the token buttons were removed along with `CredentialStore` and the `LocalShare`
+  channel ("too much", the owner said).
 
   > ### Re-wired in 1.4.0 — was frozen from 1.1.4 to 1.3.x
   >
@@ -88,7 +90,7 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   > What came with the re-wiring: the tray label comes from the root
   > (`UpdatePlan.TrayLabel`, the presenter still knows no update state); a one-time
   > "check for new versions?" question (`OfferUpdateCheck`, `UpdateAsked`); an hourly
-  > schedule that only goes to the network when `CheckIntervalHours` has passed; the
+  > schedule that only goes to the network when 24 hours have passed; the
   > installer runs `/SILENT /NOCANCEL /NORESTART /UPDATE=1` and `setup.iss` relaunches the
   > app; installing waits while the settings window is open (`InstallBlocker`); and an
   > upgrade keeps the user's current autostart choice instead of the first install's.

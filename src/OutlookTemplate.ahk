@@ -23,7 +23,6 @@
 #Include infra\ShellRunner.ahk
 #Include infra\StartupManager.ahk
 #Include infra\HttpClient.ahk
-#Include infra\CredentialStore.ahk
 #Include infra\FileHasher.ahk
 #Include infra\SignatureVerifier.ahk
 ; --- L1 도메인 -----------------------------------------------------------------
@@ -338,7 +337,7 @@ StartUpdater() {
 ;   그런데 Off 를 켜는 길이 [업데이트] 창 하나뿐이면 사실상 아무도 켜지 않는다 -
 ;   설치해 쓰시는 분은 새 판이 나온 줄도 모르고 옛 판을 쓴다. 그래서 한 번 묻는다.
 ; ★ 한 번 물은 뒤에는 답과 상관없이 다시 묻지 않는다 (OfferLegacyTidy 와 같은 규칙).
-; ★ 이미 켜 둔 PC(GitHub · LocalShare)에는 묻지 않는다. 고른 것을 바꾸지 않는다.
+; ★ 이미 켜 둔 PC 에는 묻지 않는다. 고른 것을 바꾸지 않는다.
 ; ★ 소스로 돌릴 때는 묻지 않는다. 설치 파일로 바꿔 끼울 exe 가 없다.
 ; 설치는 여기서도 언제나 사용자가 고른다 - 켜는 것은 **확인**뿐이다.
 OfferUpdateCheck() {
@@ -374,7 +373,7 @@ OfferUpdateCheck() {
 ; 시작 5초 뒤에 처음 보고, 그 뒤로는 **한 시간마다** 다시 본다. 앱은 로그온부터
 ; 하루 종일 떠 있으므로 시작할 때 한 번만 보면 며칠씩 새 판을 모른다.
 ; 한 시간마다 네트워크로 나가는 것은 **아니다** - CheckNow(false) 가 확인 간격
-; (CheckIntervalHours, 기본 24시간)을 보고, 간격이 안 지났으면 기록만 읽는다.
+; (UpdatePlan.CheckIntervalHours, 24시간)을 보고, 간격이 안 지났으면 기록만 읽는다.
 ;
 ; ★ 꺼져 있어도 일정은 건다. 업데이트 창에서 켠 뒤에 앱을 다시 켜지 않아도
 ;   돌게 하려는 것이다. 꺼져 있으면 RunUpdateCheck 가 아무것도 하지 않는다.
@@ -671,28 +670,18 @@ OpenDataDir() {
 ; 깃허브 릴리즈 페이지를 브라우저로 연다. **업데이터가 뜨지 못했을 때** 트레이의
 ; [업데이트] 가 여기로 온다 - 고칠 내용이 새 버전에 있을 수 있으니 길을 끊지 않는다.
 ;
-; 설정에 저장소가 적혀 있으면 그것을, 없으면 이 앱이 사는 곳을 쓴다.
+; 이 앱이 사는 곳(DefaultRepository)의 릴리즈 페이지다. 업데이터가 확인하는 곳과 같다.
 ; 주소를 만드는 일은 L1(UpdatePlan.ReleasesUrl)이 한다 - 설정에서 온 글자가
 ; 모양 검사도 없이 Run 으로 가면 안 된다.
 ;
 ; ★ 권한이 있는지 미리 확인하지 않는다. 설정의 저장소가 비공개라면 브라우저에
 ;   로그인돼 있어야 열린다 - 그것은 열기 전에 한 줄로 알려 주고 맡긴다.
 OpenReleasesPage() {
-    repo := ""
-    try repo := AppSettings.Get("Repository")
-    url := UpdatePlan.ReleasesUrl(repo)
-    if (url = "")
-        url := UpdatePlan.ReleasesUrl(DefaultRepository)
+    url := UpdatePlan.ReleasesUrl(DefaultRepository)
     if (url = "") {
         MsgBox("릴리즈 주소를 만들지 못했습니다.", AppName, "Icon!")
         return
     }
-
-    if (MsgBox("브라우저로 깃허브 릴리즈 페이지를 엽니다.`n`n" . url
-        . "`n`n저장소를 비공개로 바꿔 쓰고 계시다면, 깃허브에 로그인돼 있지 않거나"
-        . " 권한이 없을 때 페이지가 404 로 보입니다.",
-        AppName, "OKCancel Iconi") != "OK")
-        return
 
     try {
         shell := (Engine != 0) ? Engine.Shell : ShellRunner(ConfirmRunCommand)
@@ -721,7 +710,6 @@ ShowUpdateWindow() {
         if (UpdateWin = 0) {
             UpdateWin := UpdateWindow({
                 Manager: Updater,
-                Settings: AppSettings,
                 Shell: ShellRunner(ConfirmRunCommand),
                 BeforeInstall: (*) => InstallBlocker(),
                 OnChanged: (*) => RefreshUpdateTray(),

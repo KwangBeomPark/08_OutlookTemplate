@@ -120,6 +120,8 @@ CaseChannels() {
         , "★ 옛 이름이 새 이름으로 바뀌지 않았습니다. 업데이트를 받던 PC 가 Off 가 됩니다")
     T.Equal(UpdatePlan.NormalizeChannel("github"), "GitHub")
     T.False(UpdatePlan.IsChannel("Anything"))
+    ; 1.4.1: 채널은 Off 와 GitHub 둘뿐이다 (자동 확인 끔 / 켬)
+    T.Equal(UpdatePlan.Channels.Length, 2, "지운 채널이 남아 있습니다")
 }
 T.Case("채널 이름을 안다", "F-191", CaseChannels)
 
@@ -128,24 +130,27 @@ T.Case("채널 이름을 안다", "F-191", CaseChannels)
 CaseUnknownChannelIsOff() {
     T.Equal(UpdatePlan.NormalizeChannel("뭔가이상한값"), "Off")
     T.Equal(UpdatePlan.NormalizeChannel(""), "Off")
-    T.Equal(UpdatePlan.NormalizeChannel("localshare"), "LocalShare")
 }
 T.Case("★ 모르는 채널은 Off 로 떨어진다", "F-191", CaseUnknownChannelIsOff)
 
-; ★ LocalShare 는 토큰이 없다. 거기에 주소를 적어 두면 인증 없는 다운로드가 된다.
-CaseSharePathRejectsUrls() {
-    for bad in ["https://example.invalid/share", "http://x/y", "ftp://x/y"
-        , "file://server/share"] {
-        one := bad
-        T.Throws(() => UpdatePlan.ValidateSharePath(one), "주소(URL)"
-            , "★ 공유 폴더에 주소를 통과시켰습니다: " . one)
-    }
-    T.Equal(UpdatePlan.ValidateSharePath("\\server\share\app08\"), "\\server\share\app08")
-    T.Equal(UpdatePlan.ValidateSharePath("D:\dist\app08"), "D:\dist\app08")
-    T.Throws(() => UpdatePlan.ValidateSharePath(""), "비어")
-    T.Throws(() => UpdatePlan.ValidateSharePath("share\app08"), "", "상대 경로를 통과시켰습니다")
+; ★ 1.4.1 에서 지운 사내 공유 폴더 채널(LocalShare)은 Off 로 읽는다. 가져올 곳이
+;   없어졌는데 켜진 척하면 안 된다. 별칭이므로 경고 없이 받는다.
+CaseRemovedShareChannelIsOff() {
+    T.Equal(UpdatePlan.NormalizeChannel("LocalShare"), "Off", "★ 지운 채널이 켜진 것으로 읽힙니다")
+    T.Equal(UpdatePlan.NormalizeChannel("localshare"), "Off")
+    T.True(UpdatePlan.IsChannel("LocalShare"), "옛 값을 모르는 값으로 다룹니다 (경고가 뜹니다)")
 }
-T.Case("★ 공유 폴더에 주소를 쓸 수 없다", "F-191", CaseSharePathRejectsUrls)
+T.Case("★ 지운 LocalShare 채널은 Off 로 읽는다", "F-191", CaseRemovedShareChannelIsOff)
+
+; 자동 확인 간격은 설정이 아니라 고정값이다 (1.4.1). 인증 없는 확인의 횟수 제한
+; (IP 당 시간당 60회)에 닿지 않을 만큼 길어야 한다.
+CaseCheckIntervalIsFixed() {
+    T.Equal(UpdatePlan.CheckIntervalHours, 24)
+    T.False(UpdatePlan.ShouldCheck("20261113090000", "20261113180000", UpdatePlan.CheckIntervalHours)
+        , "하루가 안 지났는데 확인합니다")
+    T.True(UpdatePlan.ShouldCheck("20261112090000", "20261113090000", UpdatePlan.CheckIntervalHours))
+}
+T.Case("자동 확인 간격은 24시간 고정이다", "F-191", CaseCheckIntervalIsFixed)
 
 CaseRepositoryShape() {
     got := UpdatePlan.ValidateRepository("KwangBeomPark/08_OutlookTemplate")
@@ -242,7 +247,7 @@ CaseParseManifest() {
 }
 T.Case("매니페스트에서 설치 파일을 고른다", "F-194", CaseParseManifest)
 
-; 버전을 모르는 채로도 읽을 수 있어야 한다 (LocalShare 는 폴더를 열기 전에는 모른다)
+; 기대 버전 없이도 읽는다 (매니페스트가 말하는 버전을 쓴다)
 CaseManifestWithoutExpectedVersion() {
     m := UpdatePlan.ParseManifest(Manifest({ Version: "2.3.4" }))
     T.Equal(m.Version, "2.3.4")
@@ -335,7 +340,6 @@ T.Case("★ JSON 읽기가 폭탄 입력을 막는다", "F-195", CaseJsonGuards)
 CaseStatusText() {
     T.Contains(UpdatePlan.StatusText({ Status: "available", LatestVersion: "1.0.2" }), "1.0.2")
     T.Contains(UpdatePlan.StatusText({ Status: "off" }), "꺼져")
-    T.Contains(UpdatePlan.StatusText({ Status: "auth" }), "권한")
     T.Contains(UpdatePlan.StatusText({ Status: "error", ErrorMessage: "연결 안 됨" }), "연결 안 됨")
     T.Contains(UpdatePlan.StatusText(""), "아직")
 }
@@ -343,7 +347,7 @@ T.Case("상태를 사람 말로 보여준다", "F-196", CaseStatusText)
 
 CaseNeedsAttention() {
     T.True(UpdatePlan.NeedsAttention({ Status: "available" }))
-    T.True(UpdatePlan.NeedsAttention({ Status: "auth" }), "토큰 문제를 묻어 둡니다")
+    T.False(UpdatePlan.NeedsAttention({ Status: "auth" }), "지운 상태(토큰 권한)로 트레이를 어지럽힙니다")
     T.False(UpdatePlan.NeedsAttention({ Status: "up_to_date" }))
     T.False(UpdatePlan.NeedsAttention({ Status: "error" }), "네트워크 오류로 트레이를 어지럽힙니다")
     T.False(UpdatePlan.NeedsAttention(""))
@@ -408,8 +412,7 @@ T.Case("★ 주소의 호스트와 스킴은 고정이다", "F-203", CaseRelease
 CaseTrayLabel() {
     T.Contains(UpdatePlan.TrayLabel({ Status: "available", LatestVersion: "1.4.1" }), "v1.4.1"
         , "새 버전이 있는데 트레이가 말하지 않습니다")
-    T.Contains(UpdatePlan.TrayLabel({ Status: "auth" }), "권한")
-    for quiet in ["unknown", "off", "up_to_date", "local_newer", "error"] {
+    for quiet in ["unknown", "off", "up_to_date", "local_newer", "error", "auth"] {
         st := quiet
         T.Equal(UpdatePlan.TrayLabel({ Status: st }), UpdatePlan.TrayLabelDefault
             , "★ 할 일이 없는데 트레이 글자가 바뀝니다: " . st)
