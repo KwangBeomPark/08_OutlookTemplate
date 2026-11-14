@@ -758,6 +758,65 @@ CaseSaveButtonTurnsBlueWhenChanged() {
 }
 T.Case("★ 바꾸면 [설정 저장] 이 파래지고, 저장하면 돌아온다", "MGR-32", CaseSaveButtonTurnsBlueWhenChanged)
 
+; 저장(Save)이 실패하는 설정 저장소
+class FailingSaveStore extends SettingsStore {
+    Save() {
+        throw Error("디스크가 가득 찼습니다")
+    }
+}
+
+; ★ 저장이 실패하면 메모리 값을 되돌리고 화면의 고친 값(저장 안 됨)을 남긴다.
+CaseFailedSaveRestoresValuesAndKeepsDirty() {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    st := FailingSaveStore(dir . "\settings.ini")
+    st.Load()
+    mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "",
+        Settings: st, Composer: "", OnApplied: "" })
+    mw.Show(false)
+    notes := []
+    mw._notify := (text) => notes.Push(text)
+    try {
+        before := st.Get("CcToBodyTabs")
+        mw._setCtrls["CcToBodyTabs"].Value := "5"
+        mw._UpdateSaveButton()
+        T.True(mw.SettingsDirty, "준비가 잘못됐습니다")
+        mw._SaveSettings()
+        T.Equal(st.Get("CcToBodyTabs"), before, "★ 저장이 실패했는데 메모리 값이 바뀐 채입니다")
+        T.True(mw.SettingsDirty, "★ 저장이 실패했는데 저장된 것처럼 보입니다")
+        T.Equal(notes.Length, 1, "실패를 알리지 않았습니다")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ 저장이 실패하면 값을 되돌리고 고친 상태를 남긴다", "MGR-32", CaseFailedSaveRestoresValuesAndKeepsDirty)
+
+; ★ 엑셀 읽어오기 · 되돌리기 뒤에 저장하지 않은 이 PC 설정이 사라지면 안 된다.
+CasePublishKeepsUnsavedSettings() {
+    dir := NewDataDir()
+    h := OpenWindowWithSettings(dir)
+    w := h.W
+    notes := []
+    w._notify := (text) => notes.Push(text)
+    try {
+        w._setCtrls["CcToBodyTabs"].Value := "6"
+        w._UpdateSaveButton()
+        T.True(w.SettingsDirty, "준비가 잘못됐습니다")
+
+        src := Map()
+        src["kind"] := "workbook"
+        w._PublishParts(h.R.Parts(), src, "workbook-import", "시험")
+        T.True(notes.Length > 0, "발행 결과를 알리지 않았습니다")
+        T.Contains(notes[notes.Length], "들여놓았습니다", "발행이 끝나지 않았습니다: " . notes[notes.Length])
+        T.Equal(w._setCtrls["CcToBodyTabs"].Value, "6", "★ 발행이 저장하지 않은 설정을 덮었습니다")
+        T.True(w.SettingsDirty, "★ 발행이 저장하지 않은 상태를 지웠습니다")
+    } finally {
+        w.Destroy()
+    }
+}
+T.Case("★ 발행 뒤에도 저장하지 않은 이 PC 설정은 남는다", "MGR-32", CasePublishKeepsUnsavedSettings)
+
 ; 저장하지 않은 채 닫으려 하면 묻는다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
 CaseCloseAsksWhenSettingsUnsaved() {
     src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")

@@ -830,12 +830,23 @@ class SettingsWindow {
     ; 화면 갱신
     ; ==========================================================================
     RefreshAll() {
+        this.RefreshTables()
+        this.RefreshSettingsTab()
+        this.RefreshStatus()
+    }
+
+    ; 표 네 장과 상태줄만 다시 그린다. [일반] 탭은 건드리지 않는다 -
+    ; 저장하지 않은 이 PC 설정이 말없이 사라지면 안 되는 자리(발행 뒤)가 쓴다.
+    RefreshTablesAndStatus() {
+        this.RefreshTables()
+        this.RefreshStatus()
+    }
+
+    RefreshTables() {
         this.RefreshLevels()
         this.RefreshMenus()
         this.RefreshGroups()
         this.RefreshBodies()
-        this.RefreshSettingsTab()
-        this.RefreshStatus()
     }
 
     ; settings.ini 의 지금 값을 컨트롤에 넣는다.
@@ -1437,13 +1448,22 @@ class SettingsWindow {
             return
         }
 
-        ; 2단계: 실제 저장소에 넣고 파일에 쓴다
+        ; 2단계: 실제 저장소에 넣고 파일에 쓴다.
+        ; ★ 쓰다 실패하면 메모리 값을 되돌린다. ComposeAdapter 가 이 객체를 그대로
+        ;   읽으므로, 파일에는 없는 값으로 다음 전달이 돌면 안 된다. 화면은 그대로
+        ;   두어 고친 값(저장 안 됨)이 남는다.
+        previous := Map()
+        for key, val in wanted
+            previous[key] := this._settings.Get(key)
         try {
             for key, val in wanted
                 this._settings.Set(key, val)
             this._settings.Save()
         } catch as err {
-            MsgBox("설정을 저장하지 못했습니다.`n`n" . err.Message, "설정 저장", "Icon!")
+            for key, old in previous {
+                try this._settings.Set(key, old)
+            }
+            this._Note("설정을 저장하지 못했습니다. 화면의 값은 그대로 두었습니다.`n`n" . err.Message)
             return
         }
 
@@ -1967,7 +1987,8 @@ class SettingsWindow {
         try {
             this._repo.Load()
             this._ses := this._repo.OpenDraft()
-            this.RefreshAll()
+            ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
+            this.RefreshTablesAndStatus()
         } catch as err {
             activated := false
             activateProblem := err.Message
@@ -2010,9 +2031,6 @@ class SettingsWindow {
         return this._repo.Parts()
     }
 
-    ; ★ 닫을 때 묻지 않는다. 이 창은 표를 고치지 않으므로 **잃을 것이 없다.**
-    ;   (이 PC 설정 탭은 자기 [설정 저장] 을 갖고 있고, 그쪽은 눌러야 저장된다 -
-    ;    전에도 그랬다)
     ; 창을 닫는다. ★ 저장하지 않은 이 PC 설정이 있으면 한 번 묻는다 (1.4.1).
     ;   표는 작업 사본이 없어 잃을 것이 없지만, [일반] 탭의 전달 동작 값은 [설정 저장] 을
     ;   눌러야 기록된다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
