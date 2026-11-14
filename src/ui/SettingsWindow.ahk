@@ -42,15 +42,11 @@ class SettingsWindow {
         "runcommand", "명령 실행"
     )
 
-    ; 화면에서 고를 수 있는 동작. 명령 실행은 설정 화면에서 만들 수 없게 둔다
-    ; (SPEC NG-05: 설정만 고쳐서 임의 명령이 도는 길을 만들지 않는다).
     ; 탭 번호. 트레이가 특정 탭을 바로 열 때 쓴다 (Show 의 tabIndex).
     static TabMenus := 1
     static TabGroups := 2
     static TabBodies := 3
     static TabSettings := 4
-
-    static ActionChoices := ["forward", "pastesnippet", "openurl"]
 
     static ActionLabel(action) {
         a := StrLower(Trim(action))
@@ -1530,7 +1526,7 @@ class SettingsWindow {
     ;
     ;    1. **평소 [저장] 에는 스냅샷이 없었다.** _DoSave 는 완료 메시지에서
     ;       "직전 설정은 presets\_snapshots 에 한 벌 남겼습니다" 라고 말했지만
-    ;       SaveDraft 로 가는 길에는 스냅샷이 한 줄도 없었다. 프리셋을 불러올
+    ;       (없어진) 저장 길에는 스냅샷이 한 줄도 없었다. 프리셋을 불러올
     ;       때만 떴다. 즉 가장 흔한 덮어쓰기에 그물이 없었다
     ;
     ;    2. **화면을 떴다.** 작업 사본(= 화면 내용)을 써 냈으므로, 방금 잘못
@@ -2053,7 +2049,7 @@ class SettingsWindow {
 
     ; --------------------------------------------------------------------------
     ; 범용 모달 입력 창
-    ;   spec: [{ Key, Label, Type: text|multiline|choice|tokens, Value, Items, Hint }]
+    ;   spec: [{ Key, Label, Type: text|multiline|choice, Value, Items, Hint }]
     ;   돌려주는 값: Map(Key -> 값) 또는 "" (취소)
     ;
     ; 모달은 주인 창을 잠그고 WinWaitClose 로 기다린다. 이 방식이 아니면 설정
@@ -2095,12 +2091,6 @@ class SettingsWindow {
                     dd.Value := 1
                 ctrls[item.Key] := dd
                 y += 28
-            } else if (typ = "tokens") {
-                ed := g.Add("Edit", "x" . fx . " y" . y . " w" . (fw - 104) . " h24", val)
-                btn := g.Add("Button", "x" . (fx + fw - 100) . " y" . (y - 1) . " w100 h26", "그룹 고르기")
-                btn.OnEvent("Click", this._TokenPicker(ed))
-                ctrls[item.Key] := ed
-                y += 30
             } else {
                 ctrls[item.Key] := g.Add("Edit", "x" . fx . " y" . y . " w" . fw . " h24", val)
                 y += 30
@@ -2146,96 +2136,6 @@ class SettingsWindow {
         for ch in StrSplit(text, "`n")
             n++
         return n - 1
-    }
-
-    ; 체크박스로 그룹을 고른다. 체크한 것이 `;` 로 이어져 Edit 에 들어간다.
-    ; 손으로 적은 이메일 주소는 지우지 않고 앞에 남긴다.
-    _TokenPicker(editCtrl) {
-        return (*) => this._PickGroupsInto(editCtrl)
-    }
-
-    _PickGroupsInto(editCtrl) {
-        ; 주인은 이 칸이 들어 있는 입력 창이다. 메인 창을 주인으로 삼으면
-        ; 입력 창이 picker 위로 올라올 수 있다.
-        ownerGui := editCtrl.Gui
-        ids := this._ses.GroupIdList()
-        if (ids.Length = 0) {
-            MsgBox("등록된 수신자 그룹이 없습니다. [수신자 그룹] 탭에서 먼저 만들어 주세요.",
-                "그룹 고르기", "Iconi")
-            return
-        }
-
-        ; 지금 칸에 적힌 것 중 그룹이 아닌 것(맨 이메일 주소)은 그대로 남긴다
-        cur := Map()
-        cur.CaseSense := "Off"
-        extras := []
-        for part in StrSplit(editCtrl.Text, Chr(59)) {
-            t := Trim(part)
-            if (t = "")
-                continue
-            isGroup := false
-            for gid in ids {
-                if (StrCompare(gid, t, false) = 0)
-                    isGroup := true
-            }
-            if isGroup
-                cur[t] := true
-            else
-                extras.Push(t)
-        }
-
-        picked := ""
-        g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox -MaximizeBox", "그룹 고르기")
-        g.SetFont("s9", "Segoe UI")
-        g.Add("Text", "x16 y12 w420 h32",
-            "쓸 그룹을 체크하세요. 체크한 그룹이 " . Chr(59) . " 로 이어져 들어갑니다."
-            . "`n직접 적어 둔 이메일 주소는 그대로 남습니다.")
-        lv := g.Add("ListView", "x16 y50 w420 h300 Checked Grid -Multi",
-            ["그룹 ID", "인원"])
-        for gid in ids {
-            lv.Add(cur.Has(gid) ? "Check" : "", gid, this._ses.GroupMembers(gid).Length)
-        }
-        lv.ModifyCol(1, 320)
-        lv.ModifyCol(2, 60)
-
-        ok := g.Add("Button", "x266 y362 w80 h28 +Default", "확인")
-        cancel := g.Add("Button", "x356 y362 w80 h28", "취소")
-
-        ok.OnEvent("Click", (*) => (picked := this._HarvestChecks(lv, ids), g.Destroy()))
-        cancel.OnEvent("Click", (*) => g.Destroy())
-        g.OnEvent("Close", (*) => g.Destroy())
-        g.OnEvent("Escape", (*) => g.Destroy())
-
-        ownerGui.Opt("+Disabled")
-        g.Show("w452 h402")
-        WinWaitClose("ahk_id " . g.Hwnd)
-        ownerGui.Opt("-Disabled")
-        try WinActivate("ahk_id " . ownerGui.Hwnd)
-
-        if !IsObject(picked)
-            return
-        parts := []
-        for t in extras
-            parts.Push(t)
-        for t in picked
-            parts.Push(t)
-        joined := ""
-        for t in parts
-            joined .= (joined = "" ? "" : Chr(59)) . t
-        editCtrl.Value := joined
-    }
-
-    _HarvestChecks(lv, ids) {
-        out := []
-        row := 0
-        loop {
-            row := lv.GetNext(row, "Checked")
-            if (row = 0)
-                break
-            if (row >= 1 && row <= ids.Length)
-                out.Push(ids[row])
-        }
-        return out
     }
 
     ; 긴 글을 보여주는 읽기 전용 창 (검증 결과처럼 줄이 많은 것)

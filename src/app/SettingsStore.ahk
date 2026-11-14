@@ -33,7 +33,8 @@ class SettingsStore {
         ; Engine 키는 6단계에서 사라졌다. 엔진이 하나뿐이라 고를 것이 없다.
         ; 예전 settings.ini 에 남아 있는 Engine= 줄은 "모르는 키" 로 그대로 보존되고
         ; 무시된다 (_ParseText 참고). 지우려고 파일을 건드리지 않는다.
-        { key: "Language", section: "General", type: "enum", options: ["ko", "en", "pl"], default: "ko", label: "UI 언어" },
+        ; Language · OutlookProfile 키는 1.4.2 에서 사라졌다 (읽는 곳이 없었다). 예전 settings.ini 에
+        ; 남은 그 줄들은 모르는 키로 그대로 보존되고 무시된다.
 
         ; 이관을 마친 뒤 남은 옛 .csv 를 치울지 한 번 묻고, 답을 기억한다.
         ; 매번 물으면 잔소리다. "아니요" 를 고르셨으면 다시 묻지 않는다.
@@ -50,7 +51,6 @@ class SettingsStore {
         { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHub"], aliases: Map("githubprivate", "GitHub", "localshare", "Off"), default: "Off", label: "새 버전 자동 확인" },
 
 
-        { key: "OutlookProfile", section: "Automation", type: "enum", options: ["NewOutlook"], default: "NewOutlook", label: "Outlook 종류" },
         { key: "ForwardKey", section: "Automation", type: "key", default: "^f", label: "전달 열기 키" },
         { key: "TimingPreset", section: "Automation", type: "enum", options: ["Fast", "Balanced", "Safe", "Custom"], default: "Balanced", label: "입력 속도" },
         ; 참조 칸에서 본문 칸까지 Tab 을 몇 번 누르는가. Outlook 화면에 숨은 참조(Bcc) 칸을

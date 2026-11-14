@@ -133,7 +133,7 @@ CaseLayerRules() {
 T.Case("L2 계층 규칙을 지킨다", "F-137", CaseLayerRules)
 
 ; ------------------------------------------------------------------------------
-; 7. 설정 화면이 쓰는 저장 경로 (OpenDraft / SaveDraft)
+; 7. 설정 화면이 쓰는 입구 (OpenDraft) 와 쓰기 경로
 ;
 ; 설정 화면은 사람이 눌러야 하므로 테스트할 수 없다. 하지만 **저장이 안전한가**는
 ; 화면과 무관하게 검증할 수 있고, 여기가 실수하면 수신자 설정이 통째로 날아간다.
@@ -171,154 +171,6 @@ AppendBodyRow(dir, bodyId, fileName) {
     CsvStore.WriteTextAtomic(path, text . "`r`n" . row . "`r`n")
 }
 
-CaseDraftRoundTrip() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-
-    ses := repo.OpenDraft()
-    r := ses.AddGroupMember("Common_1", "brand.new@corp.example", "New member")
-    T.True(r.Ok, r.Message)
-
-    repo.SaveDraft(ses)
-    T.False(ses.IsDirty, "저장했는데 고친 상태로 남아 있습니다")
-
-    ; 파일에서 다시 읽어도 들어 있어야 한다
-    fresh := Repository(dir).Load()
-    found := false
-    for e in fresh.GroupEmails("Common_1") {
-        if (StrCompare(e, "brand.new@corp.example", false) = 0)
-            found := true
-    }
-    T.True(found, "저장한 주소가 파일에 없습니다")
-}
-T.Case("고친 결과를 저장하면 파일에 들어간다", "F-138", CaseDraftRoundTrip)
-
-CaseDraftDoesNotTouchCurrentBeforeSave() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Current.GroupEmails("Common_1").Length
-
-    ses := repo.OpenDraft()
-    ses.AddGroupMember("Common_1", "brand.new@corp.example")
-    T.Equal(repo.Current.GroupEmails("Common_1").Length, before,
-        "저장하기 전에 돌고 있는 설정이 바뀌었습니다")
-}
-T.Case("저장 전에는 돌고 있는 설정을 건드리지 않는다", "F-139", CaseDraftDoesNotTouchCurrentBeforeSave)
-
-CaseSaveDraftRefusesInvalid() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    beforeText := CsvStore.ReadText(dir . "\menus_current.tsv")
-
-    ses := repo.OpenDraft()
-    first := ses.RowsForSeq("1")[1].Index
-    ses.UpdateMenuRow(first, Map("to_groups", "NOPE_GROUP"))
-
-    T.Throws(() => repo.SaveDraft(ses), "", "깨진 설정을 저장했습니다")
-    T.Equal(CsvStore.ReadText(dir . "\menus_current.tsv"), beforeText,
-        "저장에 실패했는데 파일이 바뀌었습니다")
-}
-T.Case("검증에 실패하면 파일을 건드리지 않는다", "F-140", CaseSaveDraftRefusesInvalid)
-
-CaseSaveDraftErrorCarriesValidation() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-    first := ses.RowsForSeq("1")[1].Index
-    ses.UpdateMenuRow(first, Map("to_groups", "NOPE_GROUP"))
-
-    caught := ""
-    try {
-        repo.SaveDraft(ses)
-    } catch as err {
-        caught := err
-    }
-    T.NotEqual(caught, "", "예외가 나야 합니다")
-    T.True(caught.HasProp("Validation"), "화면이 이유를 보여줄 수 있어야 합니다")
-    T.Contains(caught.Validation.Report(), "NOPE_GROUP")
-}
-T.Case("저장 실패 오류에 검증 결과가 붙는다", "F-141", CaseSaveDraftErrorCarriesValidation)
-
-CaseSaveDraftReplacesCurrent() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Current.LevelCount
-
-    ses := repo.OpenDraft()
-    r := ses.CloneLevel("1", "Final approval")
-    T.True(r.Ok, r.Message)
-    repo.SaveDraft(ses)
-
-    T.Equal(repo.Current.LevelCount, before + 1,
-        "저장했는데 돌고 있는 설정이 그대로입니다")
-}
-T.Case("저장하면 돌고 있는 설정도 바뀐다", "F-142", CaseSaveDraftReplacesCurrent)
-
-CaseSaveDraftElsewhereKeepsCurrent() {
-    dir := NewDataDir()
-    other := T.TempDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Current.LevelCount
-
-    ses := repo.OpenDraft()
-    ses.CloneLevel("1", "Final approval")
-    repo.SaveDraft(ses, other)
-
-    T.Equal(repo.Current.LevelCount, before,
-        "다른 폴더로 내보냈는데 돌고 있는 설정이 바뀌었습니다")
-    T.True(FileExist(other . "\menus_current.tsv") != "", "내보낸 파일이 없습니다")
-}
-T.Case("다른 폴더로 내보내면 돌고 있는 설정은 그대로다", "F-143", CaseSaveDraftElsewhereKeepsCurrent)
-
-CaseSaveDraftKeepsDisabledRows() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-
-    ; 한 줄을 꺼둔 뒤 저장한다. Catalog 는 꺼진 줄을 숨기므로, 저장 경로가
-    ; Catalog 를 보고 쓴다면 이 줄이 조용히 사라진다.
-    ses := repo.OpenDraft()
-    allBefore := ses.MenuRows.Length
-    idx := ses.RowsForSeq("1")[1].Index
-    label := ses.MenuRows[idx].Level2
-    r := ses.UpdateMenuRow(idx, Map("enabled", "0"))
-    T.True(r.Ok, r.Message)
-    repo.SaveDraft(ses)
-
-    again := Repository(dir)
-    again.Load()
-    parts := again.Parts()
-    T.Equal(parts.Menus.Length, allBefore, "꺼둔 줄이 파일에서 사라졌습니다")
-
-    kept := false
-    for mr in parts.Menus {
-        if (mr.Level2 == label && !mr.IsEnabled)
-            kept := true
-    }
-    T.True(kept, "꺼둔 상태가 보존되지 않았습니다: " . label)
-}
-T.Case("꺼둔 줄도 파일에 그대로 남는다", "F-144", CaseSaveDraftKeepsDisabledRows)
-
-CaseSaveDraftKeepsExtraColumns() {
-    dir := NewDataDir()
-    ; menuLevel_current.tsv 에는 note 열이 있다 (스키마 밖). 저장해도 살아 있어야 한다.
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-    ses.AddGroupMember("Common_1", "brand.new@corp.example")
-    repo.SaveDraft(ses)
-
-    text := CsvStore.ReadText(dir . "\menuLevel_current.tsv")
-    T.Contains(text, "Fills recipients only and leaves the body alone")
-}
-T.Case("손으로 추가한 열은 저장해도 살아 남는다", "F-145", CaseSaveDraftKeepsExtraColumns)
-
 CaseOpenDraftBeforeLoadThrows() {
     dir := NewDataDir()
     repo := Repository(dir)
@@ -333,111 +185,10 @@ T.Case("읽기 전에 고치려 하면 막는다", "F-146", CaseOpenDraftBeforeL
 ; 덮어쓰기 전에 지금 것을 통째로 남기는 쪽이다. .bak1~5 를 대신한다.
 ; ------------------------------------------------------------------------------
 
-CaseWriteSetWritesTheWholeSetWithLiveNames() {
-    dir := NewDataDir()
-    DirCreate(dir . "\bodies")
-    FileAppend("<html>one</html>", dir . "\bodies\body1.html", "UTF-8")
-
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-
-    out := T.TempDir() . "\20261111-063045"
-    repo.WriteSet(ses, out)
-
-    ; ★ 이름이 설정 폴더의 것과 똑같아야 한다. 되돌릴 때 이름을 바꿀 필요가
-    ;   없어야 하기 때문이다. 이름을 여기 박지 않고 모델에게 묻는다.
-    for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate] {
-        T.NotEqual(FileExist(out . "\" . cls.TableName), "",
-            "내보낸 한 벌에 표가 없습니다: " . cls.TableName)
-    }
-
-    ; 본문 HTML 도 함께 떠야 한다. 창 안 편집기로 고친 HTML 을 되돌릴 데가
-    ; 없어지면 안 된다 (.bak 이 그것도 지켜 주고 있었다).
-    T.NotEqual(FileExist(out . "\bodies\body1.html"), "",
-        "★ 본문 HTML 이 한 벌에 들어가지 않았습니다")
-    T.Equal(CsvStore.ReadText(out . "\bodies\body1.html"), "<html>one</html>",
-        "본문 HTML 내용이 다릅니다")
-}
-T.Case("★ 한 벌 내보내기: 표 네 장과 본문 HTML 을 같은 이름으로", "F-147",
-    CaseWriteSetWritesTheWholeSetWithLiveNames)
-
-CaseWriteSetTouchesNothingLive() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Current.LevelCount
-
-    ses := repo.OpenDraft()
-    ses.CloneLevel("1", "Final approval")
-    T.True(ses.IsDirty, "전제가 깨졌습니다. 고쳤는데 깨끗하다고 합니다")
-
-    repo.WriteSet(ses, T.TempDir() . "\snap")
-
-    T.Equal(repo.Current.LevelCount, before,
-        "★ 내보냈는데 돌고 있는 설정이 바뀌었습니다")
-    T.True(ses.IsDirty,
-        "★ 내보내기가 작업 사본을 저장된 것으로 표시했습니다")
-}
-T.Case("★ 한 벌 내보내기는 돌고 있는 설정도 저장 상태도 건드리지 않는다", "F-147",
-    CaseWriteSetTouchesNothingLive)
-
-; ★ 전에는 다른 폴더로 내보내도 MarkSaved 를 불렀다. 그러면 작업 사본이 라이브
-;   파일과 다른데도 "저장됨" 이 되어, 창을 닫을 때 묻지 않고 수정을 버린다.
-CaseExportElsewhereLeavesTheDraftDirty() {
-    dir := NewDataDir()
-    other := T.TempDir()
-    repo := Repository(dir)
-    repo.Load()
-
-    ses := repo.OpenDraft()
-    ses.CloneLevel("1", "Final approval")
-    repo.SaveDraft(ses, other)
-
-    T.True(ses.IsDirty,
-        "★ 다른 폴더로 내보낸 것을 저장으로 쳤습니다. 수정이 말없이 버려집니다")
-
-    ; 같은 폴더에 저장하면 그때는 깨끗해져야 한다
-    repo.SaveDraft(ses)
-    T.False(ses.IsDirty, "제 폴더에 저장했는데 여전히 고친 상태라고 합니다")
-}
-T.Case("★ 다른 폴더로 내보낸 것은 저장이 아니다", "F-147",
-    CaseExportElsewhereLeavesTheDraftDirty)
-
-
-; 표 한 장만 쓰기 (F-148)
-CaseWriteOneTableWritesOnlyThatTable() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-    ses.AddGroupMember("Common_1", "named@corp.example")
-
-    out := T.TempDir()
-    repo.WriteOneTable(ses, RecipientEntry, out . "\emailGroup_재무매니저.tsv")
-
-    T.NotEqual(FileExist(out . "\emailGroup_재무매니저.tsv"), "", "쓰지 않았습니다")
-    T.Contains(CsvStore.ReadText(out . "\emailGroup_재무매니저.tsv"), "named@corp.example",
-        "작업 사본의 내용이 들어가지 않았습니다")
-
-    ; ★ 한 장만 써야 한다. 네 장을 쓰면 "이 표만 보관" 이 아니게 된다.
-    for cls in [ApprovalLevel, MenuRow, BodyTemplate] {
-        T.Equal(FileExist(out . "\" . cls.TableName), "",
-            "★ 고르지 않은 표까지 썼습니다: " . cls.TableName)
-    }
-
-    ; 라이브 쪽은 그대로여야 한다
-    T.False(InStr(CsvStore.ReadText(dir . "\" . RecipientEntry.TableName),
-        "named@corp.example") > 0,
-        "★ 다른 곳에 쓰면서 라이브 파일까지 바꿨습니다")
-}
-T.Case("★ 표 한 장만 쓴다. 라이브는 건드리지 않는다", "F-148",
-    CaseWriteOneTableWritesOnlyThatTable)
 ; ==============================================================================
 ; 디스크에 있는 것을 그대로 한 벌 (F-149)
 ;
-; ★★ 자동 스냅샷이 쓰는 쪽이다. WriteSet 과 **일부러 다르다.**
-;     WriteSet 은 작업 사본을 모델에서 다시 써 낸다 - 방금 화면에서 잘못 고친 것이
+; ★★ 자동 스냅샷이 쓰는 쪽이다. 모델에서 다시 써 내지 않는다 - 방금 잘못 고친 것이
 ;     스냅샷에 들어가고, 모델이 모르는 것은 사라진다. 되돌릴 자리가 아니라 함정이다.
 ;     CopyLiveSet 은 **파일을 그대로 복사한다.** 읽지도 해석하지도 않는다.
 ; ==============================================================================
@@ -462,23 +213,6 @@ CaseCopyLiveSetTakesTheFileNotTheModel() {
 }
 T.Case("★ 한 벌 복사는 파일을 그대로 뜬다", "F-149",
     CaseCopyLiveSetTakesTheFileNotTheModel)
-
-CaseCopyLiveSetIgnoresTheWorkingCopy() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-    ses.AddGroupMember("Common_1", "typo.by.mistake@corp.example", "실수")
-
-    out := T.TempDir() . "\snap"
-    repo.CopyLiveSet(out)
-
-    T.False(InStr(CsvStore.ReadText(out . "\" . RecipientEntry.TableName),
-        "typo.by.mistake@corp.example") > 0,
-        "★ 화면에서 방금 고친 것이 한 벌에 들어갔습니다. 되돌릴 자리가 아니라 함정입니다")
-}
-T.Case("★ 한 벌 복사는 작업 사본을 보지 않는다", "F-149",
-    CaseCopyLiveSetIgnoresTheWorkingCopy)
 
 CaseCopyLiveSetTakesBodiesEvenInSubfolders() {
     dir := NewDataDir()
@@ -690,12 +424,10 @@ CasePartialWriteAttachesWhatWasWritten() {
     dir := NewDataDir()
     repo := Repository(dir, FailOnThirdWrite())
     repo.Load()
-    ses := repo.OpenDraft()
-    ses.AddGroupMember("Common_1", "brand.new@corp.example", "새 사람")
 
     wrote := ""
     try {
-        repo.SaveDraft(ses)
+        repo.WriteParts(repo.Parts(), T.TempDir() . "\out")
         T.True(false, "★ 세 번째 쓰기에서 막혀야 하는데 성공했습니다")
     } catch as err {
         wrote := (err.HasProp("Written") && IsObject(err.Written)) ? err.Written : ""

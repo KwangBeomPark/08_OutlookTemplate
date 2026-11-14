@@ -65,12 +65,18 @@ T.Case("Engine 설정은 더 이상 없다", "F-178", CaseEngineKeyIsGone)
 ; ★ 쓰던 PC 의 settings.ini 에는 Engine= 줄이 남아 있다. 그것 때문에 시작이
 ;   막히면 안 되고, 말없이 지워 버려도 안 된다 - 사용자가 쓴 줄은 보존한다.
 CaseStaleEngineLineIsKeptAndIgnored() {
-    st := LoadIni("[General]`nEngine=Legacy`nLanguage=ko`n")
-    T.Equal(st.Get("Language"), "ko", "모르는 키 뒤에 오는 아는 키를 놓쳤습니다")
+    st := LoadIni("[General]`nEngine=Legacy`nLanguage=ko`n[Automation]`nOutlookProfile=NewOutlook`nCcToBodyTabs=3`n")
+    T.Equal(st.Get("CcToBodyTabs"), 3, "모르는 키 뒤에 오는 아는 키를 놓쳤습니다")
     T.Equal(st.Warnings.Length, 0, "모르는 키를 경고로 올렸습니다")
-    T.Contains(st.ToIniText(), "Engine=Legacy", "예전 Engine 줄을 지워 버렸습니다")
+    text := st.ToIniText()
+    T.Contains(text, "Engine=Legacy", "예전 Engine 줄을 지워 버렸습니다")
+    ; ★ 1.4.2 에서 스키마에서 빠진 키도 옛 줄은 저장해도 남는다
+    T.False(st.Has("Language"), "Language 가 아직 스키마에 남아 있습니다")
+    T.False(st.Has("OutlookProfile"), "OutlookProfile 이 아직 스키마에 남아 있습니다")
+    T.Contains(text, "Language=ko", "예전 Language 줄을 지워 버렸습니다")
+    T.Contains(text, "OutlookProfile=NewOutlook", "예전 OutlookProfile 줄을 지워 버렸습니다")
 }
-T.Case("예전 Engine= 줄은 보존되고 무시된다", "F-178", CaseStaleEngineLineIsKeptAndIgnored)
+T.Case("예전 Engine= · Language= · OutlookProfile= 줄은 보존되고 무시된다", "F-178", CaseStaleEngineLineIsKeptAndIgnored)
 
 CaseUnknownKeyThrows() {
     st := LoadIni("")
@@ -381,7 +387,16 @@ CaseSpecIniMatchesSchema() {
     doc := SpecIniKeys()
     T.True(doc.Count > 0, "SPEC §5.7 의 ini 예시에서 키를 하나도 읽지 못했습니다")
 
+    ; 1.4.2 에서 스키마에서 뺀 키. SPEC 예시에 아직 남아 있으면 봐 준다 (문서를 고치면 이 목록도 지운다).
+    retired := ["Language", "OutlookProfile"]
     for key, section in doc {
+        skip := false
+        for r in retired {
+            if (StrCompare(r, key, false) = 0)
+                skip := true
+        }
+        if skip
+            continue
         spec := SettingsStore.SpecFor(key)
         T.True(IsObject(spec),
             "★ SPEC §5.7 이 없는 설정을 설명합니다: " . key)

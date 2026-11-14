@@ -64,11 +64,6 @@ class NewOutlookAdapter {
         return ""
     }
 
-    ; 채울 수 있는 필드 (Bcc·제목은 미지원)
-    SupportedFields() {
-        return ["To", "Cc", "Body"]
-    }
-
     ; 키를 보내기 전에 지원하지 못하는 요청을 거른다 (INV-05). 반환: ValidationResult
     CheckSupported(draft) {
         res := ValidationResult()

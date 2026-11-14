@@ -133,11 +133,6 @@ class HtmlClipboard {
         }
     }
 
-    ; 클립보드 안전 복원 (레거시 및 명시적 인자 지원)
-    static SafeRestore(savedClip, expectedSeq := 0) {
-        return this.Restore({Saved: savedClip, Seq: expectedSeq, Changed: true})
-    }
-
     ; 클립보드에 복사된 서식 있는 HTML(CF_HTML)에서 Fragment 본문을 추출
     static GetClipboardHtmlFragment() {
         htmlFormat := DllCall("RegisterClipboardFormatW", "Str", "HTML Format", "UInt")

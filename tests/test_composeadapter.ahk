@@ -43,7 +43,6 @@ class FakeSettings {
         v["CcToBodyTabs"] := 2
         v["RestoreClipboard"] := true
         v["TimingPreset"] := "Balanced"
-        v["OutlookProfile"] := "NewOutlook"
         if (overrides is Map) {
             for k, val in overrides
                 v[k] := val

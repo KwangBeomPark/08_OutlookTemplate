@@ -216,13 +216,19 @@ T.Case("본문이 없는 줄은 (본문 없음) 으로 보인다", "MGR-03", (*)
     T.Equal(rows[1].Body, SettingsWindow.NoBodyText, "3번 누름은 body_id=NONE 이다")
 ))
 
-T.Case("꺼둔 줄도 표에 남고 꺼졌다고 표시된다", "MGR-04", (*) => (
-    ses := NewSession(),
-    idx := ses.RowsForSeq("1")[1].Index,
-    ses.UpdateMenuRow(idx, Map("enabled", "0")),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    T.False(rows[1].Enabled, "꺼둔 줄이 켜진 것으로 나옵니다")
-))
+CaseDisabledMenuRowStaysInTable() {
+    p := Fx.StandardParts()
+    p.Menus.Push(Fx.Item("1", "Off group", "Off item", "EmailTo1", "", "", "0"))
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
+    rows := SettingsWindow.BuildMenuTable(ses, "1")
+    off := 0
+    for r in rows {
+        if !r.Enabled
+            off++
+    }
+    T.Equal(off, 1, "꺼둔 줄이 표에 없거나 켜진 것으로 나옵니다")
+}
+T.Case("꺼둔 줄도 표에 남고 꺼졌다고 표시된다", "MGR-04", CaseDisabledMenuRowStaysInTable)
 
 T.Case("없는 누름 횟수를 물으면 빈 표를 돌려준다", "MGR-04", (*) => (
     ses := NewSession(),
@@ -266,9 +272,10 @@ T.Case("쓰이지 않는 그룹의 쓰임은 0 이다 (지워도 안전하다는
 ))
 
 T.Case("꺼둔 주소는 인원수에서 활성/전체로 구분된다", "MGR-05", (*) => (
-    ses := NewSession(),
+    p := Fx.StandardParts(),
+    p.Groups.Push(Fx.Rcpt("Common_1", "off.person@corp.example", "Off", "0")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     members := ses.GroupMembers("Common_1"),
-    ses.SetGroupMemberEnabled(members[1].Index, false),
     row := FindGroup(SettingsWindow.BuildGroupTable(ses), "Common_1"),
     T.Equal(row.Count, members.Length),
     T.Equal(row.Active, members.Length - 1)
@@ -312,14 +319,6 @@ T.Case("동작 이름을 사람 말로 바꿔 보여준다", "MGR-08", (*) => (
         "모르는 동작은 이름을 그대로 보여준다")
 ))
 
-CaseNoRunCommandInUi() {
-    ; SPEC NG-05: 설정만 고쳐서 임의 명령이 도는 길을 만들지 않는다.
-    T.True(SettingsWindow.ActionChoices.Length > 0, "고를 동작이 하나도 없습니다")
-    for a in SettingsWindow.ActionChoices
-        T.NotEqual(StrLower(a), "runcommand", "설정 화면이 명령 실행 줄을 만들 수 있습니다")
-}
-T.Case("★ 설정 화면에서는 '명령 실행' 을 만들 수 없다", "MGR-08", CaseNoRunCommandInUi)
-
 T.Case("단계 이름표에 누름 횟수가 들어간다", "MGR-09", (*) => (
     ses := NewSession(),
     txt := SettingsWindow.LevelLabel(ses.Levels[1]),
@@ -328,9 +327,10 @@ T.Case("단계 이름표에 누름 횟수가 들어간다", "MGR-09", (*) => (
 ))
 
 T.Case("꺼둔 단계는 이름표에 꺼짐이 붙는다", "MGR-09", (*) => (
-    ses := NewSession(),
-    ses.SetLevelEnabled("3", false),
-    idx := ses.LevelIndexBySeq("3"),
+    p := Fx.StandardParts(),
+    p.Levels.Push(Fx.Level("9", "Off level", "0")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
+    idx := ses.LevelIndexBySeq("9"),
     T.Contains(SettingsWindow.LevelLabel(ses.Levels[idx]), SettingsWindow.OffMark)
 ))
 
@@ -346,9 +346,9 @@ T.Case("상태 줄은 오류가 없으면 문제 없다고만 말한다", "MGR-1
 ))
 
 T.Case("상태 줄은 오류가 있으면 고치는 곳(통합문서)을 말한다", "MGR-10", (*) => (
-    ses := NewSession(),
-    idx := ses.RowsForSeq("1")[1].Index,
-    ses.UpdateMenuRow(idx, Map("to_groups", "NOPE")),
+    p := Fx.StandardParts(),
+    p.Menus.Push(Fx.Item("1", "Typo", "Row", "NOPE")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     txt := SettingsWindow.StatusLine(ses.Validate()),
     T.Contains(txt, "오류"),
     T.Contains(txt, "통합문서"),
@@ -393,7 +393,6 @@ CaseWindowDoesNotTouchFiles() {
     before := CsvStore.ReadText(dir . "\menus_current.tsv")
     mw := OpenWindow(dir)
     try {
-        T.False(mw.Session.IsDirty, "열기만 했는데 고친 것으로 됩니다")
     } finally {
         mw.Destroy()
     }
@@ -825,31 +824,6 @@ CaseCloseAsksWhenSettingsUnsaved() {
 }
 T.Case("★ 저장하지 않은 설정이 있으면 닫기 전에 묻는다", "MGR-32", CaseCloseAsksWhenSettingsUnsaved)
 
-CasePeekPartsDoesNotCommit() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Current.GroupEmails("Common_1").Length
-
-    ; 디스크를 손으로 고친다 (엑셀이 한 것처럼)
-    text := CsvStore.ReadText(dir . "\emailGroup_current.tsv")
-    CsvStore.WriteTextAtomic(dir . "\emailGroup_current.tsv",
-        RTrim(text, "`r`n") . "`r`nCommon_1`texcel@corp.example`t엑셀`t`t1`r`n")
-
-    parts := repo.PeekParts()
-    T.Equal(repo.Current.GroupEmails("Common_1").Length, before,
-        "★ 엿보기만 했는데 돌고 있는 설정이 바뀌었습니다")
-
-    ; 엿본 것에는 들어 있다
-    found := false
-    for r in parts.Groups {
-        if (StrCompare(Trim(r.Email), "excel@corp.example", false) = 0)
-            found := true
-    }
-    T.True(found, "디스크의 새 줄을 읽지 못했습니다")
-}
-T.Case("★ 엑셀 다시 읽기는 엿보기만 하고 반영하지 않는다", "MGR-18", CasePeekPartsDoesNotCommit)
-
 CaseExcelReloadShowsDiff() {
     ; 엑셀이 한 일을 사용자가 보기 전에 TableDiff 가 정확히 짚어야 한다.
     dir := NewDataDir()
@@ -857,11 +831,11 @@ CaseExcelReloadShowsDiff() {
     repo.Load()
     ses := repo.OpenDraft()
 
-    text := CsvStore.ReadText(dir . "\emailGroup_current.tsv")
-    CsvStore.WriteTextAtomic(dir . "\emailGroup_current.tsv",
-        RTrim(text, "`r`n") . "`r`nCommon_1`texcel@corp.example`t엑셀`t`t1`r`n")
+    ; 엑셀이 한 줄 더한 후보 (디스크에서 읽어 온 것과 같은 모양)
+    cand := repo.Parts()
+    cand.Groups.Push(Fx.Rcpt("Common_1", "excel@corp.example", "엑셀"))
 
-    res := TableDiff.Compare(ses.Parts(), repo.PeekParts())
+    res := TableDiff.Compare(ses.Parts(), cand)
     T.True(res.HasChanges)
     T.Equal(res.Added.Length, 1)
     T.Contains(res.Added[1].Label, "excel@corp.example")
@@ -869,22 +843,6 @@ CaseExcelReloadShowsDiff() {
     T.Equal(res.Changed.Length, 0)
 }
 T.Case("엑셀이 더한 줄을 변경 목록에 그대로 보여준다", "MGR-18", CaseExcelReloadShowsDiff)
-
-CaseReplaceAllKeepsShapeOrDoesNothing() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    ses := repo.OpenDraft()
-    before := ses.MenuRows.Length
-
-    for bad in ["", { Levels: [] }, { Levels: [], Menus: [], Groups: [] }] {
-        r := ses.ReplaceAll(bad)
-        T.False(r.Ok, "모양이 안 맞는 것을 받아들였습니다")
-    }
-    T.Equal(ses.MenuRows.Length, before, "★ 거부했는데 반쯤 갈아끼웠습니다")
-    T.False(ses.IsDirty, "거부된 동작이 고친 것으로 남았습니다")
-}
-T.Case("★ 모양이 안 맞으면 아무것도 갈아끼우지 않는다", "MGR-18", CaseReplaceAllKeepsShapeOrDoesNothing)
 
 ; ==============================================================================
 ; 5. 계층 규칙
@@ -1233,35 +1191,6 @@ T.Case("★★ 편집하기는 통합문서를 연다", "MGR-21", CaseEditOpensT
 ;   고친 것이 사라진 것처럼 보인다.
 ; ==============================================================================
 
-; 디스크의 수신자 표에 한 줄 더한다 (엑셀이 고친 흉내)
-AddLineToGroupsOnDisk(dir) {
-    path := dir . "\" . RecipientEntry.TableName
-    text := CsvStore.ReadText(path)
-    CsvStore.WriteTextAtomic(path,
-        RTrim(text, "`r`n") . "`r`nCommon_1`texcel.added@corp.example`t엑셀`t`t1`r`n")
-}
-
-; 저장이 실제로 일어나려면 고친 것이 있어야 한다.
-;
-; ★★ **전에는 이 헬퍼가 값을 바꿨다가 되돌려 놓았다** (enabled 0 -> 1).
-;    "내용을 바꾸지 않고 표시만 남긴다" 고 적혀 있었다. 그래서 작업 사본의 내용은
-;    디스크와 **같았고**, 아래 MGR-22 의 "디스크가 그대로면 묻지 않는다" 가
-;    헛돌면서 통과했다. 실제로는 창에서 한 줄만 고쳐도 저장할 때마다
-;    "지금 저장하면 사라집니다" 가 떴고, 그 물음의 기본 단추가 고친 것을 버렸다.
-;    730개가 그것을 못 잡은 이유가 이 네 줄이었다.
-;
-;    이제 **진짜로 고친다.** 사람이 창에서 하는 일과 같아야 테스트가 그 길을 간다.
-MakeDirty(mw) {
-    idx := 0
-    for i, r in mw._ses.MenuRows {
-        if (r.IsActionable) {
-            idx := i
-            break
-        }
-    }
-    mw._ses.UpdateMenuRow(idx, Map("note", "창에서 고친 메모"))
-}
-
 
 
 ; ==============================================================================
@@ -1273,16 +1202,6 @@ MakeDirty(mw) {
 ;     - 뜨던 자리(프리셋 받아들이기)는 **작업 사본**을 떴다. 방금 화면에서
 ;       잘못 고친 것이 스냅샷에 들어갔다 - 되돌릴 자리가 아니라 함정이다
 ; ==============================================================================
-
-SnapshotSetsIn(dir) {
-    out := []
-    root := AppPaths.SnapshotsDir(dir)
-    if (root = "" || !DirExist(root))
-        return out
-    loop files root . "\*", "D"
-        out.Push(A_LoopFileFullPath)
-    return out
-}
 
 
 
@@ -1298,48 +1217,6 @@ CaseTitleShowsVersion() {
         "앞뒤 공백을 다듬지 않았습니다")
 }
 T.Case("창 제목에 버전이 붙는다", "MGR-23", CaseTitleShowsVersion)
-
-CaseToggleActuallyHidesTheRow() {
-    ; ★ [켜기/끄기] 가 진짜로 메뉴에서 빼는지 끝까지 본다.
-    ;   작업 사본만 바뀌고 실제 메뉴에 그대로 남으면 아무 소용이 없다.
-    dir := NewDataDir()
-    mw := OpenWindow(dir)
-    ses := mw._ses
-
-    ; 실행 가능한 줄 하나를 고른다
-    idx := 0
-    for i, r in ses.MenuRows {
-        if (r.IsActionable && r.IsEnabled) {
-            idx := i
-            break
-        }
-    }
-    T.True(idx > 0, "실행 가능한 메뉴 줄이 없습니다")
-    row := ses.MenuRows[idx]
-    seq := row.Seq, l1 := row.Level1, l2 := row.Level2
-
-    before := CountItems(ses.Snapshot(), seq, l1, l2)
-    T.Equal(before, 1, "준비가 잘못됐습니다 - 그 줄이 메뉴에 한 번 보여야 합니다")
-
-    ; 끈다
-    r := ses.UpdateMenuRow(idx, Map("enabled", "0"))
-    T.True(r.Ok, "끄기가 거부됐습니다: " . r.Message)
-    T.Equal(CountItems(ses.Snapshot(), seq, l1, l2), 0,
-        "★ 껐는데 메뉴에 그대로 보입니다")
-    T.True(ses.IsDirty, "끈 것이 고친 것으로 남지 않았습니다")
-
-    ; 다시 켠다
-    r := ses.UpdateMenuRow(idx, Map("enabled", "1"))
-    T.True(r.Ok, "켜기가 거부됐습니다: " . r.Message)
-    T.Equal(CountItems(ses.Snapshot(), seq, l1, l2), 1,
-        "★ 다시 켰는데 메뉴에 안 보입니다")
-
-    ; 되돌리기로도 돌아와야 한다
-    ses.Undo()
-    T.Equal(CountItems(ses.Snapshot(), seq, l1, l2), 0,
-        "되돌리기가 켜기를 취소하지 못했습니다")
-}
-T.Case("★ [켜기/끄기] 는 실제로 메뉴에서 빼고 넣는다", "MGR-23", CaseToggleActuallyHidesTheRow)
 
 ; 그 스냅샷의 메뉴에서 (seq, 1단, 2단) 항목이 몇 번 보이는가
 CountItems(cat, seq, l1, l2) {
@@ -1360,98 +1237,6 @@ CountItems(cat, seq, l1, l2) {
 ;   [엑셀 다시 읽기] 와 같은 길을 탄다.
 ; ==============================================================================
 
-; 그 표의 프리셋 파일을 하나 만들어 준다. 내용은 지금 것을 베끼고 한 줄 더한다.
-SeedPreset(dir, tableName, presetName, extraLine := "") {
-    kind := AppPaths.PresetKindFor(tableName)
-    kindDir := dir . "\presets\" . kind
-    if !DirExist(kindDir)
-        DirCreate(kindDir)
-    text := CsvStore.ReadText(dir . "\" . tableName)
-    if (extraLine != "")
-        text := RTrim(text, "`r`n") . "`r`n" . extraLine . "`r`n"
-    path := kindDir . "\" . presetName . ".tsv"
-    CsvStore.WriteTextAtomic(path, text)
-    return path
-}
-
-
-CaseOnlyChosenTableChanges() {
-    ; ★ 핵심. 수신자 그룹만 골랐으면 메뉴·본문·단계는 그대로여야 한다.
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Parts()
-
-    SeedPreset(dir, RecipientEntry.TableName, "emailGroup_extra",
-        "NEW_GROUP`tnew.one@corp.example`t새 사람`t`t1")
-
-    picks := Map()
-    picks[RecipientEntry.TableName] := dir . "\presets\emailGroup\emailGroup_extra.tsv"
-    got := repo.PartsWithPresets(picks)
-
-    T.Equal(got.Groups.Length, before.Groups.Length + 1,
-        "고른 표가 안 바뀌었습니다")
-    T.Equal(got.Menus.Length, before.Menus.Length, "★ 안 고른 메뉴가 바뀌었습니다")
-    T.Equal(got.Levels.Length, before.Levels.Length, "★ 안 고른 단계가 바뀌었습니다")
-    T.Equal(got.Bodies.Length, before.Bodies.Length, "★ 안 고른 본문이 바뀌었습니다")
-}
-T.Case("★ 고른 표만 바뀐다", "MGR-25", CaseOnlyChosenTableChanges)
-
-CaseEmptyPicksChangeNothing() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Parts()
-
-    got := repo.PartsWithPresets(Map())
-    T.Equal(got.Groups.Length, before.Groups.Length)
-    T.Equal(got.Menus.Length, before.Menus.Length)
-    T.Equal(got.Levels.Length, before.Levels.Length)
-    T.Equal(got.Bodies.Length, before.Bodies.Length)
-}
-T.Case("아무것도 안 고르면 그대로다", "MGR-25", CaseEmptyPicksChangeNothing)
-
-CasePresetReadingTouchesNothing() {
-    ; ★ 읽기만 해야 한다. 디스크도 돌고 있는 설정도 건드리면 안 된다.
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    beforeCount := repo.Current.GroupEmails("Common_1").Length
-    stamp := FileGetTime(dir . "\" . RecipientEntry.TableName, "M")
-
-    SeedPreset(dir, RecipientEntry.TableName, "emailGroup_extra",
-        "Common_1`tnew.one@corp.example`t새 사람`t`t1")
-    picks := Map()
-    picks[RecipientEntry.TableName] := dir . "\presets\emailGroup\emailGroup_extra.tsv"
-    repo.PartsWithPresets(picks)
-
-    T.Equal(repo.Current.GroupEmails("Common_1").Length, beforeCount,
-        "★ 읽기만 했는데 돌고 있는 설정이 바뀌었습니다")
-    T.Equal(FileGetTime(dir . "\" . RecipientEntry.TableName, "M"), stamp,
-        "★ 읽기만 했는데 파일을 건드렸습니다")
-}
-T.Case("★ 프리셋을 읽어도 디스크와 현재 설정은 그대로다", "MGR-25",
-    CasePresetReadingTouchesNothing)
-
-CaseBrokenPresetThrowsAndChangesNothing() {
-    dir := NewDataDir()
-    repo := Repository(dir)
-    repo.Load()
-    before := repo.Parts()
-
-    kindDir := dir . "\presets\emailGroup"
-    DirCreate(kindDir)
-    CsvStore.WriteTextAtomic(kindDir . "\emailGroup_broken.tsv", "망가진 내용`r`n")
-
-    picks := Map()
-    picks[RecipientEntry.TableName] := kindDir . "\emailGroup_broken.tsv"
-    T.Throws(() => repo.PartsWithPresets(picks), "",
-        "★ 읽을 수 없는 프리셋을 받아들였습니다")
-    T.Equal(repo.Parts().Groups.Length, before.Groups.Length,
-        "★ 던졌는데 작업 사본이 바뀌었습니다")
-}
-T.Case("★ 깨진 프리셋은 거부하고 아무것도 바꾸지 않는다", "MGR-25",
-    CaseBrokenPresetThrowsAndChangesNothing)
 
 ; ★★ 읽어오기와 되돌리기가 **같은 발행 함수**를 지난다. 길이 둘이면 어긋난다 -
 ;    한쪽에만 스냅샷이 붙거나 한쪽만 pending 을 적는 일이 실제로 있었다.

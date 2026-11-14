@@ -12,7 +12,7 @@
 ;   그 모호함에서 결함이 연달아 나왔다 (본문 경로 어긋남, 디스크 수정 사라짐).
 ;   한 형식만 읽으면 그 물음 자체가 없어진다.
 ;
-; ★ 디스크 쓰기: Load / Reload 는 디스크를 읽기만 한다. 쓰는 것은 SaveDraft 뿐이다.
+; ★ 디스크 쓰기: Load / Reload 는 디스크를 읽기만 한다. 설정 파일을 쓰는 길은 SettingsPublisher 가 부르는 WriteParts 하나다 (CopyLiveSet 은 백업 복사).
 ; ==============================================================================
 
 class Repository {
@@ -116,98 +116,11 @@ class Repository {
         }
     }
 
-    ; --------------------------------------------------------------------------
-    ; 디스크를 엿본다. Current 도 작업 사본도 건드리지 않는다.
-    ;
-    ; 엑셀에서 고친 저장본을 "다시 불러오기" 할 때 쓴다. 바로 반영하지 않고 먼저
-    ; 읽어서 TableDiff 로 비교해 보여주고, 사용자가 받아들일 때만 작업 사본에 넣는다.
-    ; 읽다가 던지면(스키마 위반 등) 호출자가 그 메시지를 그대로 보여주면 된다.
-    ; --------------------------------------------------------------------------
-    PeekParts() {
-        st := this._ReadAuto()
-        return {
-            Levels: st.Levels, Menus: st.MenuRows,
-            Groups: st.Recipients, Bodies: st.Bodies,
-            Warnings: st.Warnings.Clone()
-        }
-    }
-
-    ; 고른 프리셋을 섞어 **후보 한 벌**을 만든다. 디스크도 Current 도 건드리지 않는다.
-    ;
-    ; picks: Map(표 이름 -> 파일 경로). 비어 있거나 없는 이름은 **지금 것을 그대로** 쓴다.
-    ;   그래서 "수신자 그룹만 바꾸기" 가 된다 - 나머지 세 장은 손대지 않는다.
-    ;
-    ; ★ 읽기만 한다. 무엇이 달라지는지 보여주고 사람이 받아들인 뒤에야 작업 사본에
-    ;   들어가고, [저장] 을 눌러야 파일이 된다. 고르자마자 적용되면 안 된다.
-    PartsWithPresets(picks) {
-        base := this.Parts()
-        warnings := []
-        jobs := [
-            [ApprovalLevel, "Levels"],
-            [MenuRow, "Menus"],
-            [RecipientEntry, "Groups"],
-            [BodyTemplate, "Bodies"]
-        ]
-        for job in jobs {
-            cls := job[1]
-            key := job[2]
-            path := ""
-            if (IsObject(picks) && picks.Has(cls.TableName))
-                path := Trim(String(picks[cls.TableName]))
-            if (path = "")
-                continue
-            this._AssertTableShape(cls, path)
-            base.%key% := this._ReadModelsFrom(cls, path, true, warnings)
-        }
-        return {
-            Levels: base.Levels, Menus: base.Menus,
-            Groups: base.Groups, Bodies: base.Bodies,
-            Warnings: warnings
-        }
-    }
-
     ; 고치기 시작한다. EditSession 이 사본을 들고 가므로 저장 전까지 Current 는 그대로다.
     OpenDraft() {
         if (this._current = "")
             throw Error("아직 설정을 읽지 않았습니다. 먼저 Load() 를 부르십시오.")
         return EditSession(this._levels, this._menuRows, this._recipients, this._bodies)
-    }
-
-    ; 고친 결과를 저장한다. **검증을 통과할 때만** 파일을 건드린다.
-    ; 실패하면 파일도 Current 도 그대로고, 던지는 오류에 Validation 이 붙는다.
-    ; 성공하면 Current 를 새 스냅샷으로 교체한다 (앱이 즉시 새 설정으로 동작한다).
-    SaveDraft(session, targetDir := "") {
-        res := session.Validate()
-        if (!res.IsValid) {
-            err := Error("설정 검증에 실패해 저장하지 않았습니다.`n" . res.Report())
-            err.Validation := res
-            throw err
-        }
-
-        lvls := session.Levels
-        menus := session.MenuRows
-        grps := session.Groups
-        bods := session.Bodies
-
-        dir := (Trim(targetDir) = "") ? this._dataDir : RTrim(targetDir, "\/")
-        written := this._WriteTables(dir, lvls, menus, grps, bods)
-
-        ; 같은 폴더에 썼을 때만 메모리 상태를 교체한다. 다른 폴더로 내보낸 것은
-        ; 지금 돌고 있는 설정이 아니다.
-        if (StrCompare(dir, this._dataDir, false) = 0) {
-            st := {
-                Catalog: session.Snapshot(),
-                Levels: lvls, MenuRows: menus, Recipients: grps, Bodies: bods,
-                Warnings: []
-            }
-            this._Commit(st)
-            ; ★ 저장 표시는 여기 안에서만 지운다. 다른 폴더로 내보낸 것은 라이브 파일과
-            ;   여전히 다르므로, 작업 사본은 **여전히 저장되지 않은 상태**다.
-            ;   전에는 무조건 MarkSaved 해서, 내보내기 한 번으로 창을 닫을 때
-            ;   "저장 안 한 수정이 있습니다" 를 묻지 않게 됐다.
-            session.MarkSaved()
-        }
-        return written
     }
 
 
@@ -236,9 +149,8 @@ class Repository {
     ; 후보 한 벌(parts)을 그 폴더에 네 장으로 쓴다. **지금 설정은 건드리지 않는다.**
     ;
     ; ★ 통합문서에서 읽어온 후보를 발행 준비 폴더(staging)에 놓는 길이다.
-    ;   `SaveDraft` 는 EditSession 을 받고 같은 폴더면 메모리 상태까지 갈아 끼우는데,
-    ;   발행은 **쓰기만** 해야 하고 갈아 끼우는 것은 기록이 다 끝난 뒤의 일이다.
-    ;   그래서 섞지 않고 이 길을 따로 둔다.
+    ;   발행은 **쓰기만** 해야 하고 메모리 상태를 갈아 끼우는 것은 기록이 다 끝난
+    ;   뒤의 일이다 (SettingsWindow._Publish 가 Load 로 한다).
     WriteParts(parts, targetDir) {
         dir := RTrim(String(targetDir), " `t\/")
         if (dir = "")
@@ -248,30 +160,11 @@ class Repository {
         return this._WriteTables(dir, parts.Levels, parts.Menus, parts.Groups, parts.Bodies)
     }
 
-    WriteSet(session, targetDir) {
-        dir := RTrim(String(targetDir), " `t\/")
-        if (dir = "")
-            throw Error("내보낼 폴더가 지정되지 않았습니다.")
-
-        written := this._WriteTables(dir, session.Levels, session.MenuRows
-            , session.Groups, session.Bodies)
-
-        ; 본문 HTML. 없으면 그냥 지나간다 - 본문을 안 쓰는 설정도 있다.
-        ;
-        ; ★ DirCopy 다. 전에는 FileCopy(src . "\*.*", ...) 로 한 겹만 떴고, bodies\
-        ;   아래 폴더를 만들어 본문을 넣어 둔 사람의 파일은 조용히 빠졌다.
-        src := this._dataDir . "\bodies"
-        if DirExist(src) {
-            try DirCopy(src, dir . "\bodies", true)
-        }
-        return written
-    }
-
     ; ==========================================================================
     ; 디스크에 있는 지금 설정을 **그대로** 한 벌 복사한다 - 덮어쓰기 직전의 그물
     ;
-    ; ★ WriteSet 과 결정적으로 다르고, 자동 스냅샷은 **이쪽**이어야 한다.
-    ;   WriteSet 은 작업 사본을 모델에서 다시 써 낸다. 그래서 두 가지를 못 지킨다:
+    ; ★ 자동 스냅샷은 모델에서 다시 써 내지 않고 **이쪽**이어야 한다.
+    ;   모델에서 다시 써 내면 두 가지를 못 지킨다:
     ;     - 방금 화면에서 **잘못 고친 것까지** 스냅샷에 들어간다. 되돌리려고 여는
     ;       폴더에 틀린 것이 들어 있으면 그물이 아니라 함정이다
     ;     - 모델이 모르는 열·줄 순서·공백은 다시 써 내는 순간 달라진다. "그대로" 가 아니다
@@ -440,43 +333,6 @@ class Repository {
         return SubStr(p, StrLen(base) + 2)
     }
 
-    ; 표 한 장만 다른 경로에 쓴다. "이름 붙여 저장" 이 이것을 쓴다.
-    ;
-    ; ★ 한 벌(WriteSet)과 나눠 둔 이유: 사람이 이름을 붙여 남기는 것은 **바꾸는 표**
-    ;   하나다 (메뉴를 바꾸면 메뉴만). 자동 스냅샷은 네 장을 다 뜬다. 범위가 다르다 -
-    ;   전자는 "이 설정을 보관", 후자는 "이 순간으로 되돌릴 수 있게" 다.
-    WriteOneTable(session, cls, path) {
-        p := Trim(String(path))
-        if (p = "")
-            throw Error("저장할 경로가 지정되지 않았습니다.")
-        rows := this._RowsFor(session, cls)
-        headers := RowMapper.HeadersFor(cls, rows)
-        maps := []
-        for item in rows
-            maps.Push(RowMapper.Dehydrate(item, cls))
-        dir := ""
-        SplitPath(p, , &dir)
-        if (dir != "" && !DirExist(dir))
-            DirCreate(dir)
-        this._csv.WriteTable(p, headers, maps)
-        return p
-    }
-
-    ; 표 이름으로 작업 사본의 어느 배열인지 고른다.
-    ; ★ 클래스 객체를 = 로 비교하지 않는다. 표 이름으로 고르면 읽는 사람이
-    ;   무엇과 무엇이 짝인지 바로 본다.
-    _RowsFor(session, cls) {
-        name := cls.TableName
-        if (name = ApprovalLevel.TableName)
-            return session.Levels
-        if (name = MenuRow.TableName)
-            return session.MenuRows
-        if (name = RecipientEntry.TableName)
-            return session.Groups
-        if (name = BodyTemplate.TableName)
-            return session.Bodies
-        throw Error("모르는 표입니다: " . name)
-    }
     ; 네 표를 한꺼번에 쓴다. 하나라도 텍스트로 만들지 못하면 아무것도 쓰지 않는다.
     _WriteTables(targetDir, lvls, menus, grps, bods) {
         dir := RTrim(targetDir, "\/")
@@ -608,64 +464,4 @@ class Repository {
     }
 
 
-    ; ==========================================================================
-    ; 내부: 작은 도우미
-    ; ==========================================================================
-
-    ; 표 행에서 열 값을 안전하게 읽는다 (없으면 빈 문자열)
-    _Cell(r, col) {
-        return (r is Map && r.Has(col)) ? Trim(String(r[col])) : ""
-    }
-
-    _HasColumn(table, col) {
-        for h in table.Headers {
-            if (h = col)
-                return true
-        }
-        return false
-    }
-
-    ; 그 파일이 정말 그 표인지 본다 (필수 열이 다 있는가).
-    ;
-    ; ★ 이것이 없으면 엉뚱한 파일을 골랐을 때 **조용히 빈 표**가 된다 - 머리글만
-    ;   이상하고 자료 행이 없으면 오류 없이 빈 목록이 나오기 때문이다. 수신자
-    ;   그룹이 통째로 비면 메뉴가 전부 깨지는데, 그 원인을 찾기가 아주 어렵다.
-    _AssertTableShape(cls, path) {
-        SplitPath(path, &fileName)
-        table := this._csv.ReadTable(path)
-        for colSpec in cls.Schema {
-            if (!colSpec.HasProp("required") || !colSpec.required)
-                continue
-            if !this._HasColumn(table, colSpec.col)
-                throw Error("[" . fileName . "] 은(는) " . cls.TableName
-                    . " 가 아닌 것 같습니다. 필수 열 '" . colSpec.col . "' 가 없습니다.")
-        }
-    }
-
-    ; 알려진 열이 아닌 것은 버리지 않고 대상 Map 에 옮긴다 (RowMapper 가 ExtraColumns 로 보존한다)
-    _CopyExtras(src, dst, knownCols) {
-        knownMap := Map()
-        knownMap.CaseSense := "Off"
-        for kc in knownCols
-            knownMap[kc] := true
-        for col, val in src {
-            if (SubStr(col, 1, 2) = "__")
-                continue
-            if !knownMap.Has(col)
-                dst[col] := val
-        }
-    }
-
-    ; 셀을 토큰 배열로 쪼갠다 (세미콜론과 콤마, Catalog 와 같은 규칙)
-    _SplitTokens(cell) {
-        out := []
-        if (Trim(cell) = "")
-            return out
-        for part in StrSplit(cell, [Chr(59), ","]) {
-            t := Trim(part, " `t`r`n")
-            if (t != "")
-                out.Push(t)
-        }
-        return out
-    }
 }
