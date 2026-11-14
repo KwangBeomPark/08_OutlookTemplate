@@ -33,6 +33,9 @@
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\domain\WorkbookSchema.ahk
+; SettingsStore 의 Channel 스키마가 UpdatePlan 의 정의를 읽는다 (먼저 포함해야 한다).
+#Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\app\Repository.ahk
 ; ★ 새 창이 통합문서·발행·복원 서비스를 부른다. 여기서 직접 쓰지 않더라도
@@ -311,11 +314,11 @@ FindBody(rows, bid) {
 ; ==============================================================================
 
 T.Case("동작 이름을 사람 말로 바꿔 보여준다", "MGR-08", (*) => (
-    T.Equal(SettingsWindow.ActionLabel(""), "전달"),
-    T.Equal(SettingsWindow.ActionLabel("forward"), "전달"),
-    T.Equal(SettingsWindow.ActionLabel("PasteSnippet"), "상용구 삽입"),
-    T.Equal(SettingsWindow.ActionLabel("openurl"), "URL 열기"),
-    T.Equal(SettingsWindow.ActionLabel("무언가새로운것"), "무언가새로운것",
+    T.Equal(ActionRegistry.DisplayName(""), "전달"),
+    T.Equal(ActionRegistry.DisplayName("forward"), "전달"),
+    T.Equal(ActionRegistry.DisplayName("PasteSnippet"), "상용구 삽입"),
+    T.Equal(ActionRegistry.DisplayName("openurl"), "URL 열기"),
+    T.Equal(ActionRegistry.DisplayName("무언가새로운것"), "무언가새로운것",
         "모르는 동작은 이름을 그대로 보여준다")
 ))
 

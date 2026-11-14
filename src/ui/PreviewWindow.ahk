@@ -20,33 +20,8 @@ class PreviewWindow {
     static ShortMax := 2                 ; 표 안에서 보여줄 주소 수
     static IssueMark := Chr(0x26A0)      ; 경고 표시 (사용자 화면용)
 
-    ; 동작 이름 -> 화면 표시. 모르는 동작은 이름을 그대로 보여준다.
-    static ActionLabels := Map(
-        "forward", "전달",
-        "pastesnippet", "상용구 삽입",
-        "openurl", "URL 열기",
-        "runcommand", "명령 실행"
-    )
-
-    ; 받는 사람·참조를 **실제로 쓰는** 동작. 나머지는 표에서 수신자 칸을 비운다.
-    ; 전달이 아닌 행에 결재 단계의 수신자가 찍히면, 미리보기를 보는 사람이
-    ; "상용구를 넣으면 이 사람들에게 간다"고 읽는다. 그런 일은 없다.
-    static UsesRecipients(action) {
-        return (action = "" || action = "forward")
-    }
-
-    ; 본문을 실제로 쓰는 동작 (전달 본문 / 삽입할 상용구)
-    static UsesBody(action) {
-        return (action = "" || action = "forward" || action = "pastesnippet")
-    }
-
-    static ActionLabel(action) {
-        if (action = "")
-            return PreviewWindow.ActionLabels["forward"]
-        if PreviewWindow.ActionLabels.Has(action)
-            return PreviewWindow.ActionLabels[action]
-        return action
-    }
+    ; 동작 이름 · 수신자/본문 사용 규칙은 ActionRegistry 한 곳에서 정한다
+    ; (DisplayName · UsesRecipients · UsesBody). 설정 창과 같은 규칙이다.
 
     ; --- 인스턴스 상태 ---
     _cat := ""
@@ -98,8 +73,8 @@ class PreviewWindow {
 
                 ; 이 행이 무슨 동작인가. 전달이 아니면 쓰이는 칸이 다르다.
                 action := ActionRegistry.ActionForRow(mr)
-                usesTo := PreviewWindow.UsesRecipients(action)
-                usesBody := PreviewWindow.UsesBody(action)
+                usesTo := ActionRegistry.UsesRecipients(action)
+                usesBody := ActionRegistry.UsesBody(action)
 
                 ; 실행과 같은 함수. 여기 보이는 것이 실제로 들어갈 것이다.
                 draft := cat.BuildComposeDraft(mr)
@@ -157,7 +132,7 @@ class PreviewWindow {
                     Level1: mr.Level1,
                     Level2: mr.Level2,
                     Action: action,
-                    ActionText: PreviewWindow.ActionLabel(action),
+                    ActionText: ActionRegistry.DisplayName(action),
                     Target: PreviewWindow._TargetOf(mr),
                     ToList: toList,
                     CcList: ccList,
@@ -486,7 +461,7 @@ class PreviewWindow {
         text := "[" . r.Seq . ". " . r.LevelName . "]  " . r.Level1 . " > " . r.Level2 . nl
         text .= "동작: " . r.ActionText . nl
 
-        if PreviewWindow.UsesRecipients(r.Action) {
+        if ActionRegistry.UsesRecipients(r.Action) {
             text .= "받는 사람 (To) " . r.ToList.Length . "명" . nl
             text .= this._AddrLines(r.ToList)
             text .= "참조 (Cc) " . r.CcList.Length . "명" . nl
@@ -495,7 +470,7 @@ class PreviewWindow {
             text .= "받는 사람·참조: 이 동작은 쓰지 않습니다 (메일을 만들지 않습니다)" . nl
         }
 
-        if PreviewWindow.UsesBody(r.Action)
+        if ActionRegistry.UsesBody(r.Action)
             text .= "본문: " . r.BodyName . (r.BodyId != "" ? "  (" . r.BodyId . ")" : "") . nl
         if (r.Target != "")
             text .= "대상: " . r.Target . nl

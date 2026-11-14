@@ -45,10 +45,12 @@ class SettingsStore {
         ; 업데이트 (SPEC §7.0 / DEC-07). Channel=GitHub 면 자동 확인이 켜져 있다.
         ; ★ 기본값은 Off 다. 업데이트는 고장나면 **고치는 수단까지 같이 잃는** 기능이라
         ;   켜겠다고 해야 켜진다. 새 엔진을 Legacy 로 두었던 것과 같은 이유다.
+        ; ★ 허용 값과 옛 이름 별칭은 UpdatePlan 이 정본이다 (한 곳). 조립 루트가
+        ;   UpdatePlan 을 이 파일보다 먼저 포함해야 한다.
         ; ★ 1.4.1 에서 Repository · SharePath · CheckIntervalHours 를 지웠다. 공개 저장소
         ;   하나만 보고 간격은 고정(UpdatePlan.CheckIntervalHours)이다. 옛 settings.ini 에
         ;   남은 그 줄들은 모르는 키로 보존되고 무시된다. 옛 값 LocalShare 는 Off 로 읽는다.
-        { key: "Channel", section: "Update", type: "enum", options: ["Off", "GitHub"], aliases: Map("githubprivate", "GitHub", "localshare", "Off"), default: "Off", label: "새 버전 자동 확인" },
+        { key: "Channel", section: "Update", type: "enum", options: UpdatePlan.Channels, aliases: UpdatePlan.ChannelAliases, default: "Off", label: "새 버전 자동 확인" },
 
 
         { key: "ForwardKey", section: "Automation", type: "key", default: "^f", label: "전달 열기 키" },

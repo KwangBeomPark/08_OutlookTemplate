@@ -387,9 +387,9 @@ CaseCsvCarriesActionAndTarget() {
 T.Case("CSV 에 동작·대상 열이 들어간다", "F-157", CaseCsvCarriesActionAndTarget)
 
 CaseUnknownActionShownAsIs() {
-    T.Equal(PreviewWindow.ActionLabel("dosomething"), "dosomething",
+    T.Equal(ActionRegistry.DisplayName("dosomething"), "dosomething",
         "모르는 동작 이름을 감췄습니다. 설정에 적은 그대로 보여야 고칠 수 있습니다")
-    T.Equal(PreviewWindow.ActionLabel(""), "전달", "빈 action 은 전달이어야 합니다")
+    T.Equal(ActionRegistry.DisplayName(""), "전달", "빈 action 은 전달이어야 합니다")
 }
 T.Case("모르는 동작 이름은 그대로 보여준다", "F-157", CaseUnknownActionShownAsIs)
 

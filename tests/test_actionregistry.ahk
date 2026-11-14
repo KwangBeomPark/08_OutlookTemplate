@@ -387,4 +387,26 @@ CaseNoHandlerCalledOutsideMethodSyntax() {
 }
 T.Case("★ 핸들러는 메서드 문법으로만 부른다", "F-072", CaseNoHandlerCalledOutsideMethodSyntax)
 
+; 설정 창과 미리보기가 같이 쓰는 표시 · 사용 규칙
+CaseDisplayRules() {
+    T.Equal(ActionRegistry.DisplayName(""), "전달")
+    T.Equal(ActionRegistry.DisplayName("forward"), "전달")
+    T.Equal(ActionRegistry.DisplayName("PasteSnippet"), "상용구 삽입")
+    T.Equal(ActionRegistry.DisplayName("openurl"), "URL 열기")
+    T.Equal(ActionRegistry.DisplayName("runcommand"), "명령 실행")
+    T.Equal(ActionRegistry.DisplayName("  OpenUrl "), "URL 열기", "앞뒤 공백 · 대소문자를 가리면 안 됩니다")
+    T.Equal(ActionRegistry.DisplayName("무언가새로운것"), "무언가새로운것", "모르는 동작은 이름 그대로")
+
+    T.True(ActionRegistry.UsesRecipients(""))
+    T.True(ActionRegistry.UsesRecipients("Forward"))
+    T.False(ActionRegistry.UsesRecipients("pastesnippet"))
+    T.False(ActionRegistry.UsesRecipients("openurl"))
+    T.False(ActionRegistry.UsesRecipients("모르는동작"))
+
+    T.True(ActionRegistry.UsesBody(""))
+    T.True(ActionRegistry.UsesBody("pastesnippet"))
+    T.False(ActionRegistry.UsesBody("openurl"))
+}
+T.Case("동작 이름 · 수신자/본문 사용 규칙이 한 곳에서 나온다", "F-060", CaseDisplayRules)
+
 ExitApp T.Summary()

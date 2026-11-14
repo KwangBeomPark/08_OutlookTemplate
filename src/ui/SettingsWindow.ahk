@@ -35,25 +35,12 @@ class SettingsWindow {
     static OffMark := "꺼짐"
     static OnMark := "켜짐"
 
-    static ActionLabels := Map(
-        "forward", "전달",
-        "pastesnippet", "상용구 삽입",
-        "openurl", "URL 열기",
-        "runcommand", "명령 실행"
-    )
-
     ; 탭 번호. 트레이가 특정 탭을 바로 열 때 쓴다 (Show 의 tabIndex).
     static TabMenus := 1
     static TabGroups := 2
     static TabBodies := 3
     static TabSettings := 4
 
-    static ActionLabel(action) {
-        a := StrLower(Trim(action))
-        if (a = "")
-            a := "forward"
-        return SettingsWindow.ActionLabels.Has(a) ? SettingsWindow.ActionLabels[a] : a
-    }
 
     ; 전달 열기 키. settings.ini 에는 `^f` 로 적히지만 화면에는 사람이 읽는 이름으로 띄운다.
     ; 허용 목록 자체는 SettingsStore.AllowedKeys 가 정본이다 (여기서 늘리지 않는다).
@@ -78,12 +65,6 @@ class SettingsWindow {
         for k in SettingsStore.AllowedKeys
             out.Push(SettingsWindow.KeyLabel(k))
         return out
-    }
-
-    ; 받는 사람·참조를 실제로 쓰는 동작인가 (PreviewWindow 와 같은 규칙)
-    static UsesRecipients(action) {
-        a := StrLower(Trim(action))
-        return (a = "" || a = "forward")
     }
 
     ; ==========================================================================
@@ -114,14 +95,14 @@ class SettingsWindow {
             }
 
             act := mrow.ActionName
-            usesTo := SettingsWindow.UsesRecipients(act)
+            usesTo := ActionRegistry.UsesRecipients(act)
             bodyText := mrow.HasBody ? Trim(mrow.BodyId) : SettingsWindow.NoBodyText
 
             out.Push({
                 Index: e.Index, No: no,
                 Level1: mrow.Level1,
                 Level2: mrow.Level2,
-                Action: SettingsWindow.ActionLabel(act),
+                Action: ActionRegistry.DisplayName(act),
                 To: usesTo ? mrow.ToGroups : SettingsWindow.NotUsedText,
                 Cc: usesTo ? mrow.CcGroups : SettingsWindow.NotUsedText,
                 Body: bodyText,

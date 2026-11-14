@@ -15,6 +15,9 @@
 #Include TestHarness.ahk
 #Include ..\src\infra\CsvStore.ahk
 #Include ..\src\infra\WindowDriver.ahk
+; SettingsStore 의 Channel 스키마가 UpdatePlan 의 정의를 읽는다 (먼저 포함해야 한다).
+#Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\domain\Models.ahk
 
@@ -423,5 +426,18 @@ CaseSpecDoesNotPromiseWorkspaceDir() {
 }
 T.Case("없는 WorkspaceDir 을 문서가 약속하지 않는다", "F-151",
     CaseSpecDoesNotPromiseWorkspaceDir)
+
+; ★ 채널 허용 값 · 옛 이름 별칭의 정본은 UpdatePlan 하나다. 스키마가 따로 베껴 두면 어긋난다.
+CaseChannelDefinitionHasOneSource() {
+    spec := SettingsStore.SpecFor("Channel")
+    T.ArrayEqual(spec.options, UpdatePlan.Channels)
+    T.True(spec.aliases == UpdatePlan.ChannelAliases, "스키마가 별칭을 따로 들고 있습니다")
+    st := LoadIni("[Update]`nChannel=GitHubPrivate`n")
+    T.Equal(st.Get("Channel"), "GitHub")
+    st := LoadIni("[Update]`nChannel=LocalShare`n")
+    T.Equal(st.Get("Channel"), "Off")
+    T.Equal(st.Warnings.Length, 0)
+}
+T.Case("채널 허용 값과 별칭은 UpdatePlan 한 곳에서 온다", "F-111", CaseChannelDefinitionHasOneSource)
 
 ExitApp T.Summary()

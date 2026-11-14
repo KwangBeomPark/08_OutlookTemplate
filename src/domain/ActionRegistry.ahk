@@ -164,6 +164,32 @@ class ActionRegistry {
         return StrLower(Trim(String(raw)))
     }
 
+    ; 화면에 보여줄 동작 이름. 빈 값은 전달, 등록된 동작은 Label, 모르는 동작은 이름 그대로.
+    ; ★ 설정 창과 미리보기가 같은 이름을 보이도록 여기 한 곳에서 정한다.
+    static DisplayName(action) {
+        this._EnsureInitialized()
+        norm := this.NormalizeName(action)
+        if (norm == "")
+            norm := "forward"
+        if this._actions.Has(norm) && HasProp(this._actions[norm], "Label")
+            return this._actions[norm].Label
+        return norm
+    }
+
+    ; 받는 사람 · 참조를 **실제로 쓰는** 동작인가. 전달뿐이다 (빈 값은 전달).
+    ; 전달이 아닌 행에 결재 단계의 수신자를 보여주면 "상용구를 넣으면 이 사람들에게
+    ; 간다" 고 읽는다. 그런 일은 없다. 설정 창과 미리보기가 이 규칙을 같이 쓴다.
+    static UsesRecipients(action) {
+        norm := this.NormalizeName(action)
+        return (norm == "" || norm == "forward")
+    }
+
+    ; 본문을 실제로 쓰는 동작인가 (전달 본문 / 삽입할 상용구)
+    static UsesBody(action) {
+        norm := this.NormalizeName(action)
+        return (norm == "" || norm == "forward" || norm == "pastesnippet")
+    }
+
     ; 메뉴 행에 정의된 액션 이름 결정 (기본값: "forward")
     static ActionForRow(menuRow) {
         this._EnsureInitialized()

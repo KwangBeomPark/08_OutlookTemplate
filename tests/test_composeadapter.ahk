@@ -20,6 +20,9 @@
 #Include ..\src\infra\CsvStore.ahk
 #Include ..\src\infra\WindowDriver.ahk
 ; 가짜 설정이 실제 프리셋 표(SettingsStore.Presets)를 쓴다 - 숫자를 베껴 두지 않으려고
+; SettingsStore 의 Channel 스키마가 UpdatePlan 의 정의를 읽는다 (먼저 포함해야 한다).
+#Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\app\ComposeAdapter.ahk
