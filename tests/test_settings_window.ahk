@@ -819,10 +819,7 @@ T.Case("★ 발행 뒤에도 저장하지 않은 이 PC 설정은 남는다", "M
 
 ; 저장하지 않은 채 닫으려 하면 묻는다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
 CaseCloseAsksWhenSettingsUnsaved() {
-    src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
-    a := InStr(src, "    _OnClose(*) {")
-    T.True(a > 0, "닫기 처리를 찾지 못했습니다")
-    body := SubStr(src, a, 900)
+    body := FuncBody(MgrCode(), "_OnClose(")
     T.Contains(body, "SettingsDirty", "★ 저장하지 않은 설정이 있어도 묻지 않고 닫습니다")
     T.Contains(body, "YesNoCancel", "저장 · 버림 · 취소를 고를 수 없습니다")
 }
@@ -927,10 +924,7 @@ T.Case("★★ 표를 직접 쓰지 않고 발행을 거친다", "MGR-13", CaseN
 
 ; ★ 발행 **전에** 검증이 있어야 한다. 쓸 수 없는 설정을 들여놓으면 앱이 못 뜬다.
 CaseImportChecksBeforePublishing() {
-    src := FileRead(MgrSrc, "UTF-8")
-    pos := InStr(src, "_ImportFromExcel() {")
-    T.True(pos > 0, "읽어오기 경로를 찾지 못했습니다")
-    body := SubStr(src, pos, 2600)
+    body := FuncBody(MgrCode(), "_ImportFromExcel(")
     rPos := InStr(body, "CandidateCheck.Refusal(")
     pPos := InStr(body, "_PublishParts(")
     T.True(rPos > 0, "★ 읽어오기가 쓸 수 있는 설정인지 보지 않습니다")
@@ -938,6 +932,18 @@ CaseImportChecksBeforePublishing() {
     T.True(rPos < pPos, "★ 검사보다 발행이 먼저 나옵니다")
 }
 T.Case("★ 읽어오기는 발행 전에 검사한다", "MGR-13", CaseImportChecksBeforePublishing)
+
+; 한 메서드의 몸 전체. 정의 줄(들여쓰기 4칸 + header)에서 같은 들여쓰기의 닫는 중괄호까지.
+; ★ 못 찾으면 **시험을 실패시킨다.** 글자 수로 자르면 함수가 길어질 때 뒤쪽이 조용히
+;   검사에서 빠지고, 못 찾아도 "없다" 는 검사는 통과해 버린다.
+;   주석에 같은 이름이 나올 수 있으므로 MgrCode() 로 주석을 걷어낸 글을 넘긴다.
+FuncBody(src, header) {
+    at := InStr(src, "`n    " . header)
+    T.True(at > 0, "메서드 정의를 찾지 못했습니다: " . header)
+    endAt := InStr(src, "`n    }", false, at)
+    T.True(endAt > at, "메서드의 끝을 찾지 못했습니다: " . header)
+    return SubStr(src, at, endAt - at)
+}
 
 ; 주석을 걷어낸 소스. ★ 주석에 옛 코드를 인용해 두면, 그 글자를 찾는 검사가
 ;   **주석을 보고 통과하거나 실패한다.** 실제로 이 두 검사가 그렇게 틀렸다.
@@ -959,9 +965,7 @@ MgrCode() {
 ;    **그대로 발행됐다.** 쓸 수 없는 설정이 디스크에 들어가고 그다음 앱이 못 뜬다.
 ;    검토에서 잡았다. 검사는 닫히는 쪽으로 실패해야 한다.
 CaseValidationFailsClosed() {
-    src := MgrCode()
-    pos := InStr(src, "_ImportFromExcel() {")
-    body := SubStr(src, pos, 3200)
+    body := FuncBody(MgrCode(), "_ImportFromExcel(")
 
     ; 삼키는 형태(`try x := ...` 한 줄)가 남아 있으면 안 된다
     T.False(InStr(body, "try refusal :=") > 0
@@ -978,10 +982,7 @@ T.Case("★★ 검사와 차이 계산은 닫히는 쪽으로 실패한다", "MG
 
 ; ★★ 발행은 됐는데 **갈아 끼우기가 실패한** 경우를 "됐다" 로 말하면 안 된다.
 CaseActivationFailureIsReported() {
-    src := MgrCode()
-    pos := InStr(src, "_Publish(files, stage, source, operation, title) {")
-    T.True(pos > 0, "공통 발행을 찾지 못했습니다")
-    body := SubStr(src, pos, 3000)
+    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)")
 
     T.Contains(body, "갈아 끼우지 못했습니다"
         , "★★ 적용이 실패해도 '바로 적용됩니다' 라고 말합니다")
@@ -996,9 +997,7 @@ T.Case("★★ 적용이 실패하면 그렇게 말한다", "MGR-13", CaseActiva
 ;    표가 **참조하는** 본문만 뜬다. 복원이 덮어쓰는 본문 중 참조되지 않는 것은
 ;    되돌릴 자리 없이 사라진다. CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다.
 CaseSnapshotCoversEveryDestination() {
-    src := MgrCode()
-    pos := InStr(src, "_Publish(files, stage, source, operation, title) {")
-    body := SubStr(src, pos, 2000)
+    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)")
     T.True(InStr(body, "this._SnapshotLive(files)") > 0
         , "★★ 덮어쓸 파일 목록을 스냅샷에 넘기지 않습니다."
         . " 표가 참조하지 않는 본문이 되돌릴 자리 없이 덮입니다")
@@ -1019,9 +1018,7 @@ T.Case("★★ 덮어쓸 파일을 전부 스냅샷에 넘긴다", "MGR-13", Cas
 CaseEveryWritePathChecksPending() {
     src := MgrCode()
     ; 본문을 쓰는 유일한 자리
-    pos := InStr(src, "_WriteBodyHtml(full, text, exists")
-    T.True(pos > 0, "본문 쓰기 자리를 찾지 못했습니다")
-    T.True(InStr(SubStr(src, pos, 300), "_BlockedByPending(") > 0
+    T.True(InStr(FuncBody(src, "_WriteBodyHtml(full, text, exists"), "_BlockedByPending(") > 0
         , "★★ 본문 저장이 끝나지 않은 적용을 보지 않습니다."
         . " 나중에 복구가 그 글을 덮어씁니다")
 
@@ -1051,11 +1048,9 @@ CaseEveryWritePathChecksPending() {
     T.False(InStr(src, "EditPath(") > 0, "★★ 메모장으로 여는 호출이 있습니다")
 
     ; 설정을 바꾸는 세 길 + ★ 클립보드 가져오기 (전에 빠져 있던 자리)
-    for name in ["_EditInExcel() {", "_ImportFromExcel() {", "_RestoreSnapshot() {"
-        , "_ImportBodyFromClipboard() {"] {
-        p := InStr(src, name)
-        T.True(p > 0, name . " 을 찾지 못했습니다")
-        T.True(InStr(SubStr(src, p, 260), "_BlockedByPending(") > 0
+    for name in ["_EditInExcel(", "_ImportFromExcel(", "_RestoreSnapshot("
+        , "_ImportBodyFromClipboard("] {
+        T.True(InStr(FuncBody(src, name), "_BlockedByPending(") > 0
             , "★ " . name . " 이 끝나지 않은 적용을 보지 않습니다")
     }
 }
@@ -1066,10 +1061,8 @@ T.Case("★★ 쓰는 길이 전부 끝나지 않은 적용을 본다", "MGR-30"
 ;   그냥 지나가면 "통합문서가 없다" 고 한다. 둘 다 고쳐 둔 것을 찾아 주지 않는다.
 CaseBothWorkbookPathsAdoptTheOldName() {
     src := MgrCode()
-    for name in ["_EditInExcel() {", "_ImportFromExcel() {"] {
-        p := InStr(src, name)
-        T.True(p > 0, name . " 을 찾지 못했습니다")
-        body := SubStr(src, p, 400)
+    for name in ["_EditInExcel(", "_ImportFromExcel("] {
+        body := FuncBody(src, name)
         adopt := InStr(body, "_AdoptLegacyWorkbook(")
         path := InStr(body, "WorkbookService.PathFor(")
         T.True(adopt > 0, "★ " . name . " 이 옛 이름의 통합문서를 챙기지 않습니다")
@@ -1081,11 +1074,7 @@ T.Case("★ 통합문서를 여는 두 길이 옛 이름부터 챙긴다", "MGR-
 ; 읽기만 하는 길은 막지 않는다 (과하게 막는지 확인)
 CaseReadOnlyPathIsNotBlocked() {
     src := MgrCode()
-    pos := InStr(src, "_PreviewBody() {")
-    T.True(pos > 0, "미리 보기를 찾지 못했습니다")
-    ; 함수 몸만 본다 (다음 "    }" 까지). 글자 수로 자르면 바로 아래 주석이 섞여 들어온다
-    endAt := InStr(src, "`n    }", false, pos)
-    body := SubStr(src, pos, (endAt > pos ? endAt - pos : 200))
+    body := FuncBody(src, "_PreviewBody(")
     T.False(InStr(body, "_BlockedByPending(") > 0
         , "미리 보기는 읽기만 하므로 막을 이유가 없습니다")
 }
@@ -1094,9 +1083,7 @@ T.Case("읽기만 하는 길은 막지 않는다", "MGR-30", CaseReadOnlyPathIsN
 ; ★ 막을 때 **무엇을 하라는지** 말해야 한다. 막기만 하면 사람은 갇힌다.
 CaseBlockMessageSaysWhatToDo() {
     src := MgrCode()
-    pos := InStr(src, "_BlockedByPending(what) {")
-    T.True(pos > 0, "막는 자리를 찾지 못했습니다")
-    body := SubStr(src, pos, 1200)
+    body := FuncBody(src, "_BlockedByPending(what)")
     T.Contains(body, "HasPending(", "끝나지 않은 적용을 보지 않습니다")
     T.Contains(body, "다시 켜", "무엇을 하면 되는지 말하지 않습니다")
     T.Contains(body, "덮어쓸 수 있습니다", "왜 막는지 말하지 않습니다")
@@ -1228,10 +1215,7 @@ T.Case("★ 본문 자리 계산은 한 곳뿐이다", "MGR-20", CaseNoHardcoded
 ;   엑셀이 .tsv 로 저장하면 이 PC(ANSI 1252)에서 한글이 영구히 ? 가 된다.
 ;   그것을 피하려고 통합문서로 옮긴 것이므로, 되돌아가는 길을 막아 둔다.
 CaseEditOpensTheWorkbookNotATsv() {
-    src := FileRead(MgrSrc, "UTF-8")
-    pos := InStr(src, "_EditInExcel() {")
-    T.True(pos > 0, "편집하기 경로를 찾지 못했습니다")
-    body := SubStr(src, pos, 2400)
+    body := FuncBody(MgrCode(), "_EditInExcel(")
     T.True(InStr(body, "WorkbookService.PathFor(") > 0,
         "★ 통합문서 자리를 묻지 않습니다")
     T.True(InStr(body, "OpenSpreadsheet(") > 0, "엑셀로 여는 호출이 없습니다")
@@ -1478,16 +1462,13 @@ CaseBothPathsShareOnePublish() {
 
     ; 둘 다 _Publish 하나로 모여야 한다
     for name in ["_PublishParts", "_PublishFiles"] {
-        pos := InStr(src, name . "(parts" ) > 0 ? InStr(src, name . "(parts") : InStr(src, name . "(files")
-        T.True(pos > 0, name . " 정의를 찾지 못했습니다")
-        T.True(InStr(SubStr(src, pos, 400), "this._Publish(") > 0,
+        T.True(InStr(FuncBody(MgrCode(), name . "("), "this._Publish(") > 0,
             "★★ " . name . " 이 공통 발행을 거치지 않습니다")
     }
 
     ; 공통 발행은 반드시 스냅샷 콜백을 넘겨야 한다
-    pPos := InStr(src, "_Publish(files, stage, source, operation, title) {")
-    T.True(pPos > 0, "공통 발행을 찾지 못했습니다")
-    T.True(InStr(SubStr(src, pPos, 900), "_SnapshotLive()") > 0,
+    ; (주석에도 이 이름이 나오므로 주석을 걷어낸 코드에서 본다)
+    T.True(InStr(FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)"), "this._SnapshotLive(") > 0,
         "★★ 발행이 스냅샷을 뜨지 않습니다. 되돌릴 자리 없이 덮어쓰게 됩니다")
 }
 T.Case("★★ 읽어오기와 되돌리기가 같은 발행을 지난다", "MGR-25", CaseBothPathsShareOnePublish)
