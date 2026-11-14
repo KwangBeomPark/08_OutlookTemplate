@@ -8,24 +8,19 @@
   settings folder, and runs the self-test (`--self-test`). It holds no rules of its own: no
   `A_TrayMenu`, no hotkey definitions, no `Send`, no `Run`.
 
-`src/` has nothing else directly under it. Everything else lives in a layer folder, and the
-legacy engine (`Config.ahk`, `MenuBuilder.ahk`, `OutlookForwarder.ahk`, `ActionDispatcher.ahk`,
-`ManagerGui.ahk`, `CsvReader.ahk`, `AtomicSettings.ahk`) and the `src/legacy/` v0.5 archive were
-removed in stage 6. They are still readable in git history, at the commit before that one.
+`src/` has nothing else directly under it. Everything else lives in a layer folder. The old engine
+files and the `src/legacy/` archive were removed; they are still in git history (see CHANGELOG).
 
 ## The Stack (`docs/ARCHITECTURE.md`)
 
-There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` line in an older
-`settings.ini` is preserved as an unknown key and ignored. `ui/MenuPresenter.ahk` owns
-`Win+Shift+Z` and the tray outright.
+There is one engine. A stale `Engine=` line in an older `settings.ini` is kept as an unknown key
+and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
 
 - `src/infra/` (L0, no domain knowledge): `AppPaths.ahk` where the settings folder is and what
   the first run copies into it (it canonicalizes the seed path first — measuring an
   un-canonicalized one truncated every copied filename). Seeding is the **only** way the
-  folder gets populated: 1.1.0 briefly wired a v0.5 INI importer ahead of it, which read the
-  old format wrong and left a config that could not start, so 1.1.1 removed it and two tests
-  keep it out, `CsvStore.ahk` encoding/TSV/atomic
-  writes/backups, `HtmlClipboard.ahk` the Win32 CF_HTML format,
+  folder gets populated; there is no importer for the old formats, and two tests keep it out.
+  `CsvStore.ahk` encoding/TSV/atomic writes/backups, `HtmlClipboard.ahk` the Win32 CF_HTML format,
   `ClipboardService.ahk` clipboard boundary, `WindowDriver.ahk` the single keystroke boundary
   with the never-send guard, `ShellRunner.ahk` the single `Run` boundary (http/https only;
   `RunCommand` refuses without an injected confirmation step; `OpenPath` canonicalizes
@@ -40,9 +35,11 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   publisher as the running exe** — no certificate thumbprint is written down anywhere.
 - `src/domain/` (L1, no I/O, no GUI, no OS): `Models.ahk` row schemas and `RowMapper`,
   `Catalog.ahk` the immutable snapshot and `BuildComposeDraft` merge rules,
-  `ActionRegistry.ahk` the single Validate/Prepare/Execute registry,
-  `EditSession.ahk` every settings edit as a pure operation on a working copy — reference
-  checks, cascading renames, the Outlook recipient-string parser and undo,
+  `ActionRegistry.ahk` the single Validate/Prepare/Execute registry, plus the action names and
+  the rules for which actions use recipients and bodies,
+  `EditSession.ahk` read-only queries over the four tables for the settings screen (which rows
+  sit at a level, where a group or body is used). It changes nothing; the workbook is the only
+  editor,
   `HtmlTidy.ahk` body HTML, pure: `Clean` drops only what does nothing in an email (comments,
   `data-` attributes, meta/script tags, CSS variables and app-only style properties) and keeps the
   formatting; `ToText` turns HTML into text with its line breaks (the plain-text alternative and
@@ -51,14 +48,17 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   content change, lost extra columns, mistakes validation does not block),
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so
   two apps cannot read the same manifest differently),
-  `UpdatePlan.ahk` every judgement about updating — version comparison, channel rules, which
+  `UpdatePlan.ahk` every judgement about updating — version comparison, the channel values
+  (`Off`, `GitHub`) and their old-name aliases (defined only here), which
   asset is ours, whether a manifest may be trusted, when to check again. It is pure, so the
   whole update decision is tested with strings: no network, no signed build.
 - `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini`,
-  `Repository.ahk` format
-  detection plus the in-memory legacy loader, the `OpenDraft`/`SaveDraft` pair that
-  validates before it writes, and `PeekParts`/`BackupHistory`/`PeekBackupParts` which read
-  without committing so a change can be shown before it is accepted,
+  `Repository.ahk` the four-table reader (format check; `Load`/`Reload` validate before they
+  commit; `Parts` and `OpenDraft` give the settings screen its copy; `WriteParts` is the only
+  table writer, and it is handed to `SettingsPublisher` as the stage step; `.csv` is not read),
+  `SettingsPublisher.ahk` writes the four tables together and recovers after an interruption
+  (`pending.tsv` / `applied.tsv`), `WorkbookService.ahk` the Excel workbook path, create and read,
+  `CandidateCheck.ahk` and `SnapshotRestore.ahk` (checks before anything is adopted),
   `UpdateManager.ahk` the order of an update: pick the channel, fetch, then the **one**
   verification chain both channels share — size, SHA-256, then Authenticode. Every boundary is
   injected, so the refusals are tested with fakes. It never writes to `UserSetting` (the last
@@ -69,11 +69,12 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   (registry's Composer contract -> `ComposeService`).
 - `src/ui/` (L3): `MenuPresenter.ahk` the `Win+Shift+Z` state machine and the tray — it is the
   tray's only owner, and the items the old tray had that no screen replaced (open the settings
-  folder, the Windows-startup toggle, About) moved here rather than being dropped — since
-  1.4.1 About is not its own item but the top of the update window (`ℹ 정보 · 업데이트`),
-  `PreviewWindow.ahk` every (level x item) combination with no Outlook involved,
-  `ManagerWindow.ahk` the four-tab settings screen — it only renders and dispatches; the
-  rules live in `EditSession` and `Repository`, so redrawing it changes no behaviour.
+  folder, the Windows-startup toggle, About) moved here rather than being dropped. About is not
+  its own item but the top of the update window (`ℹ 정보 · 업데이트`),
+  `PreviewWindow.ahk` the preview by level, one row per combination (rows are not multiplied by
+  levels, DEC-10), with no Outlook involved,
+  `SettingsWindow.ahk` the four-tab settings screen — it only renders and dispatches; the
+  rules live in `Repository`, `CandidateCheck` and `SettingsPublisher`, so redrawing it changes no behaviour.
   Its settings tab reads labels and bounds from `SettingsStore.Schema` rather than
   repeating them, and Excel reload and backup restore both go through `TableDiff` before
   anything is adopted,
@@ -84,33 +85,22 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   a day" checkbox. The usage text grows with the group names, so its controls are stacked
   from their measured height. Nothing else: since
   1.4.1 there is one public repository to read from, so the source/repository/share/interval
-  fields and the token buttons were removed along with `CredentialStore` and the `LocalShare`
-  channel ("too much", the owner said).
+  fields and the token buttons are not there.
 
-  > ### Re-wired in 1.4.0 — was frozen from 1.1.4 to 1.3.x
-  >
-  > From 1.1.4 the tray item only opened the GitHub releases page, so nothing called
-  > `ShowUpdateWindow`, and on 2026-11-10 the owner froze the updater until the project
-  > had a public repository to download from. 1.4.0 is that repository, so the tray's
-  > **[Update...]** opens `UpdateWindow` again (it falls back to the releases page only
-  > when the updater failed to start).
-  >
-  > What came with the re-wiring: the tray label comes from the root
-  > (`UpdatePlan.TrayLabel`, the presenter still knows no update state); a one-time
-  > "check for new versions?" question (`OfferUpdateCheck`, `UpdateAsked`); an hourly
-  > schedule that only goes to the network when 24 hours have passed; the
-  > installer runs `/SILENT /NOCANCEL /NORESTART /UPDATE=1` and `setup.iss` relaunches the
-  > app; installing waits while the settings window is open (`InstallBlocker`); and an
-  > upgrade keeps the user's current autostart choice instead of the first install's.
-  >
-  > **Treat it as unverified code, not as code that used to work.** It was last exercised
-  > against a real release in 1.1.3. The end-to-end check (signed old build -> signed new
-  > build, `UserSetting` unchanged, app back up afterwards) belongs to install acceptance.
+  > **Update path: unverified end to end.** The tray's **[Update...]** opens `UpdateWindow`,
+  > which falls back to the releases page only when the updater failed to start. The tray label
+  > comes from the root (`UpdatePlan.TrayLabel`); the one-time question is `OfferUpdateCheck`;
+  > the hourly schedule (`RunUpdateCheck`) only goes to the network after 24 hours;
+  > `InstallBlocker` holds the install while the settings window is open. The end-to-end check
+  > (signed old build -> signed new build, `UserSetting` unchanged, app back up afterwards)
+  > belongs to install acceptance.
 
-A settings edit therefore travels: `ManagerWindow` (click) -> `EditSession` (judge, mutate the
-working copy) -> `Repository.SaveDraft` (validate, then snapshot the set, then atomic write) ->
-`ApplyManagerChanges` in the root (swap the snapshot the menu and preview read). Nothing is
-written before the validation passes, and opening the window writes nothing at all.
+A settings change therefore travels: `SettingsWindow` (`[엑셀에서 읽어오기]` or a backup restore) ->
+`WorkbookService.ReadCandidate` / `SnapshotRestore.Plan` -> `CandidateCheck` -> `TableDiff` (the
+user confirms) -> `SettingsPublisher.Publish` (the four tables and bodies together, with
+pending/applied records) -> `ApplyManagerChanges` in the root through `OnApplied` (swap the
+snapshot the menu and preview read). Nothing is written before the validation passes, and
+opening the window writes nothing at all.
 
 When the config fails validation at startup there is no longer an older engine to fall back to,
 so the root says what is wrong, offers to open the settings screen to repair it, names the

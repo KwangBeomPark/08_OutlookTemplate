@@ -390,16 +390,7 @@ CaseSpecIniMatchesSchema() {
     doc := SpecIniKeys()
     T.True(doc.Count > 0, "SPEC §5.7 의 ini 예시에서 키를 하나도 읽지 못했습니다")
 
-    ; 1.4.2 에서 스키마에서 뺀 키. SPEC 예시에 아직 남아 있으면 봐 준다 (문서를 고치면 이 목록도 지운다).
-    retired := ["Language", "OutlookProfile"]
     for key, section in doc {
-        skip := false
-        for r in retired {
-            if (StrCompare(r, key, false) = 0)
-                skip := true
-        }
-        if skip
-            continue
         spec := SettingsStore.SpecFor(key)
         T.True(IsObject(spec),
             "★ SPEC §5.7 이 없는 설정을 설명합니다: " . key)
