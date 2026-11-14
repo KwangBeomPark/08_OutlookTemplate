@@ -28,7 +28,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Wszystko jest sprawdzane, a każda zmiana pokazywana *przed* zatwierdzeniem. Jeśli coś jest nie tak, nic się nie zmienia — komunikat wskazuje arkusz i wiersz.
    - Komórki mają format tekstowy, więc `1-2` i zera wiodące nie giną; dodane kolumny są zachowywane; formuły są odrzucane.
    - Cztery tabele są podmieniane razem. Jeśli zostanie to przerwane, program dokończy zmianę przy następnym uruchomieniu, zanim użyje ustawień.
-   - **Automatyczna kopia i przywracanie** (이전 설정으로 되돌리기, w zakładce 일반/Ogólne): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
+   - **Automatyczna kopia i przywracanie** (이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기, w zakładce 일반/Ogólne): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
    - **Treści HTML** edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i przechwytywanie formatowania skopiowanego z Outlooka jednym kliknięciem.
    - **Przekazywanie krok po kroku**: zakładka 일반 (Ogólne) w oknie ustawień pokazuje makro w kolejności działania (otwarcie przekazania → Do → DW → treść → schowek), jeden wiersz na krok z naciskanym klawiszem i własnym czasem oczekiwania — poprawia się tylko krok, który zawodzi.
 4. **Typy akcji**:

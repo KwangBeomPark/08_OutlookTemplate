@@ -26,27 +26,7 @@ SrcPath := A_ScriptDir . "\..\src\infra\ClipboardService.ahk"
 ; 1. 순수 함수
 ; ------------------------------------------------------------------------------
 
-CaseStripHtmlIsStaticAndPure() {
-    T.Equal(ClipboardService.StripHtml("<b>굵은</b> 글씨"), "굵은 글씨")
-    T.Equal(ClipboardService.StripHtml(""), "")
-    ; 두 번 불러도 같다 (순수 함수)
-    T.Equal(ClipboardService.StripHtml("<i>x</i>"), ClipboardService.StripHtml("<i>x</i>"))
-}
-T.Case("StripHtml 은 static 이고 순수하다", "F-120", CaseStripHtmlIsStaticAndPure)
-
-; 현재 동작을 그대로 적어 둔다. 바뀌면 이 테스트가 잡는다.
-;
-; 알려진 한계: <br> 과 </p> 가 **공백 없이** 사라져서 줄이 붙는다.
-;   "안녕<br>하세요"  ->  "안녕하세요"
-; 평문 대체본에서 줄이 단어째로 붙는 셈인데, 이건 기존 HtmlClipboard 의 동작이고
-; 지금도 production 에서 쓰이고 있다. 3b 범위가 아니라 건드리지 않는다.
-; 평문 대체본은 HTML 을 못 받는 수신자에게만 쓰이므로 영향이 작다.
-; 고칠지는 본문 서식 화면(4단계)에서 함께 판단한다.
-CaseStripHtmlKnownLimitation() {
-    T.Equal(ClipboardService.StripHtml("<p>안녕<br>하세요</p>"), "안녕하세요",
-        "StripHtml 동작이 바뀌었습니다. 의도한 변경이면 이 테스트를 갱신하십시오")
-}
-T.Case("StripHtml 의 현재 줄바꿈 처리를 기록한다", "F-120", CaseStripHtmlKnownLimitation)
+; (StripHtml 은 1.4.2 에 domain/HtmlTidy.ToText 로 옮겼다 - 시험은 test_htmltidy.ahk)
 
 ; ------------------------------------------------------------------------------
 ; 2. ★ 이력에 내용이 남지 않아야 한다

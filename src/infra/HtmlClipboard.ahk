@@ -209,22 +209,6 @@ class HtmlClipboard {
         return StrPut(text, "UTF-8") - 1
     }
 
-    static StripHtml(html) {
-        text := RegExReplace(html, "i)<br\s*/?>", "`n")
-        text := RegExReplace(html, "i)</p\s*>", "`n")
-        text := RegExReplace(html, "i)</div\s*>", "`n")
-        text := RegExReplace(html, "is)<style.*?</style>", "")
-        text := RegExReplace(html, "is)<script.*?</script>", "")
-        text := RegExReplace(html, "s)<[^>]+>", "")
-        ; 이중 디코딩 방지를 위해 &amp; 는 가장 마지막에 치환
-        text := StrReplace(text, "&nbsp;", " ")
-        text := StrReplace(text, "&lt;", "<")
-        text := StrReplace(text, "&gt;", ">")
-        text := StrReplace(text, "&quot;", '"')
-        text := StrReplace(text, "&#39;", "'")
-        text := StrReplace(text, "&amp;", "&")
-        text := RegExReplace(text, "[ `t]+\n", "`n")
-        text := RegExReplace(text, "\n{3,}", "`n`n")
-        return Trim(text, " `t`r`n")
-    }
+    ; (StripHtml 은 1.4.2 에 domain/HtmlTidy.ToText 로 옮겼다. 여기 있던 것은 단계마다
+    ;  앞 단계 결과가 아니라 원문을 다시 처리해서 줄바꿈이 사라지고 <style> 글이 남았다.)
 }

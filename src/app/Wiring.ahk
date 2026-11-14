@@ -62,7 +62,7 @@ class BodyLoader {
         html := store.ReadText(path)
         draft.HtmlBody := html
         if (Trim(String(draft.PlainBody)) = "")
-            draft.PlainBody := ClipboardService.StripHtml(html)
+            draft.PlainBody := HtmlTidy.ToText(html)     ; 줄바꿈을 살린 글자만 (1.4.2)
         return true
     }
 

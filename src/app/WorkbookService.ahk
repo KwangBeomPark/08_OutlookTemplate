@@ -398,7 +398,7 @@ class WorkbookService {
                 . " importing this workbook brings the old content back. To keep the"
                 . " restored state, rename this file and press [엑셀에서 편집하기]"
                 . " (Edit in Excel) to create a new one."
-            , "[이전 설정으로 되돌리기] 를 해도 이 통합문서는 그대로입니다. 되돌린 뒤 이것을 읽어오면"
+            , "[이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기] 를 해도 이 통합문서는 그대로입니다. 되돌린 뒤 이것을 읽어오면"
                 . " 되돌리기 전 내용이 다시 들어갑니다. 되돌린 상태를 유지하시려면 이 파일의"
                 . " 이름을 바꿔 두시고 [엑셀에서 편집하기] 로 새로 만드십시오."]
         ]

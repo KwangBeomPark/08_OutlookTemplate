@@ -32,6 +32,7 @@
 #Include domain\ActionRegistry.ahk
 #Include domain\EditSession.ahk
 #Include domain\TableDiff.ahk
+#Include domain\HtmlTidy.ahk
 #Include domain\ReleaseJson.ahk
 #Include domain\UpdatePlan.ahk
 ; --- L2 응용 -------------------------------------------------------------------

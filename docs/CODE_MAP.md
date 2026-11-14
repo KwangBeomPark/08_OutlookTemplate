@@ -28,7 +28,7 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   writes/backups, `HtmlClipboard.ahk` the Win32 CF_HTML format,
   `ClipboardService.ahk` clipboard boundary, `WindowDriver.ahk` the single keystroke boundary
   with the never-send guard, `ShellRunner.ahk` the single `Run` boundary (http/https only;
-  `RunCommand` refuses without an injected confirmation step; `OpenPath`/`EditPath` canonicalize
+  `RunCommand` refuses without an injected confirmation step; `OpenPath` canonicalizes
   the path first and open it only when it is inside the settings folder and really exists),
   `StartupManager.ahk` the Windows startup shortcut,
   `HttpClient.ahk` the only place this app reaches the network — https only, and it turns
@@ -43,6 +43,10 @@ There is one engine. The `Engine` setting is gone (stage 6); a stale `Engine=` l
   `ActionRegistry.ahk` the single Validate/Prepare/Execute registry,
   `EditSession.ahk` every settings edit as a pure operation on a working copy — reference
   checks, cascading renames, the Outlook recipient-string parser and undo,
+  `HtmlTidy.ahk` body HTML, pure: `Clean` drops only what does nothing in an email (comments,
+  `data-` attributes, meta/script tags, CSS variables and app-only style properties) and keeps the
+  formatting; `ToText` turns HTML into text with its line breaks (the plain-text alternative and
+  the import confirm use it); `Readable` breaks long HTML into lines for display only,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
   content change, lost extra columns, mistakes validation does not block),
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so

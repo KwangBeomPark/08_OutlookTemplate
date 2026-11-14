@@ -69,10 +69,6 @@ class MemoryClipboard {
         return this._fragment
     }
 
-    static StripHtml(html) {
-        return RegExReplace(RegExReplace(html, "<[^>]*>", ""), "\s+", " ")
-    }
-
     History {
         get => this._history.Clone()
     }

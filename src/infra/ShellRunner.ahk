@@ -107,13 +107,8 @@ class ShellRunner {
         return "`"" . exe . "`" `"" . file . "`""
     }
 
-    ; 메모장으로 연다. HTML 을 브라우저가 아니라 편집기로 띄우기 위한 것이고,
-    ; 내용이 실행되지 않는다는 점에서도 안전한 선택이다.
-    EditPath(path, allowedRoot) {
-        full := this._SafeFull(path, allowedRoot)
-        this._Run("notepad.exe `"" . full . "`"")
-        return full
-    }
+    ; (EditPath - 메모장으로 열기 - 는 1.4.2 에 지웠다. 부르던 [편집기로 열기] 가
+    ;  자동 백업 없이 파일을 바꾸게 했다.)
 
     HasConfirm => IsObject(this._confirmFn)
 

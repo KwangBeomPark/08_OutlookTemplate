@@ -20,6 +20,7 @@
 #Include ..\src\infra\WindowDriver.ahk
 #Include ..\src\infra\ShellRunner.ahk
 #Include ..\src\domain\Models.ahk
+#Include ..\src\domain\HtmlTidy.ahk
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\app\ComposeAdapter.ahk
@@ -394,7 +395,8 @@ CaseRunCommandRejectsEmpty() {
 }
 T.Case("빈 명령은 거부한다", "F-174", CaseRunCommandRejectsEmpty)
 
-; --- OpenPath / EditPath: 설정 화면이 본문 HTML 과 설정 폴더를 열 때 쓰는 길 ---
+; --- OpenPath: 설정 화면이 본문 HTML 과 설정 폴더를 열 때 쓰는 길 ---
+; (EditPath - 메모장으로 열기 - 는 1.4.2 에 지웠다. 자동 백업 없이 파일을 바꾸는 길이었다)
 ; bodies_current.tsv 에 적힌 아무 경로나 열 수 있으면 OpenUrl 을 막은 뜻이 없어진다.
 
 CaseOpenPathAcceptsInside() {
@@ -447,30 +449,11 @@ CaseOpenPathNeedsRoot() {
 }
 T.Case("OpenPath 는 허용 폴더 없이는 아무것도 열지 않는다", "F-177", CaseOpenPathNeedsRoot)
 
-CaseEditPathUsesNotepad() {
-    log := RunLog()
-    sh := ShellRunner("", ObjBindMethod(log, "Take"))
-    dir := T.TempDir()
-    FileAppend("x", dir . "\a.html", "UTF-8")
-
-    sh.EditPath(dir . "\a.html", dir)
-    T.Equal(log.Targets.Length, 1)
-    T.Contains(log.Targets[1], "notepad.exe")
-    T.Contains(log.Targets[1], "a.html")
-    ; 브라우저가 아니라 편집기로 띄운다. HTML 이 실행되지 않는다
-    T.False(InStr(log.Targets[1], "http") > 0, "편집기 대신 주소를 열었습니다")
+; ★ 메모장으로 여는 길은 없다 (1.4.2)
+CaseNoEditPath() {
+    T.False(HasMethod(ShellRunner(""), "EditPath"), "★ 지운 EditPath 가 남아 있습니다")
 }
-T.Case("EditPath 는 메모장으로 띄운다", "F-177", CaseEditPathUsesNotepad)
-
-CaseEditPathRejectsEscape() {
-    log := RunLog()
-    sh := ShellRunner("", ObjBindMethod(log, "Take"))
-    dir := T.TempDir()
-    T.Throws(() => sh.EditPath("C:\Windows\System32\drivers\etc\hosts", dir), "",
-        "설정 폴더 밖을 편집기로 열었습니다")
-    T.Equal(log.Targets.Length, 0, "★ 거부해야 하는 경로를 열었습니다")
-}
-T.Case("★ EditPath 도 설정 폴더를 벗어나면 거부한다", "F-177", CaseEditPathRejectsEscape)
+T.Case("★ 메모장으로 여는 길은 없다", "F-177", CaseNoEditPath)
 
 ; ==============================================================================
 ; 6. 전체 경로 - 레지스트리가 브리지와 ShellRunner 에 제대로 닿는가

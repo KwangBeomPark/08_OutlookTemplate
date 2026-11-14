@@ -466,17 +466,21 @@ class SettingsWindow {
 
         ; ★ 본문 **표**는 읽기 전용이다 (통합문서의 bodies 시트에서 고친다).
         ;   그런데 **본문 글(HTML)은 통합문서에 들어가지 않는다** - 파일이기 때문이다.
-        ;   그래서 아래 네 버튼은 **반드시 남는다.** 이것까지 없애면 본문을 고칠 길이
-        ;   아예 사라진다.
+        ;   그래서 아래 세 버튼(미리 보기 · HTML 직접 수정 · 서식 가져오기)은 **반드시
+        ;   남는다.** 이것까지 없애면 본문을 고칠 길이 아예 사라진다.
+        ;
+        ; ★ 1.4.2: [편집기로 열기](메모장)를 뺐다. 사장님이 [HTML 직접 수정] 과 무엇이
+        ;   다른지 모르겠다고 하셨다. 다른 점은 하나였는데 나쁜 쪽이었다 - 메모장은 앱
+        ;   모르게 저장하므로 **자동 백업이 남지 않고** 인코딩도 확인되지 않는다.
+        ;   [HTML 직접 수정] 은 _WriteBodyHtml 을 지나 백업 · 원자적 쓰기를 거친다.
         this._lvBody := g.Add("ListView", "x25 y46 w910 h404 Grid -Multi ReadOnly",
             ["본문 ID", "이름", "HTML 파일", "쓰임", "상태"])
 
         this._Btn(g, "x25 y470 w140 h28", "미리 보기 (브라우저)", (*) => this._PreviewBody())
         this._Btn(g, "x169 y470 w110 h28", "HTML 직접 수정", (*) => this._EditBodyHtml())
-        this._Btn(g, "x283 y470 w110 h28", "편집기로 열기", (*) => this._EditBodyFile())
-        this._Btn(g, "x397 y470 w220 h28", Chr(0x2605) . " Outlook 서식 그대로 가져오기",
+        this._Btn(g, "x283 y470 w220 h28", Chr(0x2605) . " Outlook 서식 그대로 가져오기",
             (*) => this._ImportBodyFromClipboard())
-        this._Btn(g, "x621 y470 w110 h28", "설정 폴더 열기", (*) => this._OpenDataDir())
+        this._Btn(g, "x507 y470 w110 h28", "설정 폴더 열기", (*) => this._OpenDataDir())
 
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y506 w910 h100",
@@ -538,6 +542,12 @@ class SettingsWindow {
     ; 자동 백업 묶음은 탭 아래쪽에 둔다. 표가 짧아도 이 위로는 올라오지 않는다 -
     ; 전달 동작과 붙어 있으면 한 묶음처럼 보인다 (사장님 지적).
     static BackupTop := 524
+
+    ; 자동 백업 묶음의 이름과 되돌리기 버튼 (1.4.2, 사장님 제안). 무엇이 되돌아가는지
+    ; 이름에 적는다 - "이전 설정" 이라고만 하면 이 PC 설정까지 돌아가는 것처럼 읽힌다.
+    ; ★ 탭 이름(메뉴 구성 · 수신자 그룹 · 이메일 본문)과 같은 말을 쓴다.
+    static BackupTitle := "메뉴 구성, 수신자 그룹, 이메일 본문 자동 백업"
+    static RestoreLabel := "이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기"
 
     _BuildTabGeneral(g) {
         this._tab.UseTab(4)
@@ -785,15 +795,16 @@ class SettingsWindow {
     ; 자동 백업 - 팀이 같이 쓰는 표 네 장과 본문을 덮어쓰기 직전마다 남긴 것
     _BuildBackupSection(g, y) {
         g.Add("Text", "x25 y" . y . " w910 h1 0x10")
-        this._SectionTitle(g, 25, y + 10, "자동 백업")
+        ; 무엇을 백업하는지 이름에 적는다 (사장님 제안) - 이 PC 설정은 들어가지 않는다
+        this._SectionTitle(g, 25, y + 10, SettingsWindow.BackupTitle)
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y" . (y + 34) . " w910 h34",
             "설정 표 네 장과 본문을 덮어쓰기 직전마다(엑셀에서 읽어오기 · 본문 저장 · 되돌리기) 자동으로 한 벌씩 남깁니다."
             . " 최근 " . SettingsWindow.SnapshotKeep . "벌을 보관합니다. 이 PC 설정(settings.ini)은 들어가지 않습니다.`n"
             . "되돌리기는 누르는 즉시 실행되며, 되돌리기 직전의 설정도 한 벌 남깁니다.")
         g.SetFont("s9 c000000")
-        this._Btn(g, "x25 y" . (y + 74) . " w180 h28", "이전 설정으로 되돌리기", (*) => this._RestoreSnapshot())
-        this._Btn(g, "x211 y" . (y + 74) . " w160 h28", "자동 백업 폴더 열기", (*) => this._OpenSnapshotsFolder())
+        this._Btn(g, "x25 y" . (y + 74) . " w340 h28", SettingsWindow.RestoreLabel, (*) => this._RestoreSnapshot())
+        this._Btn(g, "x371 y" . (y + 74) . " w160 h28", "자동 백업 폴더 열기", (*) => this._OpenSnapshotsFolder())
     }
 
     _SectionTitle(g, x, y, text) {
@@ -1110,17 +1121,6 @@ class SettingsWindow {
         this._RunShell((sh) => sh.OpenPath(full, this._dataDir))
     }
 
-    _EditBodyFile() {
-        ; ★ 바깥 편집기는 우리 모르게 저장한다. 그래서 **띄우기 전에** 막는다 -
-        ;   띄운 뒤에는 그 저장을 되돌릴 방법이 없다.
-        if this._BlockedByPending("본문을 편집기로 여는 것")
-            return
-        full := this._SelectedBodyFile()
-        if (full = "")
-            return
-        this._RunShell((sh) => sh.EditPath(full, this._dataDir))
-    }
-
     ; ==========================================================================
     ; ★★ 하던 일이 끝나지 않았으면 아무것도 바꾸지 않는다
     ;
@@ -1194,7 +1194,7 @@ class SettingsWindow {
         ed := g.Add("Edit", "x12 y32 w800 h420 Multi WantReturn WantTab +HScroll", text)
         g.SetFont("s8 c707070", "Segoe UI")
         g.Add("Text", "x12 y460 w800 h30",
-            "글자만 다룹니다." . (exists ? " 저장하기 전에 presets\_snapshots 에 한 벌을 남깁니다." : "")
+            "글자만 다룹니다." . (exists ? " 저장하기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
             . " 서식을 크게 바꾸실 거면 [" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 가 훨씬 쉽습니다.")
         g.SetFont("s9 c000000", "Segoe UI")
         ok := g.Add("Button", "x612 y494 w100 h30", "저장")
@@ -1283,6 +1283,36 @@ class SettingsWindow {
         }
     }
 
+    ; [★ Outlook 서식 그대로 가져오기] 의 확인 창에 보여줄 글. 순수 함수 (시험이 직접 부른다).
+    ;
+    ; 구성 (1.4.2, 사장님과 정했다) - 읽기 쉬운 것이 위, 확인용 원문이 아래:
+    ;   어느 본문 · 파일 · 백업 · 걸러낸 것
+    ;   ① 지금 본문 (글자만)   ② 바뀔 본문 (글자만)
+    ;   ③ 지금 HTML (파일 그대로)   ④ 저장될 HTML (걸러낸 뒤, 실제로 저장되는 그대로)
+    ;
+    ; HTML 은 보통 한 줄로 길게 온다. HtmlTidy.Readable 이 **보여주기만** 줄을 바꾼다.
+    ;   currentHtml : 지금 파일 내용 ("" 이면 새 파일이거나 읽지 못했다 - currentNote 가 말한다)
+    ;   saveDoc     : 실제로 저장될 문서 (걸러낸 HTML + 머리)
+    ;   removed     : HtmlTidy.Clean 의 결과 (걸러낸 개수)
+    static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "") {
+        rule := "━━━━━━━━━━━━━━━━━━━━"
+        gone := IsObject(removed) ? HtmlTidy.RemovedText(removed) : ""
+        head := bid . " (" . name . ") 의 본문을 " . (exists ? "덮어씁니다." : "새로 만듭니다.")
+            . "`n파일: " . full
+            . (exists ? "`n덮어쓰기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
+            . "`n걸러낸 것: " . (gone = "" ? "없음" : gone . " (서식은 그대로입니다)")
+            . "`n(HTML 의 줄바꿈은 읽기 쉽게 넣은 것입니다. 저장되는 내용은 ④ 그대로입니다)"
+
+        curText := exists ? (currentNote != "" ? currentNote : HtmlTidy.ToText(currentHtml)) : "(새 파일입니다)"
+        curHtml := exists ? (currentNote != "" ? currentNote : HtmlTidy.Readable(currentHtml)) : "(새 파일입니다)"
+
+        return head
+            . "`n`n" . rule . " ① 지금 본문 (글자만) " . rule . "`n" . curText
+            . "`n`n" . rule . " ② 바뀔 본문 (글자만) " . rule . "`n" . HtmlTidy.ToText(saveDoc)
+            . "`n`n" . rule . " ③ 지금 HTML (파일 그대로) " . rule . "`n" . curHtml
+            . "`n`n" . rule . " ④ 저장될 HTML (걸러낸 뒤) " . rule . "`n" . HtmlTidy.Readable(saveDoc)
+    }
+
     ; Outlook 에서 복사한 서식을 그대로 HTML 파일로 저장한다. 가장 많이 쓰는 길.
     _ImportBodyFromClipboard() {
         ; ★ 쓰기 직전에도 _WriteBodyHtml 이 한 번 더 막지만, 여기서 먼저 막는다.
@@ -1321,19 +1351,38 @@ class SettingsWindow {
         }
 
         exists := (FileExist(full) != "")
-        msg := bid . " (" . bod.Name . ") 의 본문을 클립보드 내용으로 "
-            . (exists ? "**덮어씁니다**" : "새로 만듭니다") . "."
-            . "`n`n파일: " . full
-            . "`n가져올 길이: " . StrLen(html) . "자"
-            . (exists ? "`n`n저장하기 전에 presets\_snapshots 에 한 벌을 남깁니다." : "")
-        if (MsgBox(msg, "Outlook 서식 가져오기", "YesNo Icon? Default2") != "Yes")
-            return
+
+        ; ★ 메일에서 아무 일도 하지 않는 것만 걸러낸다 (HtmlTidy.Clean, 1.4.2). 웹 · 전자 앱에서
+        ;   복사하면 화면용 계산값(CSS 변수 · 앱 전용 속성 · data-)이 통째로 딸려 온다.
+        ;   서식(나머지 style · class)은 그대로다 - 버튼 이름이 "서식 그대로" 다.
+        tidy := HtmlTidy.Clean(html)
 
         ; 머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다 (SPEC §6.3)
         doc := "<!DOCTYPE html>`n<html><head>`n"
             . "<meta http-equiv=`"X-UA-Compatible`" content=`"IE=edge`">`n"
             . "<meta charset=`"utf-8`">`n</head>`n<body>`n"
-            . html . "`n</body></html>`n"
+            . tidy.Html . "`n</body></html>`n"
+
+        ; 지금 파일. 인코딩이 확실하지 않으면 읽지 않는다 - 보여주지 못한다고 말하고 넘어간다
+        ; (덮어쓰기는 할 수 있다. 덮어쓰기 전에 자동 백업이 그 파일을 그대로 남긴다).
+        currentHtml := ""
+        currentNote := ""
+        if exists {
+            try {
+                currentHtml := CsvStore.ReadText(full)
+            } catch as err {
+                currentNote := "(지금 파일을 읽지 못해 보여 드릴 수 없습니다: " . err.Message . ")"
+            }
+        }
+
+        ; ★ 무엇이 무엇으로 바뀌는지 **전과 후를** 보여주고 묻는다 (1.4.2, 사장님 제안).
+        ;   전에는 파일 이름과 글자 수만 보여줘서, 클립보드에 무엇이 들어 있는지 모르는 채로
+        ;   [예] 를 눌러야 했다. 긴 글을 자르지 않는 창(_AskLongConfirm, 기본 [아니오])을
+        ;   크게 띄운다.
+        if !this._AskLongConfirm("Outlook 서식 가져오기"
+            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote)
+            , 940, 560)
+            return
 
         ; ★★ **_WriteBodyHtml 을 지난다.** 전에는 여기서 폴더 만들기·스냅샷·원자적
         ;    쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending 관문만 빠져 있었다.
@@ -1583,23 +1632,27 @@ class SettingsWindow {
 
     ; 긴 글을 보여주고 예/아니오를 받는다. MsgBox 는 긴 목록을 자르므로 창을 쓴다.
     ; 테스트는 _confirm 을 주입해 창 없이 답한다 (MGR-22).
-    _AskLongConfirm(title, body) {
+    ; w · h 는 글 칸의 크기다 (기본 740 x 400). 서식 가져오기처럼 길면 키워서 부른다.
+    _AskLongConfirm(title, body, w := 740, h := 400) {
         if IsObject(this._confirm)
             return this._confirm.Call(body, title) ? true : false
         answer := false
         g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
         g.SetFont("s9", "Consolas")
-        g.Add("Edit", "x12 y12 w740 h400 ReadOnly Multi -Wrap +HScroll", body)
+        g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
         g.SetFont("s9", "Segoe UI")
-        ok := g.Add("Button", "x532 y422 w110 h30", "예, 반영한다")
-        no := g.Add("Button", "x652 y422 w100 h30 +Default", "아니오")
+        ok := g.Add("Button", "x" . (w - 208) . " y" . (h + 22) . " w110 h30", "예, 반영한다")
+        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", "아니오")
         ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
         no.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
 
         this._gui.Opt("+Disabled")
-        g.Show("w764 h464")
+        g.Show("w" . (w + 24) . " h" . (h + 64))
+        ; 처음 초점은 [아니오] 에 둔다. 글 칸이 초점을 받으면 글 전체가 선택된 채(파랗게)
+        ; 열려 읽기 어렵다 - 서식 가져오기 확인 창을 미리 볼 때 찾았다. Enter 도 [아니오] 다.
+        try no.Focus()
         WinWaitClose("ahk_id " . g.Hwnd)
         this._gui.Opt("-Disabled")
         try WinActivate("ahk_id " . this._gui.Hwnd)
@@ -1793,7 +1846,7 @@ class SettingsWindow {
         for w in got.Parts.Warnings
             body .= "`n★ " . w
         body .= "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 자동 백업으로"
-            . " 한 벌 남깁니다. 잘못 들어갔으면 [일반] 탭의 [이전 설정으로 되돌리기] 로 돌아갈 수 있습니다."
+            . " 한 벌 남깁니다. 잘못 들어갔으면 [일반] 탭의 [" . SettingsWindow.RestoreLabel . "] 로 돌아갈 수 있습니다."
 
         if !this._AskLongConfirm("엑셀에서 읽어오기", body)
             return
@@ -1823,7 +1876,7 @@ class SettingsWindow {
         labels := []
         for one in sets
             labels.Push(SettingsWindow.StampText(one.Stamp))
-        pick := this._AskChoice("이전 설정으로 되돌리기"
+        pick := this._AskChoice(SettingsWindow.RestoreLabel
             , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)" . "`n"
             . "읽어오기 · 본문 저장 · 되돌리기 직전마다 자동으로 남긴 설정입니다.", labels, 1)
         if (pick = 0)
@@ -1839,7 +1892,7 @@ class SettingsWindow {
             return
         }
 
-        if !this._AskLongConfirm("이전 설정으로 되돌리기"
+        if !this._AskLongConfirm(SettingsWindow.RestoreLabel
             , SettingsWindow.StampText(sets[pick].Stamp) . " 로 되돌립니다." . "`n`n"
             . SnapshotRestore.Summary(plan) . "`n`n"
             . "되돌리기 직전의 설정도 자동 백업으로 한 벌 남깁니다.")
@@ -1849,7 +1902,7 @@ class SettingsWindow {
         src["kind"] := "snapshot"
         src["path"] := SettingsPublisher.Relative(this._dataDir, sets[pick].Path)
         this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore"
-            , "이전 설정으로 되돌리기")
+            , SettingsWindow.RestoreLabel)
     }
 
     ; ==========================================================================

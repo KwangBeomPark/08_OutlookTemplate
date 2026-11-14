@@ -29,6 +29,7 @@
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
+#Include ..\src\domain\HtmlTidy.ahk
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\domain\WorkbookSchema.ahk
@@ -532,7 +533,7 @@ CaseBackupLivesInGeneralTabAlways() {
     try {
         for mw in [with.W, without] {
             all := ButtonTexts(mw)
-            T.True(HasText(all, "이전 설정으로 되돌리기"), "★ [이전 설정으로 되돌리기] 가 없습니다")
+            T.True(HasText(all, SettingsWindow.RestoreLabel), "★ [" . SettingsWindow.RestoreLabel . "] 가 없습니다")
             T.True(HasText(all, "자동 백업 폴더 열기"), "[자동 백업 폴더 열기] 가 없습니다")
             for t2 in all
                 T.False(InStr(t2, "스냅샷") > 0, "★ 버튼에 '스냅샷' 이 남아 있습니다: " . t2)
@@ -546,6 +547,105 @@ CaseBackupLivesInGeneralTabAlways() {
     }
 }
 T.Case("★ 자동 백업은 [일반] 탭에 언제나 있다", "MGR-32", CaseBackupLivesInGeneralTabAlways)
+
+; ★ 1.4.2: 무엇을 백업하고 되돌리는지 이름에 적는다 (사장님 제안). "이전 설정" 이라고만
+;   하면 이 PC 설정까지 돌아가는 것처럼 읽힌다. 탭 이름과 같은 말을 쓴다.
+;   본문 탭에는 [편집기로 열기] 가 없다 - [HTML 직접 수정] 과 달리 백업 없이 저장했다.
+CaseBackupNamesWhatItCovers() {
+    for word in ["메뉴 구성", "수신자 그룹", "이메일 본문"] {
+        T.Contains(SettingsWindow.RestoreLabel, word, "되돌리기 버튼이 " . word . " 을 말하지 않습니다")
+        T.Contains(SettingsWindow.BackupTitle, word, "자동 백업 제목이 " . word . " 을 말하지 않습니다")
+    }
+    h := OpenWindowWithSettings(NewDataDir())
+    try {
+        all := ButtonTexts(h.W)
+        T.False(HasText(all, "편집기로 열기"), "★ [편집기로 열기] 가 남아 있습니다")
+        T.True(HasText(all, "HTML 직접 수정"), "본문을 고칠 버튼이 없습니다")
+        T.False(HasText(all, "이전 설정으로 되돌리기"), "옛 버튼 이름이 남아 있습니다")
+    } finally {
+        h.W.Destroy()
+    }
+}
+T.Case("★ 자동 백업과 되돌리기는 무엇을 다루는지 말한다", "MGR-32", CaseBackupNamesWhatItCovers)
+
+; ★ 1.4.2: [★ Outlook 서식 그대로 가져오기] 는 **전과 후를** 보여주고 묻는다 (사장님과 정했다).
+;   ① 지금 본문(글자만) ② 바뀔 본문(글자만) ③ 지금 HTML ④ 저장될 HTML(걸러낸 뒤).
+;   길이는 보여주지 않는다 - 판단에 쓸모가 없었다. 걸러낸 것은 무엇을 몇 개인지 말한다.
+CaseImportPreviewShowsBeforeAndAfter() {
+    cur := "<!DOCTYPE html><html><head><meta charset=`"utf-8`"></head><body><p>옛 인사</p></body></html>"
+    raw := '<p data-x="1" style="color:#333; --v:1">새 인사</p><p>둘째 줄</p>'
+    tidy := HtmlTidy.Clean(raw)
+    doc := "<!DOCTYPE html>`n<html><head>`n</head>`n<body>`n" . tidy.Html . "`n</body></html>`n"
+    txt := SettingsWindow.ImportPreviewText("BODY1", "결재 본문", "C:\x\bodies\a.html", true, cur, doc, tidy)
+
+    ; 순서: ① → ② → ③ → ④
+    p1 := InStr(txt, "① 지금 본문"), p2 := InStr(txt, "② 바뀔 본문")
+    p3 := InStr(txt, "③ 지금 HTML"), p4 := InStr(txt, "④ 저장될 HTML")
+    T.True(p1 > 0 && p1 < p2 && p2 < p3 && p3 < p4, "★ 네 칸이 정한 순서가 아닙니다")
+
+    ; ① 지금 글자 · ② 바뀔 글자 (줄바꿈이 살아 있다)
+    T.True(InStr(SubStr(txt, p1, p2 - p1), "옛 인사") > 0, "① 에 지금 본문 글이 없습니다")
+    T.True(InStr(SubStr(txt, p2, p3 - p2), "새 인사`n둘째 줄") > 0, "★ ② 에 바뀔 글이 줄바꿈과 함께 없습니다")
+    ; ③ 지금 HTML 원문 · ④ 저장될(걸러낸) HTML 원문
+    T.True(InStr(SubStr(txt, p3, p4 - p3), "<p>옛 인사</p>") > 0, "③ 에 지금 HTML 이 없습니다")
+    four := SubStr(txt, p4)
+    T.True(InStr(four, '<p style="color:#333">새 인사</p>') > 0, "★ ④ 가 걸러낸 뒤의 HTML 이 아닙니다")
+    T.False(InStr(four, "data-x") > 0, "④ 에 걸러낸 것이 남아 있습니다")
+
+    T.Contains(txt, "덮어씁니다")
+    T.Contains(txt, "자동 백업")
+    T.Contains(txt, "걸러낸 것: data- 속성 1개", "★ 무엇을 걸러냈는지 말하지 않습니다")
+    T.False(InStr(txt, "길이:") > 0, "뺀 길이 줄이 남아 있습니다")
+    T.False(InStr(txt, "presets\_snapshots") > 0, "옛 폴더 이름을 화면에 보입니다")
+
+    ; 새 파일이면 ① ③ 은 "(새 파일입니다)"
+    fresh := SettingsWindow.ImportPreviewText("B", "n", "f", false, "", doc, tidy)
+    T.Contains(fresh, "새로 만듭니다")
+    T.Contains(fresh, "(새 파일입니다)")
+    ; 걸러낼 것이 없으면 "없음"
+    clean := HtmlTidy.Clean("<p>a</p>")
+    T.Contains(SettingsWindow.ImportPreviewText("B", "n", "f", false, "", "<p>a</p>", clean), "걸러낸 것: 없음")
+}
+T.Case("★ 서식 가져오기는 전과 후를 보여준다", "MGR-33", CaseImportPreviewShowsBeforeAndAfter)
+
+class FakeHtmlClip {
+    Html := ""
+    __New(html) {
+        this.Html := html
+    }
+    GetHtmlFragment() {
+        return this.Html
+    }
+}
+
+; 실제 버튼 길을 지나게 해 본다: 확인 창에 클립보드 HTML 이 들어가고, [아니오] 면
+; 파일은 그대로다.
+CaseImportAsksWithHtmlAndNoKeepsFile() {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    seen := []
+    mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: FakeHtmlClip("<p>새 본문 <i>서식</i></p>")
+        , Shell: "", OnApplied: "", Confirm: (body, title) => (seen.Push(body), false) })
+    try {
+        mw.Show(false)
+        bid := mw._SelectedBodyId()
+        T.True(bid != "", "본문이 골라져 있지 않습니다")
+        bod := mw._ses.Bodies[mw._ses.BodyIndexById(bid)]
+        full := mw._BodyFullPath(bod.FileName)
+        before := FileExist(full) ? FileRead(full, "UTF-8") : ""
+
+        mw._ImportBodyFromClipboard()
+        T.Equal(seen.Length, 1, "★ 덮어쓰기 전에 묻지 않았습니다")
+        T.Contains(seen[1], "<p>새 본문 <i>서식</i></p>", "★ 확인 창에 클립보드 HTML 이 없습니다")
+        T.Contains(seen[1], "① 지금 본문", "확인 창이 전후 구성이 아닙니다")
+        after := FileExist(full) ? FileRead(full, "UTF-8") : ""
+        T.Equal(after, before, "★ [아니오] 를 했는데 파일이 바뀌었습니다")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ 확인 창에 클립보드 HTML 이 나오고, [아니오] 면 그대로다", "MGR-33", CaseImportAsksWithHtmlAndNoKeepsFile)
 
 ; ★ 전달 동작은 매크로가 실제로 도는 순서대로 위에서 아래로 놓인다 (ComposeAdapter):
 ;   전달 키 · 창 열림 대기 → 붙여넣기 대기 → 확정 대기 → 칸 이동 대기 →
@@ -886,10 +986,10 @@ CaseEveryWritePathChecksPending() {
         . " _WriteBodyHtml 하나여야 합니다 - 다른 자리는 pending 관문을 지나지"
         . " 않습니다")
 
-    ; 바깥 편집기는 우리 모르게 저장하므로 **띄우기 전에** 막아야 한다
-    ePos := InStr(src, "_EditBodyFile() {")
-    T.True(InStr(SubStr(src, ePos, 300), "_BlockedByPending(") > 0
-        , "★★ 바깥 편집기를 막지 않습니다. 띄운 뒤에는 그 저장을 되돌릴 수 없습니다")
+    ; ★ 1.4.2: 바깥 편집기(메모장)로 여는 길은 없다. 그 길은 앱 모르게 저장해서
+    ;   자동 백업도 pending 관문도 지나지 않았다. 본문은 [HTML 직접 수정] 으로만 고친다.
+    T.False(InStr(src, "_EditBodyFile() {") > 0, "★★ 바깥 편집기로 여는 길이 다시 생겼습니다")
+    T.False(InStr(src, "EditPath(") > 0, "★★ 메모장으로 여는 호출이 있습니다")
 
     ; 설정을 바꾸는 세 길 + ★ 클립보드 가져오기 (전에 빠져 있던 자리)
     for name in ["_EditInExcel() {", "_ImportFromExcel() {", "_RestoreSnapshot() {"
@@ -924,7 +1024,10 @@ CaseReadOnlyPathIsNotBlocked() {
     src := MgrCode()
     pos := InStr(src, "_PreviewBody() {")
     T.True(pos > 0, "미리 보기를 찾지 못했습니다")
-    T.False(InStr(SubStr(src, pos, 200), "_BlockedByPending(") > 0
+    ; 함수 몸만 본다 (다음 "    }" 까지). 글자 수로 자르면 바로 아래 주석이 섞여 들어온다
+    endAt := InStr(src, "`n    }", false, pos)
+    body := SubStr(src, pos, (endAt > pos ? endAt - pos : 200))
+    T.False(InStr(body, "_BlockedByPending(") > 0
         , "미리 보기는 읽기만 하므로 막을 이유가 없습니다")
 }
 T.Case("읽기만 하는 길은 막지 않는다", "MGR-30", CaseReadOnlyPathIsNotBlocked)
