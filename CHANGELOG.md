@@ -2,7 +2,9 @@
 
 All notable changes to Outlook Template are documented here.
 
-## 다음 판 — 아직 내지 않음
+## 1.4.2 — 서식 가져오기 전후 비교 · 저장 안 한 설정 보존
+
+릴리즈 노트: [docs/release-notes/v1.4.2.md](docs/release-notes/v1.4.2.md)
 
 - 되돌리기 버튼 이름이 **[이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기]** 로, 묶음 이름이 **메뉴 구성, 수신자 그룹, 이메일 본문 자동 백업**
   로 바뀌었습니다. "이전 설정" 이라고만 하면 이 PC 설정(전달 동작)까지 돌아가는 것처럼 읽혔습니다 —
