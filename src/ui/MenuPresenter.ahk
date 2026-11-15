@@ -13,7 +13,7 @@
 class MenuPresenter {
     static HotkeyName := "+#z"
 
-    ; --- 비공개 필드 (변수 이름에 타입 이름을 쓰지 않는다: ARCHITECTURE §5-2) ---
+    ; --- 비공개 필드 (변수 이름에 타입 이름을 쓰지 않는다: ARCHITECTURE.md §5 의 2번) ---
     _cat := ""
     _cbs := ""
     _installed := false

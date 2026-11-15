@@ -15,7 +15,7 @@
 ;
 ; 쓰는 쪽: src/app/Repository.ahk (OpenDraft), src/ui/SettingsWindow.ahk
 ;
-; ★ 이름 충돌 주의 (ARCHITECTURE.md §5-2)
+; ★ 이름 충돌 주의 (ARCHITECTURE.md §5 의 2번)
 ;   AHK v2 는 변수명과 클래스명이 같은 이름공간이고 대소문자를 구분하지 않는다.
 ;   이 파일은 Catalog 같은 클래스를 직접 부르므로, 지역변수와 매개변수에 그 이름을
 ;   절대 쓰지 않는다. 그래서 아래에서 mrow / lvl / rcpt / bod 를 쓴다.

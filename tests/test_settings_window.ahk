@@ -22,7 +22,7 @@
 #Include ..\src\infra\AppPaths.ahk
 #Include ..\src\infra\CsvStore.ahk
 ; SettingsStore 가 전달 키를 검증할 때 WindowDriver.IsSendKeystroke 를 쓴다.
-; 빼먹으면 #Warn 경고 창이 떠서 테스트가 멈춘다 (ARCHITECTURE.md §5-3).
+; 빼먹으면 #Warn 경고 창이 떠서 테스트가 멈춘다 (ARCHITECTURE.md §2.7).
 #Include ..\src\infra\WindowDriver.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk

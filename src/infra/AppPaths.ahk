@@ -520,7 +520,7 @@ class AppPaths {
                     if FileExist(readme)
                         FileDelete(readme)
                     ; BOM 을 직접 붙이므로 "UTF-8-RAW" 다. "UTF-8" 이면 BOM 이 두 번 들어간다
-                    ; (ARCHITECTURE.md §5-5). AppPaths 는 L0 라 CsvStore 를 쓸 수 없다.
+                    ; (ARCHITECTURE.md §5 의 5번). AppPaths 는 L0 라 CsvStore 를 쓸 수 없다.
                     FileAppend(Chr(0xFEFF) . this.SnapshotsReadmeText(), readme, "UTF-8-RAW")
                 }
             }

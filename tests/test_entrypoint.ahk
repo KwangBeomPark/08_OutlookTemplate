@@ -334,7 +334,7 @@ CaseRootDefinesNoHotkeys() {
 T.Case("★ 조립 루트는 단축키를 정의하지 않는다", "F-163", CaseRootDefinesNoHotkeys)
 
 ; 트레이에서 쓰는 콜백이 전부 배선돼 있는가.
-; 1.0 재작성에서 기능이 조용히 빠진 전례가 있어서(ARCHITECTURE.md §3),
+; 1.0 재작성에서 기능이 조용히 빠진 전례가 있어서(CHANGELOG),
 ; 옛 트레이에 있던 것이 이사 중에 사라지지 않았는지 여기서 못 박는다.
 CaseTrayCallbacksAllWired() {
     body := FuncBody("BuildEngine")

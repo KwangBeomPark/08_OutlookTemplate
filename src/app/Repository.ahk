@@ -33,7 +33,7 @@ class Repository {
     ;   AHK v2 는 변수명과 클래스명이 같은 이름공간이고 대소문자를 구분하지 않으므로
     ;   매개변수 csvStore 가 전역 클래스 CsvStore 를 가려버린다. 그러면 아래 삼항식의
     ;   CsvStore 가 클래스가 아니라 빈 매개변수로 해석되어 this._csv 가 "" 가 된다.
-    ;   (docs/ARCHITECTURE.md §5-2)
+    ;   (docs/ARCHITECTURE.md §5 의 2번)
     __New(dataDir, storeImpl := "") {
         this._dataDir := RTrim(dataDir, "\/")
         ; 생략하면 CsvStore 정적 클래스를 그대로 쓴다 (테스트에서는 가짜를 주입할 수 있다)

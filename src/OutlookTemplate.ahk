@@ -9,7 +9,7 @@
 ;
 ; 6단계부터 엔진은 하나뿐이다. 옛 AppConfig/MenuBuilder/OutlookForwarder/
 ; ManagerGui 경로와 settings.ini 의 Engine 키는 사라졌다. 두 구현을 영구히
-; 유지하지 않는다는 것이 재설계의 전제였다 (ARCHITECTURE.md §3).
+; 유지하지 않는다는 것이 1.0 재설계의 전제였다 (CHANGELOG).
 ; 예전 settings.ini 에 남아 있는 Engine= 줄은 모르는 키로 보존되고 무시된다.
 ; ==============================================================================
 

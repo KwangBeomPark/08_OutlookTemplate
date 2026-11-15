@@ -29,7 +29,7 @@
 class BodyLoader {
     ; prepared: ActionRegistry.Prepare 결과. Draft 가 없으면 아무것도 하지 않는다.
     ; storeImpl: 생략하면 CsvStore 정적 클래스. 테스트는 가짜를 준다.
-    ;   ★ 매개변수 이름을 'csvStore' 로 두면 안 된다 (docs/ARCHITECTURE.md §5-2).
+    ;   ★ 매개변수 이름을 'csvStore' 로 두면 안 된다 (docs/ARCHITECTURE.md §5 의 2번).
     static Fill(prepared, dataDir, storeImpl := "") {
         if (!IsObject(prepared) || !HasProp(prepared, "Draft") || !IsObject(prepared.Draft))
             return false

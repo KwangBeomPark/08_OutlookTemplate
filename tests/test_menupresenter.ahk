@@ -259,7 +259,7 @@ CaseTrayHasNoEngineSwitch() {
 T.Case("트레이에 엔진 전환이 없다", "F-179", CaseTrayHasNoEngineSwitch)
 
 ; ★ 옛 트레이에 있던 것 중 새 화면이 대신하지 않는 것은 그대로 남아 있어야 한다.
-;   1.0 재작성에서 기능이 조용히 빠진 전례가 있다 (ARCHITECTURE.md §3).
+;   1.0 재작성에서 기능이 조용히 빠진 전례가 있다 (CHANGELOG).
 ;   자동 실행 토글과 설정 폴더 열기가 그때 빠지기 쉬운 자리다.
 CaseTrayKeepsEverydayItems() {
     src := FileRead(PresenterSrc, "UTF-8")
