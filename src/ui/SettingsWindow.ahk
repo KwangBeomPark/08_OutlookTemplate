@@ -78,9 +78,10 @@ class SettingsWindow {
         if (!IsObject(ses))
             return out
         no := 0
-        for e in ses.RowsForSeq(seq) {
+        entries := ses.RowsForSeq(seq)
+        for e in entries {
             mrow := e.Row
-            no++
+            no := SettingsWindow.PadNo(A_Index, entries.Length)
             if mrow.IsGroupSeparator {
                 out.Push({ Index: e.Index, No: no, Level1: SettingsWindow.SepText,
                     Level2: "", Action: "", To: "", Cc: "", Body: "",
@@ -143,6 +144,44 @@ class SettingsWindow {
                 Note: e.Row.Note, Enabled: e.Row.IsEnabled })
         }
         return out
+    }
+
+    ; 줄 번호를 0 으로 채운 글자로: 1 -> "01", 전체가 120 줄이면 1 -> "001".
+    ; ★ 목록 머리글을 누르면 글자로 정렬된다. "1, 10, 2" 가 되지 않게 자릿수를 맞춘다.
+    static PadNo(n, total := 0) {
+        width := Max(2, StrLen(String(Max(Integer(n), Integer(total)))))
+        return Format("{:0" . width . "}", Integer(n))
+    }
+
+    ; 본문 목록의 '파일' 칸. 있으면 크기, 없거나 비었으면 경고.
+    static FileStateText(exists, size := 0) {
+        if !exists
+            return Chr(0x26A0) . " 없음"
+        if (size <= 0)
+            return Chr(0x26A0) . " 비어 있음"
+        if (size < 1024)
+            return Chr(0x2714) . " " . size . "B"
+        kb := Format("{:.1f}", size / 1024)
+        if (SubStr(kb, -2) = ".0")
+            kb := SubStr(kb, 1, -2)
+        return Chr(0x2714) . " " . kb . "KB"
+    }
+
+    ; 오른쪽 미리보기 칸에 넣을 글. 첫 줄에 파일 정보, 그 아래 글자만.
+    ; ★ 서식까지 보려면 [미리 보기 (브라우저)] 를 쓴다. 여기는 무슨 글인지 아는 용도다.
+    static BodyPreviewText(fileName, exists, size := 0, modified := "", html := "") {
+        head := String(fileName)
+        if !exists
+            return head . "`r`n`r`n" . "HTML 파일이 없습니다."
+                . "`r`n[" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 로 만들 수 있습니다."
+        head .= "  ·  " . SettingsWindow.FileStateText(true, size)
+        if (modified != "")
+            head .= "  ·  " . SettingsWindow.StampText(modified)
+        txt := Trim(HtmlTidy.ToText(html), " `t`r`n")
+        if (txt = "")
+            txt := "(글자가 없습니다)"
+        return head . "`r`n" . StrReplace(Format("{:-36}", ""), " ", Chr(0x2500))
+            . "`r`n" . StrReplace(StrReplace(txt, "`r`n", "`n"), "`n", "`r`n")
     }
 
     static BuildBodyTable(ses) {
@@ -232,6 +271,7 @@ class SettingsWindow {
     _memberIdx := []
     _bodyIdx := []
     _groupIds := []
+    _bodyPreview := ""
     _seqList := []
     _setCtrls := Map()       ; 설정 키 -> 컨트롤
 
@@ -450,8 +490,12 @@ class SettingsWindow {
         ;   다른지 모르겠다고 하셨다. 다른 점은 하나였는데 나쁜 쪽이었다 - 메모장은 앱
         ;   모르게 저장하므로 **자동 백업이 남지 않고** 인코딩도 확인되지 않는다.
         ;   [HTML 직접 수정] 은 _WriteBodyHtml 을 지나 백업 · 원자적 쓰기를 거친다.
-        this._lvBody := g.Add("ListView", "x25 y46 w910 h404 Grid -Multi ReadOnly",
-            ["본문 ID", "이름", "HTML 파일", "쓰임", "상태"])
+        ;
+        ; ★ 오른쪽은 고른 본문의 **글자만** 미리 본다 (1.4.3). 서식은 [미리 보기].
+        this._lvBody := g.Add("ListView", "x25 y46 w560 h404 Grid -Multi ReadOnly",
+            ["본문 ID", "이름", "HTML 파일", "파일", "쓰임", "상태"])
+        this._lvBody.OnEvent("ItemSelect", (*) => this._ShowBodyPreview())
+        this._bodyPreview := g.Add("Edit", "x595 y46 w340 h404 ReadOnly Multi VScroll")
 
         this._Btn(g, "x25 y470 w140 h28", "미리 보기 (브라우저)", (*) => this._PreviewBody())
         this._Btn(g, "x169 y470 w110 h28", "HTML 직접 수정", (*) => this._EditBodyHtml())
@@ -942,7 +986,7 @@ class SettingsWindow {
         }
         this._lvGroup.ModifyCol(1, 190)
         this._lvGroup.ModifyCol(2, 50)
-        this._lvGroup.ModifyCol(3, 50)
+        this._lvGroup.ModifyCol(3, "50 Integer")
         this._lvGroup.Opt("+Redraw")
 
         pick := 0
@@ -983,14 +1027,21 @@ class SettingsWindow {
         this._lvBody.Delete()
         for r in rows {
             this._bodyIdx.Push(r.Index)
-            this._lvBody.Add("", r.BodyId, r.Name, r.FileName, r.UsedCount,
+            full := this._BodyFullPath(r.FileName)
+            exists := (full != "" && FileExist(full) != "")
+            size := 0
+            if exists
+                try size := FileGetSize(full)
+            this._lvBody.Add("", r.BodyId, r.Name, r.FileName,
+                SettingsWindow.FileStateText(exists, size), r.UsedCount,
                 r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
         }
-        this._lvBody.ModifyCol(1, 90)
-        this._lvBody.ModifyCol(2, 200)
-        this._lvBody.ModifyCol(3, 300)
-        this._lvBody.ModifyCol(4, 50)
-        this._lvBody.ModifyCol(5, 55)
+        this._lvBody.ModifyCol(1, 80)
+        this._lvBody.ModifyCol(2, 125)
+        this._lvBody.ModifyCol(3, 140)
+        this._lvBody.ModifyCol(4, 80)
+        this._lvBody.ModifyCol(5, "45 Integer")
+        this._lvBody.ModifyCol(6, 50)
         this._lvBody.Opt("+Redraw")
 
         pick := 0
@@ -1002,6 +1053,28 @@ class SettingsWindow {
             pick := 1
         if (pick > 0)
             this._lvBody.Modify(pick, "Select Focus")
+        this._ShowBodyPreview()
+    }
+
+    _ShowBodyPreview() {
+        if !IsObject(this._bodyPreview)
+            return
+        bid := this._SelectedBodyId()
+        idx := (bid = "") ? 0 : this._ses.BodyIndexById(bid)
+        if (idx < 1) {
+            this._bodyPreview.Value := ""
+            return
+        }
+        bod := this._ses.Bodies[idx]
+        full := this._BodyFullPath(bod.FileName)
+        exists := (full != "" && FileExist(full) != "")
+        size := 0, stamp := "", html := ""
+        if exists {
+            try size := FileGetSize(full)
+            try stamp := FileGetTime(full, "M")
+            try html := CsvStore.ReadText(full)
+        }
+        this._bodyPreview.Value := SettingsWindow.BodyPreviewText(bod.FileName, exists, size, stamp, html)
     }
 
     ; ★ "저장하지 않은 변경" 이라는 말이 없어졌다. 이 창은 표를 고치지 않으므로
@@ -1028,12 +1101,15 @@ class SettingsWindow {
         return this._seqList[v]
     }
 
+    ; ★★ 고른 줄은 **화면 줄의 글자(ID)** 로 찾는다. 줄 번호로 _groupIds[row] 를 보면 안 된다.
+    ;    목록 머리글을 누르면 화면 줄 순서만 바뀌고 배열은 그대로라, 정렬한 뒤에는
+    ;    다른 그룹의 사람이 보이고 **다른 본문이 열리거나 덮였다** (1.4.3 에서 고침).
     _SelectedGroupId() {
         row := 0
         try row := this._lvGroup.GetNext(0, "Focused")
         if (row < 1 || row > this._groupIds.Length)
             return (this._groupIds.Length > 0) ? this._groupIds[1] : ""
-        return this._groupIds[row]
+        return this._lvGroup.GetText(row, 1)
     }
 
     _SelectedBodyId() {
@@ -1041,7 +1117,8 @@ class SettingsWindow {
         try row := this._lvBody.GetNext(0, "Focused")
         if (row < 1 || row > this._bodyIdx.Length)
             return ""
-        return this._ses.Bodies[this._bodyIdx[row]].BodyId
+        bid := this._lvBody.GetText(row, 1)
+        return (this._ses.BodyIndexById(bid) > 0) ? bid : ""
     }
 
 

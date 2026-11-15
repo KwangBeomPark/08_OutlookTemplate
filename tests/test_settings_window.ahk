@@ -134,7 +134,7 @@ T.Case("메뉴 표는 고른 누름 횟수의 줄만 보여준다", "MGR-01", (*
     ses := NewSession(),
     rows := SettingsWindow.BuildMenuTable(ses, "1"),
     T.Equal(rows.Length, ses.RowsForSeq("1").Length),
-    T.Equal(rows[1].No, 1)
+    T.Equal(rows[1].No, "01")
 ))
 
 T.Case("★ 표의 Index 는 EditSession 안의 위치다", "MGR-01", (*) => (
@@ -1534,5 +1534,73 @@ CaseBodyOverwriteSnapshotsTheFileItself() {
 }
 T.Case("★ 덮어쓰는 본문 파일 자체가 한 벌에 들어간다", "MGR-29",
     CaseBodyOverwriteSnapshotsTheFileItself)
+
+; ==============================================================================
+; 1.4.3 목록 번호 · 정렬 · 본문 미리보기 · 파일 칸
+; ==============================================================================
+
+T.Case("줄 번호는 0 으로 채워 글자 정렬에도 순서가 맞다", "MGR-34", (*) => (
+    T.Equal(SettingsWindow.PadNo(1, 5), "01"),
+    T.Equal(SettingsWindow.PadNo(10, 12), "10"),
+    T.Equal(SettingsWindow.PadNo(9, 120), "009"),
+    T.True(StrCompare(SettingsWindow.PadNo(2, 12), SettingsWindow.PadNo(10, 12)) < 0,
+        "02 가 10 보다 앞에 와야 합니다")
+))
+
+T.Case("본문 목록의 파일 칸은 있음 · 없음 · 비어 있음을 가른다", "MGR-35", (*) => (
+    T.Contains(SettingsWindow.FileStateText(false), "없음"),
+    T.Contains(SettingsWindow.FileStateText(true, 0), "비어 있음"),
+    T.Contains(SettingsWindow.FileStateText(true, 512), "512B"),
+    T.Contains(SettingsWindow.FileStateText(true, 3277), "3.2KB")
+))
+
+T.Case("본문 미리보기는 파일 정보와 글자만 보여준다", "MGR-35", (*) => (
+    txt := SettingsWindow.BodyPreviewText("body1.html", true, 2048, "20261115093000",
+        "<html><body><p>안녕하세요</p><p>둘째 줄 <b>굵게</b></p></body></html>"),
+    T.Contains(txt, "body1.html"),
+    T.Contains(txt, "2KB"),
+    T.Contains(txt, "2026-11-15 09:30"),
+    T.Contains(txt, "안녕하세요"),
+    T.Contains(txt, "둘째 줄 굵게"),
+    T.False(InStr(txt, "<p>"), "태그가 남았습니다"),
+    T.Contains(SettingsWindow.BodyPreviewText("x.html", false), "없습니다")
+))
+
+CaseSortedBodyListPicksTheRowYouSee() {
+    ; ★★ 머리글로 정렬한 뒤 고른 줄이 **보이는 그 본문**이어야 한다.
+    ;    전에는 줄 번호로 배열을 봐서, 정렬 뒤 다른 본문이 열리거나 덮였다.
+    mw := OpenWindow(NewDataDir())
+    T.True(mw._lvBody.GetCount() >= 2, "전제: 본문이 둘 이상")
+    first := mw._lvBody.GetText(1, 1)
+    mw._lvBody.ModifyCol(1, "SortDesc")
+    T.NotEqual(mw._lvBody.GetText(1, 1), first, "전제: 정렬로 첫 줄이 바뀐다")
+    mw._lvBody.Modify(1, "Select Focus")
+    T.Equal(mw._SelectedBodyId(), mw._lvBody.GetText(1, 1),
+        "★ 정렬 뒤 고른 줄과 다른 본문을 집습니다")
+}
+T.Case("★★ 정렬한 본문 목록에서 보이는 줄을 고른다", "MGR-36", CaseSortedBodyListPicksTheRowYouSee)
+
+CaseSortedGroupListPicksTheRowYouSee() {
+    mw := OpenWindow(NewDataDir())
+    T.True(mw._lvGroup.GetCount() >= 2, "전제: 그룹이 둘 이상")
+    first := mw._lvGroup.GetText(1, 1)
+    mw._lvGroup.ModifyCol(1, "SortDesc")
+    T.NotEqual(mw._lvGroup.GetText(1, 1), first, "전제: 정렬로 첫 줄이 바뀐다")
+    mw._lvGroup.Modify(1, "Select Focus")
+    T.Equal(mw._SelectedGroupId(), mw._lvGroup.GetText(1, 1),
+        "★ 정렬 뒤 고른 줄과 다른 그룹을 집습니다")
+}
+T.Case("★★ 정렬한 그룹 목록에서 보이는 줄을 고른다", "MGR-36", CaseSortedGroupListPicksTheRowYouSee)
+
+CaseBodyPreviewFollowsSelection() {
+    mw := OpenWindow(NewDataDir())
+    mw._lvBody.Modify(1, "Select Focus")
+    mw._ShowBodyPreview()
+    bid := mw._lvBody.GetText(1, 1)
+    fname := mw._lvBody.GetText(1, 3)
+    T.Contains(mw._bodyPreview.Value, fname, "미리보기가 고른 본문의 파일을 말하지 않습니다")
+    T.Contains(mw._lvBody.GetText(1, 4), Chr(0x2714), "픽스처의 본문 파일이 있는데 '있음' 이 아닙니다")
+}
+T.Case("본문 미리보기는 고른 줄을 따라간다", "MGR-35", CaseBodyPreviewFollowsSelection)
 
 ExitApp T.Summary()
