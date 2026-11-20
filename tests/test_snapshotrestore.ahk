@@ -328,6 +328,17 @@ CaseNoShadowNoRefusal() {
 }
 T.Case("가리지 않으면 막지 않는다", "SR-05", CaseNoShadowNoRefusal)
 
+; 뿌리에 body 이름의 **폴더**만 있으면 본문 파일이 아니므로 가리지 않는다.
+CaseDirectoryIsNotAShadow() {
+    p := MakePair("same", "same")
+    PutText(p.Snap . "\bodies\approval.html", "<p>되돌리려는 글</p>")
+    DirCreate(p.Live . "\approval.html")
+
+    plan := Restorer().Plan(p.Live, p.Snap)
+    T.True(plan.Ok, "★ 폴더를 본문 파일로 보고 막았습니다: " . (plan.HasProp("Problem") ? plan.Problem : ""))
+}
+T.Case("★ 같은 이름의 폴더는 가림으로 세지 않는다", "SR-05", CaseDirectoryIsNotAShadow)
+
 ; ==============================================================================
 ; 6. 요약
 ; ==============================================================================

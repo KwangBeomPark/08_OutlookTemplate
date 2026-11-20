@@ -7,7 +7,7 @@
 ;
 ; 세 가지를 한 곳에서 한다 (1.4.2):
 ;
-;   Clean(html)    - [★ Outlook 서식 그대로 가져오기] 가 저장하기 전에, **메일에서 아무 일도
+;   Clean(html)    - [★ 클립보드에서 본문 가져오기] 가 저장하기 전에, **메일에서 아무 일도
 ;                    하지 않는 것만** 걸러낸다. 서식(style 의 나머지 · class)은 그대로 둔다.
 ;   ToText(html)   - 글자만 뽑는다. 줄바꿈(<br> · 문단 · div · 표 줄)을 살린다.
 ;                    전달할 때 클립보드에 HTML 과 함께 올리는 "글자만 있는 대체본" 과
@@ -108,6 +108,56 @@ class HtmlTidy {
         s := RegExReplace(s, "m)^ +", "")              ; 줄 앞 빈칸
         s := RegExReplace(s, "\n{3,}", "`n`n")
         return Trim(s, " `t`r`n")
+    }
+
+    ; 본문 조각을 저장할 문서로 감싼다. 머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다
+    ; (SPEC §6.3). 서식 가져오기 · 글자만 가져오기 · 빈 본문 만들기가 모두 이 한 곳을 지난다.
+    static WrapDocument(fragment) {
+        return "<!DOCTYPE html>`n<html><head>`n"
+            . "<meta http-equiv=`"X-UA-Compatible`" content=`"IE=edge`">`n"
+            . "<meta charset=`"utf-8`">`n</head>`n<body>`n"
+            . fragment . "`n</body></html>`n"
+    }
+
+    ; 글자가 하나도 없는 본문 문서. [엑셀에서 읽어오기] 가 빠진 HTML 파일을 만들 때 쓴다.
+    static EmptyDocument() {
+        return HtmlTidy.WrapDocument("")
+    }
+
+    ; 서식 없는 글자(메모장 등)를 본문 HTML 문서로. 줄바꿈만 살린다.
+    ;
+    ;   - CRLF · CR 은 LF 로 맞춘다
+    ;   - & < > " 는 글자로 보이도록 바꾼다 (태그로 읽히지 않게)
+    ;   - 빈 줄(하나 이상)이 문단을 나눈다. 문단은 <p>…</p>, 문단 안의 줄바꿈은 <br>
+    ;   - 줄 앞의 빈칸은 &nbsp; 로 남긴다 (HTML 은 앞 빈칸을 지운다)
+    ; 글자가 없으면 글자 없는 문서다. ToText(FromText(x)) 는 x 의 줄을 그대로 돌려준다
+    ; (연속 빈칸은 하나로, 빈 줄은 줄바꿈 하나로 합쳐진다).
+    static FromText(text) {
+        s := StrReplace(StrReplace(String(text), "`r`n", "`n"), "`r", "`n")
+        s := Trim(s, "`n")
+        if (Trim(s, " `t`n") = "")
+            return HtmlTidy.EmptyDocument()
+        s := RegExReplace(s, "\n([ \t]*\n)+", "`n`n")
+        paras := ""
+        for para in StrSplit(s, "`n`n") {
+            lines := ""
+            for line in StrSplit(para, "`n") {
+                line := RTrim(line, " `t")
+                lead := 0
+                if RegExMatch(line, "^[ \t]+", &m)
+                    lead := StrLen(StrReplace(m[0], "`t", "    "))
+                line := LTrim(line, " `t")
+                line := StrReplace(line, "&", "&amp;")
+                line := StrReplace(line, "<", "&lt;")
+                line := StrReplace(line, ">", "&gt;")
+                line := StrReplace(line, "`"", "&quot;")
+                Loop lead
+                    line := "&nbsp;" . line
+                lines .= (lines = "" ? "" : "<br>`n") . line
+            }
+            paras .= (paras = "" ? "" : "`n") . "<p>" . lines . "</p>"
+        }
+        return HtmlTidy.WrapDocument(paras)
     }
 
     ; 보여주기용 줄바꿈. 이미 줄이 바뀌어 있는 곳에는 더 넣지 않는다. 내용은 바꾸지 않는다.

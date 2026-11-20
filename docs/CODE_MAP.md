@@ -43,7 +43,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `HtmlTidy.ahk` body HTML, pure: `Clean` drops only what does nothing in an email (comments,
   `data-` attributes, meta/script tags, CSS variables and app-only style properties) and keeps the
   formatting; `ToText` turns HTML into text with its line breaks (the plain-text alternative and
-  the import confirm use it); `Readable` breaks long HTML into lines for display only,
+  the import confirm use it); `FromText` turns plain clipboard text into a body document (escapes,
+  paragraphs, `<br>`) and `EmptyDocument` is the blank file the Excel import can create;
+  `Readable` breaks long HTML into lines for display only,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
   content change, lost extra columns, mistakes validation does not block),
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so

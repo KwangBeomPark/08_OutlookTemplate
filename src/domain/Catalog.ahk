@@ -563,7 +563,11 @@ class Catalog {
             ;   거기서 [HTML 직접 수정]·[서식 가져오기] 로 그 경로에 파일을 쓴다.
             ;   예전에는 enabled=0 으로 두면 이 검사를 그냥 지나갔다.
             if (!bItem.IsSafeRelativePath) {
-                res.AddError(this._Loc(bItem, "bodies_current.tsv"), "안전하지 않은 본문 파일 경로입니다: " . bItem.FileName)
+                if (Trim(bItem.FileName) = "")
+                    res.AddError(this._Loc(bItem, "bodies_current.tsv"), "file_name 이 비어 있는데 body_id 로 파일 이름을 만들 수 없습니다: " . bItem.BodyId,
+                        "body_id 에 \ / : * ? `" < > | 같은 글자가 있으면 file_name 을 직접 적어 주세요")
+                else
+                    res.AddError(this._Loc(bItem, "bodies_current.tsv"), "안전하지 않은 본문 파일 경로입니다: " . bItem.FileName)
             }
             if (!bItem.IsEnabled)
                 continue

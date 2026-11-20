@@ -199,6 +199,13 @@ class CsvStore {
         return msg
     }
 
+    ; 보통 파일인가 (폴더는 아니다). 본문 HTML 을 고르는 모든 자리가 이것을 쓴다 -
+    ; body9.html 이라는 **폴더**가 있어도 파일로 세지 않는다.
+    static IsRegularFile(path) {
+        a := FileExist(String(path))
+        return (a != "" && !InStr(a, "D"))
+    }
+
     ; 텍스트로 읽는다. 인코딩이 불확실하면 던지고, 절대 추측해서 되쓰지 않는다.
     static ReadText(path) {
         info := this.Inspect(path)
@@ -243,6 +250,46 @@ class CsvStore {
             }
             throw err
         }
+    }
+
+    ; 없을 때만 만든다 (덮어쓰지 않는다). WriteTextAtomic 과 같은 인코딩(UTF-8 BOM).
+    ; 임시 파일에 쓴 뒤 **덮어쓰기 없는 이동**(FileMove(…, 0))으로 놓는다 - 확인과 놓기가
+    ; 한 동작이라 그 사이에 생긴 파일을 덮지 않는다.
+    ; 돌려주는 값: true = 만들었다, false = 이미 있어서 건드리지 않았다. 그 밖의 실패는 던진다.
+    static CreateTextIfAbsent(path, text) {
+        SplitPath(path, , &parentDir)
+        if (parentDir != "" && !DirExist(parentDir))
+            DirCreate(parentDir)
+        if (FileExist(path) != "")
+            return false
+
+        temp := this.TempPathFor(path)
+        try {
+            FileAppend(Chr(0xFEFF) . text, temp, "UTF-8-RAW")
+            try {
+                h := FileOpen(temp, "rw")
+                if h {
+                    try DllCall("FlushFileBuffers", "Ptr", h.Handle)
+                    h.Close()
+                }
+            }
+            try {
+                FileMove(temp, path, 0)
+            } catch as err {
+                ; 그사이 누가 만들었다면 그 파일을 둔다. 다른 이유면 던진다.
+                if (FileExist(path) = "")
+                    throw err
+                try FileDelete(temp)
+                return false
+            }
+        } catch as err {
+            try {
+                if FileExist(temp)
+                    FileDelete(temp)
+            }
+            throw err
+        }
+        return true
     }
 
     static CommitTemp(temp, target) {

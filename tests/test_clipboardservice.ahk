@@ -82,7 +82,7 @@ T.Case("복원 실패는 기록하되 던지지 않는다", "F-121", CaseRestore
 
 CaseApiSurface() {
     src := FileRead(SrcPath, "UTF-8")
-    for name in ["BeginSession", "PublishText", "PublishHtml", "Restore", "GetHtmlFragment", "ClearHistory"]
+    for name in ["BeginSession", "PublishText", "PublishHtml", "Restore", "GetHtmlFragment", "GetText", "ClearHistory"]
         T.True(RegExMatch(src, "m)^\s*" . name . "\(") > 0,
             "계약된 메서드가 없습니다: " . name)
 }

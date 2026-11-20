@@ -541,7 +541,7 @@ T.Case("★ 표 이름이 두 계층에서 일치한다", "APP-05", CaseTableNam
 ;
 ; ★ 실제로 뚫려 있던 길: bodies 표의 file_name 에 ..\..\x.html 을 적어 두면
 ;   PathCandidates 가 그대로 이어 붙였고, 설정 화면의 [HTML 직접 수정] ·
-;   [Outlook 서식 그대로 가져오기] 가 그 경로에 파일을 썼다. enabled=0 으로 두면
+;   [클립보드에서 본문 가져오기] 가 그 경로에 파일을 썼다. enabled=0 으로 두면
 ;   검증도 지나갔다. 읽기 쪽은 ShellRunner 가 막고 있었는데 쓰기 쪽은 아니었다.
 ; ------------------------------------------------------------------------------
 
@@ -567,7 +567,7 @@ T.Case("평범한 이름은 그대로 받는다", "F-034", CasePathCandidatesSti
 
 CaseSafetyRuleLivesInOnePlace() {
     ; 속성과 static 이 같은 답을 내야 한다. 두 벌로 갈라지면 또 어긋난다.
-    ; 빈 이름은 Hydrate 가 먼저 거부하므로 여기서는 다루지 않는다
+    ; 빈 이름은 Hydrate 가 body_id 로 채우므로 (F-035) 여기서는 다루지 않는다
     for name in ["..\x.html", "BODY1.html", "C:\x.html", "/x.html"] {
         one := name
         b := RowMapper.Hydrate(BodyTemplate,
@@ -577,5 +577,59 @@ CaseSafetyRuleLivesInOnePlace() {
     }
 }
 T.Case("★ 안전 규칙이 한 곳에만 있다", "F-034", CaseSafetyRuleLivesInOnePlace)
+
+; ------------------------------------------------------------------------------
+; file_name 을 비워 두면 body_id 의 소문자 + ".html" (F-035)
+; ------------------------------------------------------------------------------
+
+CaseBlankFileNameDefaultsFromBodyId() {
+    for blank in ["", "   "] {
+        b := RowMapper.Hydrate(BodyTemplate, MakeRow("body_id", "BODY3", "file_name", blank))
+        T.Equal(b.FileName, "body3.html", "★ 비운 file_name 이 body_id 로 채워지지 않았습니다")
+        T.True(b.IsSafeRelativePath, "채운 이름이 안전하지 않다고 나옵니다")
+    }
+    ; 적어 둔 이름은 그대로 둔다
+    given := RowMapper.Hydrate(BodyTemplate, MakeRow("body_id", "BODY3", "file_name", "team\x.html"))
+    T.Equal(given.FileName, "team\x.html", "적어 둔 이름을 덮어썼습니다")
+    ; 엔진 · 설정 창이 같이 쓰는 자리 계산이 채운 이름으로 나온다
+    c := BodyTemplate.PathCandidates("C:\data", RowMapper.Hydrate(BodyTemplate
+        , MakeRow("body_id", "Body3", "file_name", "")).FileName)
+    T.Equal(c[1], "C:\data\body3.html")
+    ; 열(머리글)은 여전히 꼭 있어야 한다 - 값만 비워 둘 수 있다
+    T.True(HasValue(RowMapper.RequiredColumns(BodyTemplate), "file_name"))
+}
+T.Case("★ file_name 을 비우면 body_id 소문자 + .html 이다", "F-035", CaseBlankFileNameDefaultsFromBodyId)
+
+CaseDefaultFileNameRefusesUnsafeIds() {
+    for id in ["A/B", "A\B", "A:B", "A*B", "A?B", "A<B", "A|B", "..", "a..b", ".hidden", "trail.", "NUL", "con", "Com1"] {
+        T.Equal(BodyTemplate.DefaultFileName(id), "", "★ 파일 이름으로 못 쓰는 ID 를 통과시켰습니다: " . id)
+        b := RowMapper.Hydrate(BodyTemplate, MakeRow("body_id", id, "file_name", ""))
+        T.False(b.IsSafeRelativePath, "★ 이름을 만들 수 없는데 안전하다고 나옵니다: " . id)
+    }
+    T.Equal(BodyTemplate.DefaultFileName("공지_1"), "공지_1.html")
+    T.Equal(BodyTemplate.DefaultFileName(""), "")
+}
+T.Case("★ 파일 이름으로 못 쓰는 body_id 는 이름을 만들지 않는다", "F-035", CaseDefaultFileNameRefusesUnsafeIds)
+
+CaseDefaultFileNameRefusesReservedStems() {
+    ; 첫 점 앞이 예약 이름이면 확장자가 붙어도 장치 이름이다. 위첨자 숫자도 같다.
+    bad := ["NUL.foo", "con.txt", "Aux.a.b", "COM1.x", "lpt9.html", "NUL ", "COM" . Chr(0xB9), "LPT" . Chr(0xB2)
+        , "com" . Chr(0xB3), "COM" . Chr(0xB9) . ".txt", "COM0", "LPT0"]
+    for id in bad
+        T.Equal(BodyTemplate.DefaultFileName(id), "", "★ 예약 이름을 통과시켰습니다: " . id)
+    ; 예약어를 일부로 품었을 뿐인 이름은 쓸 수 있다
+    T.Equal(BodyTemplate.DefaultFileName("CONSOLE"), "console.html")
+    T.Equal(BodyTemplate.DefaultFileName("COM10"), "com10.html")
+    T.Equal(BodyTemplate.DefaultFileName("NULL.a"), "null.a.html")
+}
+T.Case("★ 예약 장치 이름(첫 점 앞 · 위첨자 숫자)은 이름을 만들지 않는다", "F-035", CaseDefaultFileNameRefusesReservedStems)
+
+HasValue(arr, v) {
+    for item in arr {
+        if (item = v)
+            return true
+    }
+    return false
+}
 
 ExitApp T.Summary()

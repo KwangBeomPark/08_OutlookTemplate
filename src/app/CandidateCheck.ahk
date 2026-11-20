@@ -177,7 +177,7 @@ class CandidateCheck {
                 continue
             found := false
             for cand in BodyTemplate.PathCandidates(base, rel) {
-                if FileExist(cand) {
+                if CsvStore.IsRegularFile(cand) {      ; 폴더는 본문 파일이 아니다
                     found := true
                     break
                 }

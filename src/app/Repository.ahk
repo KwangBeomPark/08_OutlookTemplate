@@ -297,18 +297,25 @@ class Repository {
     _LiveBodyFileNames(&fromDisk) {
         fromDisk := false
         out := []
-        col := ""
+        col := "", idCol := ""
         for s in BodyTemplate.Schema {
             if (s.prop = "FileName")
                 col := s.col
+            if (s.prop = "BodyId")
+                idCol := s.col
         }
         path := this._dataDir . "\" . BodyTemplate.TableName
         if (col != "" && FileExist(path)) {
             try {
                 table := this._csv.ReadTable(path)
                 for row in table.Rows {
-                    if row.Has(col)
-                        out.Push(row[col])
+                    if !row.Has(col)
+                        continue
+                    ; 비워 둔 칸은 모델과 같은 규칙으로 채운다 (BodyTemplate.DefaultFileName)
+                    name := row[col]
+                    if (Trim(name) = "" && idCol != "" && row.Has(idCol))
+                        name := BodyTemplate.DefaultFileName(row[idCol])
+                    out.Push(name)
                 }
                 fromDisk := true
                 return out

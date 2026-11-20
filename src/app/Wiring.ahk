@@ -50,7 +50,7 @@ class BodyLoader {
         ;   쓴다. 규칙을 두 군데 적어 두면 어긋난다 — 실제로 어긋나 있었다.
         path := ""
         for cand in BodyTemplate.PathCandidates(base, rel) {
-            if FileExist(cand) {
+            if CsvStore.IsRegularFile(cand) {      ; 폴더는 본문 파일이 아니다
                 path := cand
                 break
             }

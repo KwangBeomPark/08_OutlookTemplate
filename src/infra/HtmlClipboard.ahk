@@ -133,6 +133,13 @@ class HtmlClipboard {
         }
     }
 
+    ; 클립보드의 글자(CF_UNICODETEXT). 없으면 "".
+    static GetClipboardText() {
+        text := ""
+        try text := A_Clipboard
+        return text
+    }
+
     ; 클립보드에 복사된 서식 있는 HTML(CF_HTML)에서 Fragment 본문을 추출
     static GetClipboardHtmlFragment() {
         htmlFormat := DllCall("RegisterClipboardFormatW", "Str", "HTML Format", "UInt")
@@ -156,13 +163,11 @@ class HtmlClipboard {
             DllCall("CloseClipboard")
         }
 
-        if (rawHtml = "") {
-            plain := A_Clipboard
-            if (plain != "") {
-                return "<p>" . StrReplace(StrReplace(plain, "`r`n", "<br>`n"), "`n", "<br>`n") . "</p>"
-            }
+        ; ★ 서식이 없으면 "" 이다. 예전에는 여기서 글자만 <p> 로 감싸 돌려줬는데, & < > 를
+        ;   바꾸지 않아 메모장에서 복사한 `<b>` 같은 글이 태그가 되었고, 설정 창은 서식 없는
+        ;   내용인지 알 수 없었다. 글자만 있을 때는 GetClipboardText 로 읽어 HtmlTidy.FromText 가 바꾼다.
+        if (rawHtml = "")
             return ""
-        }
 
         startPos := InStr(rawHtml, "<!--StartFragment-->")
         endPos := InStr(rawHtml, "<!--EndFragment-->")

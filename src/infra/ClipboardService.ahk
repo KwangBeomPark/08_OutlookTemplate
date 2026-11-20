@@ -84,6 +84,13 @@ class ClipboardService {
         return fragment
     }
 
+    ; 클립보드의 글자만 (서식 없는 내용). 이력에는 길이만 남긴다.
+    GetText() {
+        text := HtmlClipboard.GetClipboardText()
+        this._Record("GetText", StrLen(text))
+        return text
+    }
+
     ; ==========================================================================
     ; 이력 기록. 내용은 받지 않는다 - 연산 이름과 길이뿐이다.
     ; ==========================================================================

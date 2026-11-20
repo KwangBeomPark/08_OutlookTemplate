@@ -154,10 +154,12 @@ class SettingsWindow {
     }
 
     ; 본문 목록의 '파일' 칸. 있으면 크기, 없거나 비었으면 경고.
-    static FileStateText(exists, size := 0) {
+    ;   blank : 파일은 있고 크기도 있지만 **보이는 글자가 없다** (HtmlTidy.ToText 가 빈 글).
+    ;           [엑셀에서 읽어오기] 가 만든 빈 본문 파일이 그렇다 - 크기는 0 이 아니다.
+    static FileStateText(exists, size := 0, blank := false) {
         if !exists
             return Chr(0x26A0) . " 없음"
-        if (size <= 0)
+        if (size <= 0 || blank)
             return Chr(0x26A0) . " 비어 있음"
         if (size < 1024)
             return Chr(0x2714) . " " . size . "B"
@@ -173,7 +175,7 @@ class SettingsWindow {
         head := String(fileName)
         if !exists
             return head . "`r`n`r`n" . "HTML 파일이 없습니다."
-                . "`r`n[" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 로 만들 수 있습니다."
+                . "`r`n[" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 로 만들 수 있습니다."
         head .= "  ·  " . SettingsWindow.FileStateText(true, size)
         if (modified != "")
             head .= "  ·  " . SettingsWindow.StampText(modified)
@@ -215,18 +217,24 @@ class SettingsWindow {
     }
 
 
-    static StatusLine(res) {
+    ;   emptyBodies : 보이는 글자가 없는 본문의 수. 오류가 아니라 **경고**다 - 전달은 동작하되
+    ;                 붙여넣을 글이 없다.
+    static StatusLine(res, emptyBodies := 0) {
         if (!IsObject(res))
             return ""
         ; ★ 이 창에는 [저장] 이 없다 (1.3.0). 그래서 "저장할 수 있다/없다" 고 말하지
         ;   않는다 - 누를 데가 없는 버튼을 가리키게 된다. 지금 돌고 있는 설정의 상태와
         ;   고치는 곳(통합문서)을 말한다.
+        empty := (emptyBodies > 0)
+            ? "비어 있는 본문 " . emptyBodies . "개 — 본문 탭에서 채워 주세요" : ""
         if (res.Errors.Length = 0 && res.Warnings.Length = 0)
-            return "문제 없습니다."
+            return (empty != "") ? empty : "문제 없습니다."
         if (res.Errors.Length > 0)
             return "오류 " . res.Errors.Length . "개 · 경고 " . res.Warnings.Length
                 . "개 — [검증] 을 눌러 보세요. 고치는 곳은 통합문서입니다."
+                . (empty != "" ? " · " . empty : "")
         return "경고 " . res.Warnings.Length . "개 — 동작은 합니다. [검증] 으로 확인해 보세요."
+            . (empty != "" ? " · " . empty : "")
     }
 
 
@@ -499,14 +507,15 @@ class SettingsWindow {
 
         this._Btn(g, "x25 y470 w140 h28", "미리 보기 (브라우저)", (*) => this._PreviewBody())
         this._Btn(g, "x169 y470 w110 h28", "HTML 직접 수정", (*) => this._EditBodyHtml())
-        this._Btn(g, "x283 y470 w220 h28", Chr(0x2605) . " Outlook 서식 그대로 가져오기",
+        this._Btn(g, "x283 y470 w220 h28", Chr(0x2605) . " 클립보드에서 본문 가져오기",
             (*) => this._ImportBodyFromClipboard())
         this._Btn(g, "x507 y470 w110 h28", "설정 폴더 열기", (*) => this._OpenDataDir())
 
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y506 w910 h100",
             Chr(0x2605) . " Outlook 에서 본문을 원하는 서식으로 꾸민 뒤 Ctrl+C 로 복사하고, 고른 본문을 선택한 채 이 버튼을 누르면"
-            . " 그 서식이 그대로 HTML 파일로 저장됩니다. 가장 쉬운 길입니다.`n`n"
+            . " 그 서식이 그대로 HTML 파일로 저장됩니다. 가장 쉬운 길입니다."
+            . " 메모장 · 웹 · 엑셀 등 어디서든 복사한 글자만 있어도 됩니다 - 이때는 줄바꿈만 남고 서식은 없습니다.`n`n"
             . "'미리 보기' 는 브라우저로 여는 것이라 Outlook 과 똑같이 보이지는 않습니다. 글자색 · 표 · 굵기 정도를 확인하는 용도입니다.`n"
             . "'쓰임' 이 1 이상인 본문은 지울 수 없습니다. 먼저 그 메뉴 줄의 본문을 바꿔주세요.`n"
             . "본문 ID 는 짧고 바뀌지 않는 이름(BODY1 같은)으로 두는 것이 좋습니다. 보이는 이름만 바꿔도 메뉴 참조가 깨지지 않습니다.")
@@ -1028,12 +1037,13 @@ class SettingsWindow {
         for r in rows {
             this._bodyIdx.Push(r.Index)
             full := this._BodyFullPath(r.FileName)
-            exists := (full != "" && FileExist(full) != "")
+            exists := (full != "" && CsvStore.IsRegularFile(full))
             size := 0
             if exists
                 try size := FileGetSize(full)
             this._lvBody.Add("", r.BodyId, r.Name, r.FileName,
-                SettingsWindow.FileStateText(exists, size), r.UsedCount,
+                SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full)),
+                r.UsedCount,
                 r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
         }
         this._lvBody.ModifyCol(1, 80)
@@ -1067,7 +1077,7 @@ class SettingsWindow {
         }
         bod := this._ses.Bodies[idx]
         full := this._BodyFullPath(bod.FileName)
-        exists := (full != "" && FileExist(full) != "")
+        exists := (full != "" && CsvStore.IsRegularFile(full))
         size := 0, stamp := "", html := ""
         if exists {
             try size := FileGetSize(full)
@@ -1083,11 +1093,38 @@ class SettingsWindow {
     RefreshStatus() {
         txt := ""
         try {
-            txt := SettingsWindow.StatusLine(this._ses.Validate())
+            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length)
         } catch as err {
             txt := "검증 중 오류: " . err.Message
         }
         this._status.Value := txt
+    }
+
+    ; 파일은 있는데 보이는 글자가 없는가. 읽지 못하면(인코딩 등) 비었다고 단정하지 않는다.
+    ; ★ 크기 0 이 아니라 HtmlTidy.ToText 로 본다 - 빈 문서도 머리(<html><head>…)는 있어서
+    ;   크기는 0 이 아니다.
+    _FileIsBlank(full) {
+        try {
+            return Trim(HtmlTidy.ToText(CsvStore.ReadText(full)), " `t`r`n") = ""
+        } catch {
+            return false
+        }
+    }
+
+    ; 켜 둔 본문 중 파일은 있으나 보이는 글자가 없는 것의 ID. 파일이 없는 것은 따로
+    ; (읽어오기 · 파일 칸의 '없음') 다루므로 세지 않는다.
+    _EmptyBodyIds() {
+        out := []
+        if !IsObject(this._ses)
+            return out
+        for bod in this._ses.Bodies {
+            if !bod.IsEnabled
+                continue
+            full := this._BodyFullPath(bod.FileName)
+            if (full != "" && CsvStore.IsRegularFile(full) && this._FileIsBlank(full))
+                out.Push(bod.BodyId)
+        }
+        return out
     }
 
     ; ==========================================================================
@@ -1145,15 +1182,21 @@ class SettingsWindow {
     ;   박아 두어서 둘이 다른 곳을 봤다. 옛 bodies.csv 에서 온
     ;   templates/emailBody01.html 같은 이름이면 설정 창은 설정 폴더 아래 bodies
     ;   안에서 그 이름을 찾는데, 그런 파일은 없다. 미리 보기 · HTML 직접 수정 ·
-    ;   편집기로 열기 · Outlook 서식 가져오기가 **전부** 빗나갔고, 오류 문구에는
+    ;   편집기로 열기 · 클립보드 본문 가져오기가 **전부** 빗나갔고, 오류 문구에는
     ;   구분자가 \ 와 / 로 섞여 보였다. 엔진은 두 자리를 다 보고 있었으므로
     ;   메일 자체는 제대로 나갔다 — 설정 창만 어긋나 있었다.
     _BodyFullPath(fileName) {
         cands := BodyTemplate.PathCandidates(this._dataDir, fileName)
         if (cands.Length = 0)
             return ""
+        ; ★ 보통 파일만 받아들인다. body9.html 이라는 폴더가 있어도 본문 파일로 세지 않는다.
         for p in cands {
-            if FileExist(p)
+            if CsvStore.IsRegularFile(p)
+                return p
+        }
+        ; 하나도 없으면 새로 만들 자리 - 폴더가 아닌 첫 후보 (모두 폴더면 첫 후보)
+        for p in cands {
+            if (FileExist(p) = "")
                 return p
         }
         return cands[1]
@@ -1171,9 +1214,9 @@ class SettingsWindow {
             this._Note("설정 폴더를 알 수 없습니다.")
             return ""
         }
-        if (FileExist(full) = "") {
+        if !CsvStore.IsRegularFile(full) {
             this._Note("HTML 파일이 아직 없습니다:`n" . full
-                . "`n`n[" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 로 만들 수 있습니다.")
+                . "`n`n[" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 로 만들 수 있습니다.")
             return ""
         }
         return full
@@ -1236,7 +1279,7 @@ class SettingsWindow {
             return
         }
 
-        exists := (FileExist(full) != "")
+        exists := CsvStore.IsRegularFile(full)
         text := ""
         if exists {
             try {
@@ -1260,7 +1303,7 @@ class SettingsWindow {
         g.SetFont("s8 c707070", "Segoe UI")
         g.Add("Text", "x12 y460 w800 h30",
             "글자만 다룹니다." . (exists ? " 저장하기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
-            . " 서식을 크게 바꾸실 거면 [" . Chr(0x2605) . " Outlook 서식 그대로 가져오기] 가 훨씬 쉽습니다.")
+            . " 서식을 크게 바꾸실 거면 [" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 가 훨씬 쉽습니다.")
         g.SetFont("s9 c000000", "Segoe UI")
         ok := g.Add("Button", "x612 y494 w100 h30", "저장")
         no := g.Add("Button", "x722 y494 w90 h30 +Default", "취소")
@@ -1278,16 +1321,25 @@ class SettingsWindow {
         this._gui.Opt("-Disabled")
         try WinActivate("ahk_id " . this._gui.Hwnd)
 
-        if saved
+        if saved {
+            ; 목록의 '파일' 칸과 상태 줄을 바로 새로 고친다 ("비어 있음" 표시가 남지 않게)
+            this._RefreshBodyViews()
             this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
+        }
+    }
+
+    ; 본문 파일이 바뀐 뒤 목록 · 미리 보기 · 상태 줄을 다시 그린다.
+    _RefreshBodyViews() {
+        try this.RefreshBodies()
+        try this.RefreshStatus()
     }
 
     ; ★ 본문을 디스크에 쓰는 **유일한 자리**다. 그래서 여기 한 번만 막으면
-    ;   [HTML 직접 수정] 과 [★ Outlook 서식 그대로 가져오기] 가 함께 막힌다.
+    ;   [HTML 직접 수정] 과 [★ 클립보드에서 본문 가져오기] 가 함께 막힌다.
     ;
     ; ★★ 이 주석은 **한동안 거짓이었다.** _ImportBodyFromClipboard 가 여기를 거치지
     ;    않고 CsvStore.WriteTextAtomic 을 직접 불렀다. 그래서 "유일한 자리" 를 막아
-    ;    두고도 Outlook 서식 가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔
+    ;    두고도 클립보드 본문 가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔
     ;    주석이 틀리면, 다음 사람은 **확인하지 않고 믿는다.** 그래서 더 나쁘다.
     ;    지금은 두 길이 정말로 여기 하나를 지난다 (제목만 갈아 끼운다).
     _WriteBodyHtml(full, text, exists, title := "HTML 직접 수정") {
@@ -1310,7 +1362,7 @@ class SettingsWindow {
             ;   있으므로(엑셀·다른 창·동기화 폴더) 쓰기 직전에 다시 본다. 낡은
             ;   값을 믿으면 덮어쓰는데도 그물이 없다.
             ; ★ full 을 넘긴다. 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
-            if (exists || FileExist(full)) {
+            if (exists || CsvStore.IsRegularFile(full)) {
                 snap := this._SnapshotLive(full)
                 if (!snap.Ok && !this._Ask("직전 본문을 남겨 두지 못했습니다."
                     . "`n`n  " . snap.Reason
@@ -1348,7 +1400,7 @@ class SettingsWindow {
         }
     }
 
-    ; [★ Outlook 서식 그대로 가져오기] 의 확인 창에 보여줄 글. 순수 함수 (시험이 직접 부른다).
+    ; [★ 클립보드에서 본문 가져오기] 의 확인 창에 보여줄 글. 순수 함수 (시험이 직접 부른다).
     ;
     ; 구성 (1.4.2, 사장님과 정했다) - 읽기 쉬운 것이 위, 확인용 원문이 아래:
     ;   어느 본문 · 파일 · 백업 · 걸러낸 것
@@ -1359,13 +1411,16 @@ class SettingsWindow {
     ;   currentHtml : 지금 파일 내용 ("" 이면 새 파일이거나 읽지 못했다 - currentNote 가 말한다)
     ;   saveDoc     : 실제로 저장될 문서 (걸러낸 HTML + 머리)
     ;   removed     : HtmlTidy.Clean 의 결과 (걸러낸 개수)
-    static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "") {
+    ;   textOnly    : 클립보드에 서식 없이 글자만 있어서 HtmlTidy.FromText 로 바꾼 것인가
+    static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "", textOnly := false) {
         rule := "━━━━━━━━━━━━━━━━━━━━"
         gone := IsObject(removed) ? HtmlTidy.RemovedText(removed) : ""
         head := bid . " (" . name . ") 의 본문을 " . (exists ? "덮어씁니다." : "새로 만듭니다.")
             . "`n파일: " . full
             . (exists ? "`n덮어쓰기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
-            . "`n걸러낸 것: " . (gone = "" ? "없음" : gone . " (서식은 그대로입니다)")
+            . (textOnly
+                ? "`n★ 클립보드에 서식 없이 글자만 있어서 글자로 가져옵니다. 줄바꿈만 남고 굵기 · 색 같은 서식은 없습니다."
+                : "`n걸러낸 것: " . (gone = "" ? "없음" : gone . " (서식은 그대로입니다)"))
             . "`n(HTML 의 줄바꿈은 읽기 쉽게 넣은 것입니다. 저장되는 내용은 ④ 그대로입니다)"
 
         curText := exists ? (currentNote != "" ? currentNote : HtmlTidy.ToText(currentHtml)) : "(새 파일입니다)"
@@ -1378,11 +1433,12 @@ class SettingsWindow {
             . "`n`n" . rule . " ④ 저장될 HTML (걸러낸 뒤) " . rule . "`n" . HtmlTidy.Readable(saveDoc)
     }
 
-    ; Outlook 에서 복사한 서식을 그대로 HTML 파일로 저장한다. 가장 많이 쓰는 길.
+    ; 클립보드의 내용을 본문 HTML 파일로 저장한다. 가장 많이 쓰는 길.
+    ; Outlook 서식이 있으면 그대로, 없으면 글자만 (줄바꿈만 남는다).
     _ImportBodyFromClipboard() {
         ; ★ 쓰기 직전에도 _WriteBodyHtml 이 한 번 더 막지만, 여기서 먼저 막는다.
         ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
-        if this._BlockedByPending("Outlook 서식 가져오기")
+        if this._BlockedByPending("클립보드에서 본문 가져오기")
             return
         bid := this._SelectedBodyId()
         if (bid = "") {
@@ -1401,11 +1457,20 @@ class SettingsWindow {
             this._Note("클립보드를 읽지 못했습니다.`n`n" . err.Message)
             return
         }
+        ; ★ 서식이 없으면 글자만이라도 가져온다 (1.5). 메모장 · 웹 · 엑셀에서 복사한 글은
+        ;   HTML 이 없다. 줄바꿈만 살려 HtmlTidy.FromText 가 문서로 바꾸고, 같은 확인 창 · 백업 ·
+        ;   쓰기 길을 지난다.
+        textOnly := false
+        plain := ""
         if (Trim(html) = "") {
-            this._Note("클립보드에 서식 있는 내용이 없습니다."
-                . "`n`nOutlook 에서 본문을 고른 뒤 Ctrl+C 로 복사하고 다시 눌러주세요."
-                . "`n(메모장에서 복사한 글자만 있는 내용은 서식이 없어 가져올 수 없습니다)")
-            return
+            try plain := this._clip.GetText()
+            if (Trim(plain, " `t`r`n") = "") {
+                this._Note("클립보드에 가져올 내용이 없습니다."
+                    . "`n`nOutlook 에서 본문을 고른 뒤 Ctrl+C 로 복사하거나,"
+                    . " 어디서든 글자를 복사한 뒤 다시 눌러주세요.")
+                return
+            }
+            textOnly := true
         }
 
         bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
@@ -1415,18 +1480,19 @@ class SettingsWindow {
             return
         }
 
-        exists := (FileExist(full) != "")
+        exists := CsvStore.IsRegularFile(full)
 
         ; ★ 메일에서 아무 일도 하지 않는 것만 걸러낸다 (HtmlTidy.Clean, 1.4.2). 웹 · 전자 앱에서
         ;   복사하면 화면용 계산값(CSS 변수 · 앱 전용 속성 · data-)이 통째로 딸려 온다.
         ;   서식(나머지 style · class)은 그대로다 - 버튼 이름이 "서식 그대로" 다.
-        tidy := HtmlTidy.Clean(html)
-
         ; 머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다 (SPEC §6.3)
-        doc := "<!DOCTYPE html>`n<html><head>`n"
-            . "<meta http-equiv=`"X-UA-Compatible`" content=`"IE=edge`">`n"
-            . "<meta charset=`"utf-8`">`n</head>`n<body>`n"
-            . tidy.Html . "`n</body></html>`n"
+        if textOnly {
+            tidy := ""
+            doc := HtmlTidy.FromText(plain)
+        } else {
+            tidy := HtmlTidy.Clean(html)
+            doc := HtmlTidy.WrapDocument(tidy.Html)
+        }
 
         ; 지금 파일. 인코딩이 확실하지 않으면 읽지 않는다 - 보여주지 못한다고 말하고 넘어간다
         ; (덮어쓰기는 할 수 있다. 덮어쓰기 전에 자동 백업이 그 파일을 그대로 남긴다).
@@ -1444,16 +1510,17 @@ class SettingsWindow {
         ;   전에는 파일 이름과 글자 수만 보여줘서, 클립보드에 무엇이 들어 있는지 모르는 채로
         ;   [예] 를 눌러야 했다. 긴 글을 자르지 않는 창(_AskLongConfirm, 기본 [아니오])을
         ;   크게 띄운다.
-        if !this._AskLongConfirm("Outlook 서식 가져오기"
-            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote)
+        if !this._AskLongConfirm("클립보드에서 본문 가져오기"
+            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote, textOnly)
             , 940, 560)
             return
 
         ; ★★ **_WriteBodyHtml 을 지난다.** 전에는 여기서 폴더 만들기·스냅샷·원자적
         ;    쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending 관문만 빠져 있었다.
         ;    같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
-        if !this._WriteBodyHtml(full, doc, exists, "Outlook 서식 가져오기")
+        if !this._WriteBodyHtml(full, doc, exists, "클립보드에서 본문 가져오기")
             return
+        this._RefreshBodyViews()
         this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
     }
 
@@ -1742,6 +1809,9 @@ class SettingsWindow {
             MsgBox("검증 중 오류가 났습니다.`n`n" . err.Message, "검증", "Icon!")
             return
         }
+        ; 보이는 글자가 없는 본문은 오류가 아니라 경고다 (전달은 되지만 붙여넣을 글이 없다)
+        for bid in this._EmptyBodyIds()
+            res.AddWarning("본문 " . bid, "HTML 파일에 보이는 글자가 없습니다", "본문 탭에서 채워 주세요")
         if (res.Errors.Length = 0 && res.Warnings.Length = 0) {
             this._Note("지금 쓰이고 있는 설정에 문제가 없습니다.")
             return
@@ -1881,9 +1951,43 @@ class SettingsWindow {
         ;    검사는 **닫히는 쪽으로** 실패해야 한다.
         ; ★ CandidateCheck 가 **스냅샷 되돌리기와 같은 검사**다. 검사가 두 군데
         ;   있으면 어긋난다.
+        ; ★ HTML 파일이 없는 본문은 **빈 본문 파일을 만들어 주겠다고 묻는다** (1.5). 새 본문을
+        ;   더할 때 파일을 따로 만들어 넣던 번거로움을 없앤다. 파일은 **받아들이신 뒤에**
+        ;   (발행 직전) 만든다 - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
+        ;   [아니오] 면 아래 검사가 전과 같은 문구로 거절한다. 되돌리기(스냅샷)는 이 길이 아니다.
+        toCreate := []
+        missing := []
+        try {
+            missing := CandidateCheck.MissingBodyFiles(this._dataDir, got.Parts.Bodies)
+        } catch {
+            missing := []
+        }
+        if (missing.Length > 0) {
+            list := ""
+            for m in missing
+                list .= (list = "" ? "" : ", ") . m.BodyId . " (" . m.FileName . ")"
+            if this._Ask("HTML 파일이 없는 본문이 " . missing.Length . "개 있습니다: " . list
+                . ". 빈 본문 파일을 만들고 계속할까요?" . "`n`n"
+                . "[예]  빈 파일을 만들고 읽어오기를 이어갑니다 (만든 뒤 본문 탭에서 채우세요)" . "`n"
+                . "[아니요]  아무것도 하지 않습니다", "엑셀에서 읽어오기") {
+                for m in missing {
+                    ; ★ 후보의 둘째 자리(bodies 폴더 안)에 만든다. 첫째 자리는 설정 폴더 바로
+                    ;   아래라서 옛 bodies.csv 의 "templates/…" 이름용이다 - 새 본문까지 거기
+                    ;   만들면 설정 파일들 사이에 HTML 이 흩어진다. 어느 쪽이든 엔진 · 설정 창이
+                    ;   두 자리를 다 보므로 만든 파일은 찾아진다.
+                    cands := BodyTemplate.PathCandidates(this._dataDir, m.FileName)
+                    if (cands.Length > 1)
+                        toCreate.Push(cands[2])
+                }
+            }
+        }
+
         refusal := ""
         try {
-            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts)
+            willExist := []
+            for p in toCreate
+                willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
+            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist)
         } catch as err {
             this._Note("통합문서의 설정을 검사하다 막혔습니다. 들여놓지 않았습니다."
                 . " 설정은 그대로입니다." . "`n`n" . err.Message)
@@ -1908,6 +2012,18 @@ class SettingsWindow {
         body := "통합문서를 읽었습니다." . "`n`n"
         if IsObject(diff) {
             if !diff.HasChanges {
+                ; 표는 그대로여도, 위에서 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
+                if (toCreate.Length > 0) {
+                    made := []
+                    if !this._CreateEmptyBodies(toCreate, made) {
+                        this._RemoveCreatedBodies(made)
+                        return
+                    }
+                    this._RefreshBodyViews()
+                    this._Note("통합문서가 지금 설정과 같습니다. 바꿀 표는 없습니다." . "`n`n"
+                        . "빈 본문 파일 " . made.Length . "개를 만들었습니다. 본문 탭에서 채워 주세요.")
+                    return
+                }
                 this._Note("통합문서가 지금 설정과 같습니다. 바꿀 것이 없습니다.")
                 return
             }
@@ -1925,11 +2041,78 @@ class SettingsWindow {
         if !this._AskLongConfirm("엑셀에서 읽어오기", body)
             return
 
+        ; 받아들이셨으니 빈 본문 파일을 만든다. 하나라도 못 만들면 표를 들여놓지 않는다
+        ; (파일 없는 본문을 가리키는 표가 되므로).
+        made := []
+        if !this._CreateEmptyBodies(toCreate, made) {
+            this._RemoveCreatedBodies(made)
+            return
+        }
+
         src := Map()
         src["kind"] := "workbook"
         src["path"] := SettingsPublisher.Relative(this._dataDir, path)
         src["sha256"] := got.Fingerprint
-        this._PublishParts(got.Parts, src, "workbook-import", "엑셀에서 읽어오기")
+        ; ★ made 를 넘긴다: 직전 설정 백업은 **빈 파일이 생기기 전의 모습**이어야 한다.
+        ;   백업에 빈 파일이 들어 있으면, 나중에 그 백업으로 되돌릴 때 그 사이 사용자가
+        ;   채운 본문을 빈 파일로 덮어쓴다.
+        ok := false
+        try {
+            ok := this._PublishParts(got.Parts, src, "workbook-import", "엑셀에서 읽어오기", made)
+        } catch as err {
+            this._CleanupAfterFailedImport(made)
+            throw err
+        }
+        ; 발행이 실패하면 방금 만든 빈 파일을 남기지 않는다 (표는 그대로인데 파일만 남는다).
+        if !ok
+            this._CleanupAfterFailedImport(made)
+    }
+
+    ; ★ 발행이 실패했어도 **표가 이미 바뀌었을 수 있다.** 적용 기록을 못 쓰는 따위로 끝나면
+    ;   하던 일(pending)이 남고, 다음 시작에 표를 다시 적용한다 - 그때 표는 방금 만든 파일을
+    ;   가리킨다. 그러니 pending 이 남아 있으면 파일을 지우지 않는다.
+    _CleanupAfterFailedImport(made) {
+        if (this._dataDir != "" && SettingsPublisher.HasPending(this._dataDir))
+            return
+        this._RemoveCreatedBodies(made)
+    }
+
+    ; 빈 본문 파일을 만든다. 만든 것만 created 에 담는다. 하나라도 못 만들면 false.
+    ;
+    ; ★ **만들기는 덮어쓰지 않는다.** 임시 파일에 쓴 뒤 덮어쓰기 없는 이동으로 놓는다
+    ;   (CsvStore.CreateTextIfAbsent). 사이에 사용자나 동기화가 만든 파일이 있으면 그
+    ;   파일을 그대로 두고 건너뛴다 - 우리가 만든 것이 아니므로 created 에도 넣지 않는다.
+    _CreateEmptyBodies(paths, created) {
+        empty := HtmlTidy.EmptyDocument()
+        for p in paths {
+            if CsvStore.IsRegularFile(p)
+                continue
+            if (FileExist(p) != "") {
+                this._Note("본문 파일을 만들 자리에 같은 이름의 폴더가 있습니다:`n" . p)
+                return false
+            }
+            try {
+                if CsvStore.CreateTextIfAbsent(p, empty)
+                    created.Push(p)
+            } catch as err {
+                this._Note("본문 파일을 만들지 못했습니다.`n`n" . err.Message)
+                return false
+            }
+        }
+        return true
+    }
+
+    ; 이 읽어오기가 만든 파일을 지운다. **우리가 쓴 빈 문서 그대로일 때만** 지운다 -
+    ; 그 사이 사용자가 채웠다면 그 글을 건드리지 않는다.
+    _RemoveCreatedBodies(created) {
+        empty := StrReplace(HtmlTidy.EmptyDocument(), "`r`n", "`n")
+        for p in created {
+            try {
+                if (CsvStore.IsRegularFile(p)
+                    && StrReplace(CsvStore.ReadText(p), "`r`n", "`n") == empty)
+                    FileDelete(p)
+            }
+        }
     }
 
     ; 자동 백업 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
@@ -1986,9 +2169,28 @@ class SettingsWindow {
     ; ==========================================================================
 
     ; 후보 한 벌(모델 배열)을 기록한다.
-    _PublishParts(parts, source, operation, title) {
+    ; justCreated: 이번 읽어오기가 막 만든 빈 본문 파일. 직전 설정 백업에서 뺀다.
+    _PublishParts(parts, source, operation, title, justCreated := "") {
         stage := (dir) => this._repo.WriteParts(parts, dir)
-        this._Publish(AppPaths.NewTables, stage, source, operation, title)
+        return this._Publish(AppPaths.NewTables, stage, source, operation, title, justCreated)
+    }
+
+    ; 자동 백업을 뜨되 justCreated(방금 만든 파일)는 백업에서 뺀다.
+    _SnapshotLiveWithout(mustInclude, justCreated) {
+        snap := this._SnapshotLive(mustInclude)
+        if (!IsObject(justCreated) || !IsObject(snap) || snap.Dir = "")
+            return snap
+        root := RTrim(this._dataDir, " `t\/")
+        for p in justCreated {
+            rel := Trim(SubStr(p, StrLen(root) + 1), " `t\/")
+            if (rel = "")
+                continue
+            try {
+                if CsvStore.IsRegularFile(snap.Dir . "\" . rel)
+                    FileDelete(snap.Dir . "\" . rel)
+            }
+        }
+        return snap
     }
 
     ; 스냅샷의 파일들을 그대로 기록한다 (표 + 본문 HTML).
@@ -2011,7 +2213,7 @@ class SettingsWindow {
         }
     }
 
-    _Publish(files, stage, source, operation, title) {
+    _Publish(files, stage, source, operation, title, justCreated := "") {
         ; ★★ **덮어쓸 파일을 전부 스냅샷에 알려 준다.**
         ;
         ;    전에는 `this._SnapshotLive()` 를 인자 없이 불렀다. 그러면 CopyLiveSet 은
@@ -2024,7 +2226,7 @@ class SettingsWindow {
         ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
         pub := SettingsPublisher({ AppVersion: this._version })
         res := pub.Publish(this._dataDir, files, stage
-            , () => this._SnapshotLive(files), source, operation)
+            , () => this._SnapshotLiveWithout(files, justCreated), source, operation)
         if !res.Ok {
             this._Note(res.Problem)
             return false

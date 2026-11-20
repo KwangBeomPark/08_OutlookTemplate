@@ -18,6 +18,7 @@ class MemoryClipboard {
     _history := []
     _timeline := ""
     _fragment := ""
+    _text := ""
     _restoreFails := false
 
     __New(timeline := "") {
@@ -67,6 +68,15 @@ class MemoryClipboard {
     GetHtmlFragment() {
         this._Mark("GetHtmlFragment", "")
         return this._fragment
+    }
+
+    SetText(text) {
+        this._text := text
+    }
+
+    GetText() {
+        this._Mark("GetText", "")
+        return this._text
     }
 
     History {

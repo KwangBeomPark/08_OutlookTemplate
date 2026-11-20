@@ -165,6 +165,58 @@ CaseReadableOnlyAddsLineBreaks() {
 T.Case("★ Readable 은 줄바꿈만 넣는다", "TIDY-04", CaseReadableOnlyAddsLineBreaks)
 
 ; ------------------------------------------------------------------------------
+; 4b. FromText - 서식 없는 글자를 본문 문서로
+; ------------------------------------------------------------------------------
+
+CaseFromTextParagraphsAndBreaks() {
+    doc := HtmlTidy.FromText("첫 줄`r`n둘째 줄`r`n`r`n`r`n`r`n새 문단`n  들여쓴 줄")
+    T.Contains(doc, "<p>첫 줄<br>`n둘째 줄</p>", "한 줄 바꿈이 <br> 이 되지 않았습니다")
+    T.Contains(doc, "<p>새 문단<br>`n&nbsp;&nbsp;들여쓴 줄</p>", "빈 줄이 문단을 나누지 않았거나 앞 빈칸이 사라졌습니다")
+    T.Equal(StrSplit(doc, "<p>").Length, 3, "문단이 둘이어야 합니다 (빈 줄 여럿은 하나로)")
+    T.Contains(doc, "<meta charset=`"utf-8`">", "저장 문서의 머리가 없습니다")
+    T.Contains(doc, "X-UA-Compatible", "호환 모드 머리가 없습니다")
+    T.Contains(doc, "<body>", "본문이 없습니다")
+    T.False(InStr(doc, "`r") > 0, "CR 이 남았습니다")
+}
+T.Case("FromText 는 빈 줄로 문단을 나누고 줄바꿈은 <br> 로 둔다", "TIDY-06", CaseFromTextParagraphsAndBreaks)
+
+CaseFromTextEscapes() {
+    doc := HtmlTidy.FromText("<b>굵게</b> & `"따옴표`" a>b")
+    T.Contains(doc, "&lt;b&gt;굵게&lt;/b&gt; &amp; &quot;따옴표&quot; a&gt;b", "★ & < > `" 를 바꾸지 않았습니다")
+    T.False(InStr(doc, "<b>") > 0, "★ 입력의 글자가 태그가 되었습니다")
+    ; 이중으로 바꾸지 않는다 (&amp; 의 & 를 또 바꾸면 &amp;amp; 가 된다)
+    T.False(InStr(doc, "&amp;amp;") > 0, "이중 변환입니다")
+    ; 눈에 보이는 글자는 입력과 같다
+    T.Equal(HtmlTidy.ToText(doc), "<b>굵게</b> & `"따옴표`" a>b")
+}
+T.Case("★ FromText 는 & < > `" 를 글자로 남긴다", "TIDY-07", CaseFromTextEscapes)
+
+CaseFromTextKeepsLines() {
+    for sample in ["한 줄", "a`nb`nc", "가`n`n나`n다`n`n`n라", "  앞 빈칸`n끝 빈칸  "] {
+        want := ""
+        for ln in StrSplit(StrReplace(sample, "`t", " "), "`n") {
+            if (Trim(ln) != "")
+                want .= (want = "" ? "" : "`n") . Trim(ln)
+        }
+        got := HtmlTidy.ToText(HtmlTidy.FromText(sample))
+        T.Equal(got, want, "★ ToText(FromText(x)) 가 줄을 그대로 돌려주지 않습니다: " . sample)
+    }
+}
+T.Case("★ ToText(FromText(x)) 는 x 의 줄을 그대로 돌려준다", "TIDY-08", CaseFromTextKeepsLines)
+
+CaseFromTextEmptyAndEmptyDocument() {
+    for blank in ["", "   ", "`r`n`r`n", " `t`n "] {
+        T.Equal(HtmlTidy.FromText(blank), HtmlTidy.EmptyDocument(), "빈 글이 글자 없는 문서가 아닙니다")
+    }
+    empty := HtmlTidy.EmptyDocument()
+    T.Equal(HtmlTidy.ToText(empty), "", "★ 빈 문서에 보이는 글자가 있습니다")
+    T.Contains(empty, "<meta charset=`"utf-8`">")
+    T.Contains(empty, "</html>")
+    T.Equal(HtmlTidy.WrapDocument("<p>x</p>"), HtmlTidy.FromText("x"), "두 길이 같은 문서 머리를 쓰지 않습니다")
+}
+T.Case("빈 글은 글자 없는 문서가 된다", "TIDY-09", CaseFromTextEmptyAndEmptyDocument)
+
+; ------------------------------------------------------------------------------
 ; 5. 계층
 ; ------------------------------------------------------------------------------
 

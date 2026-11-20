@@ -152,6 +152,22 @@ CaseFillMissingFileNamesIt() {
 }
 T.Case("본문 파일이 없으면 이름을 말하며 던진다", "F-171", CaseFillMissingFileNamesIt)
 
+CaseFillSkipsDirectoryWithBodyName() {
+    ; 설정 폴더 바로 아래에 body9.html 이라는 **폴더**가 있고, 진짜 파일은 bodies 안에 있다
+    dir := SeedBodyFile("bodies/body9.html", "<p>진짜 본문</p>")
+    DirCreate(dir . "\body9.html")
+    prep := { Action: "forward", Draft: MakeDraft("", "", "body9.html") }
+    T.True(BodyLoader.Fill(prep, dir), "★ 폴더를 본문 파일로 집었습니다")
+    T.Contains(prep.Draft.HtmlBody, "진짜 본문")
+
+    ; 폴더뿐이면 파일이 없는 것이다
+    dir2 := T.TempDir()
+    DirCreate(dir2 . "\body9.html")
+    prep2 := { Action: "forward", Draft: MakeDraft("", "", "body9.html") }
+    T.Throws(() => BodyLoader.Fill(prep2, dir2), "body9.html", "★ 폴더를 본문 파일로 읽으려 했습니다")
+}
+T.Case("★ 본문 이름의 폴더는 파일로 세지 않는다", "F-171", CaseFillSkipsDirectoryWithBodyName)
+
 CaseFillLeavesExistingBody() {
     dir := SeedBodyFile("bodies/approval.html", "<p>파일 내용</p>")
     prep := { Action: "forward", Draft: MakeDraft("<p>이미 있던 내용</p>", "", "approval.html") }

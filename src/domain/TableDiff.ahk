@@ -369,7 +369,9 @@ class TableDiff {
         }
         if (tableName = "bodies") {
             if (!row.IsSafeRelativePath)
-                out.Flags.Push("bodies 폴더 밖을 가리키는 파일 이름입니다: " . Trim(row.FileName))
+                out.Flags.Push(Trim(row.FileName) = ""
+                    ? "파일 이름이 비었는데 본문 ID 로 이름을 만들 수 없습니다: " . Trim(row.BodyId)
+                    : "bodies 폴더 밖을 가리키는 파일 이름입니다: " . Trim(row.FileName))
             return
         }
     }

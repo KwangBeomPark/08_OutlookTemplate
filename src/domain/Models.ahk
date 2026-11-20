@@ -76,10 +76,14 @@ class RowMapper {
             if (!hasCol && field.required)
                 throw Error(this.Where(obj) . "필수 열 '" . field.col . "' 가 없습니다.")
 
-            if (hasCol && field.required && raw = "")
+            if (hasCol && field.required && raw = "" && !field.HasProp("derive"))
                 throw Error(this.Where(obj) . "필수 열 '" . field.col . "' 가 비어 있습니다.")
 
             value := (raw = "") ? field.default : raw
+            ; 비워 둔 칸을 같은 행의 앞선 열로 채우는 스키마 (file_name <- body_id).
+            ; 앞선 열이 이미 obj 에 들어 있으므로 스키마 순서가 중요하다.
+            if (raw = "" && field.HasProp("derive"))
+                value := (field.derive)(obj)
 
             if field.HasProp("transform") {
                 try {
@@ -280,12 +284,43 @@ class BodyTemplate {
     static Schema := [
         { col: "body_id",     prop: "BodyId",      required: true,  default: "" },
         { col: "body_name",   prop: "Name",        required: false, default: "" },
-        { col: "file_name",   prop: "FileName",    required: true,  default: "" },
+        ; ★ 열(머리글)은 꼭 있어야 하지만 **칸은 비워 둘 수 있다.** 비우면 body_id 의 소문자 +
+        ;   ".html" 이다 (BODY3 -> body3.html). 규칙은 DefaultFileName 한 곳이고, 표를 모델로
+        ;   띄우는 RowMapper 가 여기를 부른다 - 엔진 · 설정 창 · 검사 · 통합문서 읽기가 모두
+        ;   같은 모델을 거치므로 어디서나 같은 이름이 나온다.
+        { col: "file_name",   prop: "FileName",    required: true,  default: "",
+            derive: (row) => BodyTemplate.DefaultFileName(row.BodyId) },
         { col: "description", prop: "Description", required: false, default: "" },
         { col: "enabled",     prop: "Enabled",     required: false, default: "1" }
     ]
 
     IsEnabled => ModelUtil.ParseBool(this.Enabled, true)
+
+    ; file_name 을 비워 뒀을 때의 파일 이름. body_id 로 안전한 이름을 만들 수 없으면 "".
+    ;
+    ; ★ "" 을 돌려주면 FileName 이 빈 채로 남아 IsSafeRelative 가 거절한다 - 검증이
+    ;   "파일 이름을 만들 수 없다" 고 말한다. 파일 이름에 못 쓰는 글자 (\ / : * ? " < > | 와
+    ;   제어문자), 점으로 시작하거나 끝나는 이름, 끝이 빈칸인 이름, Windows 예약 이름 (CON · NUL
+    ;   · COM1 …) 은 거절한다. 대소문자는 소문자로 맞춘다.
+    static DefaultFileName(bodyId) {
+        id := Trim(String(bodyId))
+        if (id = "")
+            return ""
+        if RegExMatch(id, "[\\/:*?`"<>|\x00-\x1F]")
+            return ""
+        if (SubStr(id, 1, 1) = "." || SubStr(id, -1) = "." || InStr(id, ".."))
+            return ""
+        ; Windows 는 첫 점 앞의 부분(NUL.foo -> NUL)으로 예약 이름을 가리고, 위첨자 숫자
+        ; (COM¹ · LPT² · COM³)도 같은 장치로 본다. 끝 빈칸도 무시한다.
+        stem := id
+        dot := InStr(id, ".")
+        if (dot > 0)
+            stem := SubStr(id, 1, dot - 1)
+        stem := RTrim(stem, " `t")
+        if RegExMatch(stem, "i)^(CON|PRN|AUX|NUL|COM[0-9\xB2\xB3\xB9]|LPT[0-9\xB2\xB3\xB9])$")
+            return ""
+        return StrLower(id) . ".html"
+    }
 
     ; bodies/ 폴더 밖으로 나가는 경로를 거부한다 (SPEC.md §5.6).
     ; 경로 이탈·UNC·절대경로·드라이브 지정을 모두 막는다.

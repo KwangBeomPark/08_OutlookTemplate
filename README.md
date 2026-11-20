@@ -29,7 +29,7 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Cells are pre-formatted as text so `1-2` and leading zeros survive; columns you add are kept; formulas are refused.
    - The four tables are replaced together. If that is interrupted, the app finishes the job on the next start before it uses the settings.
    - **Automatic backup & restore** (이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기, in the 일반/General tab): a copy is taken automatically before every change (the last 10 are kept); pick one and see what it reverts before adopting it.
-   - **HTML Bodies** are edited in the app: built-in editor, browser preview, and one-click capture of formatting copied from Outlook.
+   - **HTML Bodies** are edited in the app: built-in editor, browser preview, and one-click import of formatting copied from Outlook (or plain text copied from anywhere); missing body files can be created empty during the Excel import.
    - **Step-by-step forwarding timing**: the settings window's 일반 (General) tab lists the macro in the order it runs (open forward → To → Cc → body → clipboard), one row per step with the key it presses and its own wait time, so you only adjust the step that misbehaves.
 4. **Action Types**:
    - `forward`: forward draft with recipients and body.

@@ -85,7 +85,7 @@ NewDataDir() {
             continue
         name := Trim(cells[col])
         if (name != "")
-            FileAppend("<html></html>", dir . "\bodies\" . name, "UTF-8")
+            FileAppend("<html><body><p>본문</p></body></html>", dir . "\bodies\" . name, "UTF-8")
     }
     return dir
 }
@@ -570,7 +570,7 @@ CaseBackupNamesWhatItCovers() {
 }
 T.Case("★ 자동 백업과 되돌리기는 무엇을 다루는지 말한다", "MGR-32", CaseBackupNamesWhatItCovers)
 
-; ★ 1.4.2: [★ Outlook 서식 그대로 가져오기] 는 **전과 후를** 보여주고 묻는다 (사장님과 정했다).
+; ★ 1.4.2: [★ 클립보드에서 본문 가져오기] 는 **전과 후를** 보여주고 묻는다 (사장님과 정했다).
 ;   ① 지금 본문(글자만) ② 바뀔 본문(글자만) ③ 지금 HTML ④ 저장될 HTML(걸러낸 뒤).
 ;   길이는 보여주지 않는다 - 판단에 쓸모가 없었다. 걸러낸 것은 무엇을 몇 개인지 말한다.
 CaseImportPreviewShowsBeforeAndAfter() {
@@ -612,11 +612,16 @@ T.Case("★ 서식 가져오기는 전과 후를 보여준다", "MGR-33", CaseIm
 
 class FakeHtmlClip {
     Html := ""
-    __New(html) {
+    Text := ""
+    __New(html, text := "") {
         this.Html := html
+        this.Text := text
     }
     GetHtmlFragment() {
         return this.Html
+    }
+    GetText() {
+        return this.Text
     }
 }
 
@@ -943,7 +948,7 @@ T.Case("★★ 검사와 차이 계산은 닫히는 쪽으로 실패한다", "MG
 
 ; ★★ 발행은 됐는데 **갈아 끼우기가 실패한** 경우를 "됐다" 로 말하면 안 된다.
 CaseActivationFailureIsReported() {
-    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)")
+    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title,")
 
     T.Contains(body, "갈아 끼우지 못했습니다"
         , "★★ 적용이 실패해도 '바로 적용됩니다' 라고 말합니다")
@@ -958,8 +963,8 @@ T.Case("★★ 적용이 실패하면 그렇게 말한다", "MGR-13", CaseActiva
 ;    표가 **참조하는** 본문만 뜬다. 복원이 덮어쓰는 본문 중 참조되지 않는 것은
 ;    되돌릴 자리 없이 사라진다. CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다.
 CaseSnapshotCoversEveryDestination() {
-    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)")
-    T.True(InStr(body, "this._SnapshotLive(files)") > 0
+    body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title,")
+    T.True(InStr(body, "this._SnapshotLiveWithout(files,") > 0
         , "★★ 덮어쓸 파일 목록을 스냅샷에 넘기지 않습니다."
         . " 표가 참조하지 않는 본문이 되돌릴 자리 없이 덮입니다")
     T.False(InStr(body, "this._SnapshotLive()") > 0
@@ -988,7 +993,7 @@ CaseEveryWritePathChecksPending() {
     ;    이 시험은 아래에서 다섯 자리를 이름으로 적어 두고 확인했는데,
     ;    _ImportBodyFromClipboard 가 그 목록에 없었다. 그리고 그 함수는
     ;    _WriteBodyHtml 을 거치지 않고 CsvStore.WriteTextAtomic 을 직접 불렀다.
-    ;    그래서 "본문을 쓰는 유일한 자리" 를 막아 두고도 [Outlook 서식 가져오기] 는
+    ;    그래서 "본문을 쓰는 유일한 자리" 를 막아 두고도 [클립보드에서 본문 가져오기] 는
     ;    끝나지 않은 적용 중에 그대로 썼다. 목록은 빠뜨리지만 구조는 안 빠뜨린다.
     ;
     ;    그래서 **세어 본다.** 이 창에서 파일에 글을 쓰는 호출은 _WriteBodyHtml
@@ -1072,7 +1077,7 @@ T.Case("★ 알림 콜백은 .Call() 로 부른다", "MGR-19", CaseNotifyCallbac
 ; 고친 결함: 설정 창만 "\bodies\" 를 박아 두고 있었다. 옛 bodies.csv 에서 온
 ;   "templates/emailBody01.html" 같은 이름이면
 ;   "...\UserSetting\bodies\templates/emailBody01.html" 을 찾는데 그런 파일은 없다.
-;   미리 보기 · HTML 직접 수정 · 편집기로 열기 · Outlook 서식 가져오기가 전부
+;   미리 보기 · HTML 직접 수정 · 편집기로 열기 · 클립보드 본문 가져오기가 전부
 ;   빗나갔고, 오류 문구에 \ 와 / 가 섞여 보였다. 엔진(BodyLoader)은 두 자리를 다
 ;   보고 있었으므로 **메일은 제대로 나갔다** — 설정 창만 다른 곳을 보고 있었다.
 ; ==============================================================================
@@ -1256,7 +1261,7 @@ CaseBothPathsShareOnePublish() {
 
     ; 공통 발행은 반드시 스냅샷 콜백을 넘겨야 한다
     ; (주석에도 이 이름이 나오므로 주석을 걷어낸 코드에서 본다)
-    T.True(InStr(FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title)"), "this._SnapshotLive(") > 0,
+    T.True(InStr(FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title,"), "this._SnapshotLiveWithout(") > 0,
         "★★ 발행이 스냅샷을 뜨지 않습니다. 되돌릴 자리 없이 덮어쓰게 됩니다")
 }
 T.Case("★★ 읽어오기와 되돌리기가 같은 발행을 지난다", "MGR-25", CaseBothPathsShareOnePublish)
@@ -1304,9 +1309,9 @@ CaseMissingBodyFilesSkipsDisabled() {
     T.Equal(CandidateCheck.MissingBodyFiles(d, p.Bodies).Length, 0,
         "꺼 둔 본문 때문에 막혔습니다")
 
-    ; file_name 이 빈 행은 **시험하지 않는다.** 모델이 필수 열로 막아서 그런 행은
-    ; 애초에 만들어지지 않는다 (RowMapper.Hydrate 가 던진다). MissingBodyFiles 안의
-    ; 빈 이름 가드는 그래서 겹치는 방어이고, 없는 입력을 시험하면 헛도는 단언이 된다.
+    ; file_name 이 빈 행은 **시험하지 않는다.** 모델이 body_id 로 이름을 채우므로
+    ; (BodyTemplate.DefaultFileName) 비어 있는 채로 오는 것은 body_id 로 이름을 만들 수 없는
+    ; 행뿐이고, 그것은 Catalog.Validate 가 먼저 거절한다.
 }
 T.Case("꺼 둔 본문은 막지 않는다", "MGR-26", CaseMissingBodyFilesSkipsDisabled)
 
@@ -1603,4 +1608,407 @@ CaseBodyPreviewFollowsSelection() {
 }
 T.Case("본문 미리보기는 고른 줄을 따라간다", "MGR-35", CaseBodyPreviewFollowsSelection)
 
+; ==============================================================================
+; 1.5 - 빈 본문 파일 만들기 · 글자만 가져오기 · 빈 본문 경고
+; ==============================================================================
+
+; 통합문서 대신 정해 둔 후보를 돌려주는 가짜 (엑셀 없이 읽어오기 길을 지나 본다)
+class FakeWorkbook {
+    __New(parts) {
+        this.P := parts
+    }
+    ReadCandidate(path) {
+        return { Ok: true, Parts: this.P, Fingerprint: "test" }
+    }
+}
+
+OpenWindowWith(dir, clip, confirm, notes) {
+    global OpenWindows
+    repo := Repository(dir)
+    repo.Load()
+    deps := { Repo: repo, DataDir: dir, Clip: clip, Shell: "", OnApplied: "" }
+    deps.Confirm := confirm
+    deps.Notify := (text) => notes.Push(text)
+    mw := SettingsWindow(deps)
+    mw.Show(false)
+    OpenWindows.Push(mw)
+    return mw
+}
+
+; 본문 둘을 더한 후보. 하나는 file_name 을 비웠다 (body_id 로 채워진다).
+CandidateWithNewBodies(mw) {
+    cand := mw._repo.Parts()
+    cand.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", "BODY9", "body_name", "새 본문"
+        , "file_name", "", "description", "", "enabled", "1"), "bodies_current.tsv"))
+    cand.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", "BODY8", "body_name", "하위 폴더"
+        , "file_name", "sub\eight.html", "description", "", "enabled", "1"), "bodies_current.tsv"))
+    cand.Warnings := []   ; 통합문서가 읽어 준 부품에는 이 줄이 있다
+    return cand
+}
+
+CaseImportCreatesEmptyBodyFilesOnYes() {
+    dir := NewDataDir()
+    seen := [], notes := []
+    mw := OpenWindowWith(dir, "", (body, title) => (seen.Push(body), true), notes)
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+
+    mw._ImportFromExcel()
+
+    T.True(seen.Length >= 2, "빈 파일을 만들지 묻지 않았거나, 이어서 차이 확인을 받지 않았습니다")
+    T.Contains(seen[1], "HTML 파일이 없는 본문이 2개 있습니다", "개수를 말하지 않습니다")
+    T.Contains(seen[1], "BODY9", "어느 본문인지 말하지 않습니다")
+    T.Contains(seen[1], "빈 본문 파일을 만들고 계속할까요?")
+    for rel in ["bodies\body9.html", "bodies\sub\eight.html"] {
+        f := dir . "\" . rel
+        T.True(FileExist(f) != "", "★ 빈 본문 파일이 만들어지지 않았습니다: " . rel)
+        html := CsvStore.ReadText(f)
+        T.Equal(Trim(HtmlTidy.ToText(html), " `t`r`n"), "", "★ 빈 본문에 보이는 글자가 있습니다: " . rel)
+        T.Contains(html, "<html>", "최소한의 HTML 문서가 아닙니다")
+    }
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "들여놓았습니다") > 0
+        , "이어서 읽어오기가 끝나지 않았습니다: " . (notes.Length ? notes[notes.Length] : "(알림 없음)"))
+    ; 들여놓은 표에서 비운 file_name 은 body9.html 로 읽힌다
+    repo := Repository(dir)
+    repo.Load()
+    found := ""
+    for b in repo.Parts().Bodies {
+        if (b.BodyId = "BODY9")
+            found := b.FileName
+    }
+    T.Equal(found, "body9.html", "들여놓은 본문 BODY9 의 파일 이름이 body9.html 이 아닙니다")
+}
+T.Case("★★ 읽어오기: 빠진 본문 HTML 은 [예] 면 빈 파일로 만들고 이어간다", "MGR-37", CaseImportCreatesEmptyBodyFilesOnYes)
+
+CaseImportWritesNothingOnNo() {
+    dir := NewDataDir()
+    seen := [], notes := []
+    mw := OpenWindowWith(dir, "", (body, title) => (seen.Push(body), false), notes)
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    tablesBefore := FileRead(dir . "\" . BodyTemplate.TableName, "UTF-8")
+
+    mw._ImportFromExcel()
+
+    T.Equal(seen.Length, 1, "[아니요] 인데 더 물었습니다")
+    T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ [아니요] 인데 파일이 만들어졌습니다")
+    T.Equal(DirExist(dir . "\bodies\sub"), "", "★ [아니요] 인데 폴더가 만들어졌습니다")
+    T.Equal(FileRead(dir . "\" . BodyTemplate.TableName, "UTF-8"), tablesBefore, "★ [아니요] 인데 표가 바뀌었습니다")
+    T.True(notes.Length = 1 && InStr(notes[1], "본문 HTML 파일이 없어 들여놓지 않았습니다") > 0
+        , "전과 같은 거절 문구가 아닙니다: " . (notes.Length ? notes[1] : "(알림 없음)"))
+}
+T.Case("★ 읽어오기: 빠진 본문 HTML 을 [아니요] 하면 아무것도 쓰지 않는다", "MGR-37", CaseImportWritesNothingOnNo)
+
+CaseImportDeclinedAtDiffLeavesNoEmptyFiles() {
+    dir := NewDataDir()
+    n := 0
+    ; 첫 질문(빈 파일 만들기)은 예, 차이 확인은 아니요
+    mw := OpenWindowWith(dir, "", (body, title) => (++n = 1), [])
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._ImportFromExcel()
+    T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 차이 확인에서 거절했는데 빈 파일이 남았습니다")
+}
+T.Case("★ 차이 확인에서 거절하면 빈 파일도 만들지 않는다", "MGR-37", CaseImportDeclinedAtDiffLeavesNoEmptyFiles)
+
+CasePlainTextClipboardGoesThroughConfirmAndSaves() {
+    dir := NewDataDir()
+    seen := [], notes := []
+    clip := FakeHtmlClip("", "첫 줄`r`n둘째 <줄> & 끝`r`n`r`n새 문단")
+    mw := OpenWindowWith(dir, clip, (body, title) => (seen.Push(body), true), notes)
+    bid := mw._SelectedBodyId()
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(bid)]
+    full := mw._BodyFullPath(bod.FileName)
+
+    mw._ImportBodyFromClipboard()
+
+    T.Equal(seen.Length, 1, "★ 글자만 있는 내용도 덮어쓰기 전에 물어야 합니다")
+    T.Contains(seen[1], "① 지금 본문", "확인 창이 전후 구성이 아닙니다")
+    T.Contains(seen[1], "글자만 있어서", "★ 글자만 가져온다는 안내가 없습니다")
+    T.Contains(seen[1], "줄바꿈만 남고", "무엇이 남는지 말하지 않습니다")
+    after := CsvStore.ReadText(full)
+    T.Contains(after, "<p>첫 줄<br>`n둘째 &lt;줄&gt; &amp; 끝</p>", "★ 글자가 HTML 로 저장되지 않았습니다")
+    T.Contains(after, "<p>새 문단</p>")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "저장했습니다") > 0, "저장했다고 알리지 않았습니다")
+}
+T.Case("★★ 글자만 복사한 내용도 확인을 거쳐 본문으로 저장된다", "MGR-38", CasePlainTextClipboardGoesThroughConfirmAndSaves)
+
+CasePlainTextNoKeepsFile() {
+    dir := NewDataDir()
+    seen := []
+    mw := OpenWindowWith(dir, FakeHtmlClip("", "그냥 글자"), (body, title) => (seen.Push(body), false), [])
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    full := mw._BodyFullPath(bod.FileName)
+    before := FileRead(full, "UTF-8")
+    mw._ImportBodyFromClipboard()
+    T.Equal(seen.Length, 1)
+    T.Equal(FileRead(full, "UTF-8"), before, "★ [아니요] 인데 파일이 바뀌었습니다")
+}
+T.Case("글자만 있어도 [아니요] 면 파일은 그대로다", "MGR-38", CasePlainTextNoKeepsFile)
+
+CaseClipboardWithNothingIsRefused() {
+    dir := NewDataDir()
+    seen := [], notes := []
+    mw := OpenWindowWith(dir, FakeHtmlClip("", " `r`n "), (body, title) => (seen.Push(body), true), notes)
+    mw._ImportBodyFromClipboard()
+    T.Equal(seen.Length, 0, "가져올 것이 없는데 물었습니다")
+    T.True(notes.Length = 1 && InStr(notes[1], "가져올 내용이 없습니다") > 0
+        , "분명한 거절이 아닙니다: " . (notes.Length ? notes[1] : "(알림 없음)"))
+}
+T.Case("서식도 글자도 없으면 분명히 거절한다", "MGR-38", CaseClipboardWithNothingIsRefused)
+
+CaseImportButtonIsRenamed() {
+    src := FileRead(MgrSrc, "UTF-8")
+    T.Contains(src, Chr(0x2605) . " 클립보드에서 본문 가져오기", "버튼 이름이 새 이름이 아닙니다")
+    T.False(InStr(src, "Outlook 서식 그대로" . " 가져오기") > 0, "옛 버튼 이름이 남았습니다")
+}
+T.Case("가져오기 버튼은 새 이름이다", "MGR-38", CaseImportButtonIsRenamed)
+
+CaseEmptyBodyShowsWarningInListAndStatus() {
+    dir := NewDataDir()
+    mw := OpenWindow(dir)
+    bid := mw._SelectedBodyId()
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(bid)]
+    full := mw._BodyFullPath(bod.FileName)
+    ; 크기는 0 이 아니다 - 머리만 있는 빈 문서
+    CsvStore.WriteTextAtomic(full, HtmlTidy.EmptyDocument())
+    T.True(FileGetSize(full) > 0, "전제: 빈 문서도 크기는 0 보다 큽니다")
+    mw.RefreshBodies()
+    mw.RefreshStatus()
+    row := 0
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 1) = bid)
+            row := A_Index
+    }
+    T.True(row > 0, "본문 줄을 찾지 못했습니다")
+    T.Contains(mw._lvBody.GetText(row, 4), "비어 있음", "★ 보이는 글자가 없는 파일이 '비어 있음' 이 아닙니다")
+    T.Contains(mw._status.Value, "비어 있는 본문 1개", "★ 상태 줄에 경고가 없습니다")
+    T.Contains(mw._status.Value, "본문 탭에서 채워 주세요")
+    ; 글이 있는 본문은 ✔
+    other := (mw._lvBody.GetCount() > 1) ? (row = 1 ? 2 : 1) : 0
+    if (other > 0)
+        T.Contains(mw._lvBody.GetText(other, 4), Chr(0x2714), "글이 있는 본문이 ✔ 가 아닙니다")
+    ; 글을 채우면 경고가 사라진다
+    CsvStore.WriteTextAtomic(full, HtmlTidy.FromText("채웠습니다"))
+    mw.RefreshBodies()
+    mw.RefreshStatus()
+    T.False(InStr(mw._status.Value, "비어 있는 본문") > 0, "채웠는데 경고가 남았습니다")
+    T.Contains(mw._lvBody.GetText(row, 4), Chr(0x2714))
+}
+T.Case("★ 보이는 글자가 없는 본문은 파일 칸과 상태 줄에 경고한다", "MGR-39", CaseEmptyBodyShowsWarningInListAndStatus)
+
+CaseStatusLineEmptyBodyWording() {
+    p := Fx.StandardParts()
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
+    ok := ses.Validate()
+    T.Equal(SettingsWindow.StatusLine(ok, 0), "문제 없습니다.")
+    T.Equal(SettingsWindow.StatusLine(ok, 2), "비어 있는 본문 2개 — 본문 탭에서 채워 주세요")
+    T.True(SettingsWindow.FileStateText(true, 700, true) = Chr(0x26A0) . " 비어 있음")
+    T.Contains(SettingsWindow.FileStateText(true, 700, false), "700B")
+}
+T.Case("상태 줄과 파일 칸 문구", "MGR-39", CaseStatusLineEmptyBodyWording)
+
+; ==============================================================================
+; 리뷰 반영 - 읽어오기가 만든 빈 파일의 뒷정리 · 덮어쓰지 않기 · 폴더 · 새로 고침
+; ==============================================================================
+
+; 읽어오기를 [예] [예] 로 끝까지 태우되 발행은 가짜로 바꾼다. 발행 횟수를 센다.
+ImportWithFakePublish(dir, publishResult, &publishCalls, notes := "", onPublish := "") {
+    publishCalls := 0
+    counter := { N: 0 }
+    mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [])
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw.DefineProp("_PublishParts", { Call: (self, *) => (counter.N++
+        , IsObject(onPublish) ? onPublish.Call() : 0, publishResult) })
+    mw._ImportFromExcel()
+    publishCalls := counter.N
+    return mw
+}
+
+CaseFailedPublishRemovesOnlyUntouchedEmptyFiles() {
+    dir := NewDataDir()
+    calls := 0
+    nine := dir . "\bodies\body9.html"
+    ; 발행이 실패하는 사이에 사용자가 body9 를 채웠다 -> 그 글은 지우지 않는다
+    ImportWithFakePublish(dir, false, &calls, [], () => CsvStore.WriteTextAtomic(nine, "<p>사용자가 쓴 글</p>"))
+    T.Equal(calls, 1, "발행을 시도하지 않았습니다")
+    T.True(FileExist(nine) != "", "★ 사용자가 채운 파일을 지웠습니다")
+    T.Contains(CsvStore.ReadText(nine), "사용자가 쓴 글")
+    T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "★ 발행이 실패했는데 만든 빈 파일이 남았습니다")
+}
+T.Case("★ 발행이 실패하면 만든 빈 파일만 지우고 채워진 것은 둔다", "MGR-40", CaseFailedPublishRemovesOnlyUntouchedEmptyFiles)
+
+CaseFailedPublishLeavesNoEmptyFiles() {
+    dir := NewDataDir()
+    calls := 0
+    ImportWithFakePublish(dir, false, &calls)
+    T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 발행이 실패했는데 빈 파일이 남았습니다")
+    T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "★ 발행이 실패했는데 빈 파일이 남았습니다")
+    ; 성공하면 남는다
+    dir2 := NewDataDir()
+    ImportWithFakePublish(dir2, true, &calls)
+    T.True(FileExist(dir2 . "\bodies\body9.html") != "", "발행이 성공했는데 빈 파일이 없습니다")
+}
+T.Case("★ 발행이 실패하면 방금 만든 빈 파일을 남기지 않는다", "MGR-40", CaseFailedPublishLeavesNoEmptyFiles)
+
+CaseLaterCreateFailureRemovesEarlierFiles() {
+    dir := NewDataDir()
+    notes := []
+    published := { N: 0 }
+    mw := OpenWindowWith(dir, "", (body, title) => true, notes)
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw.DefineProp("_PublishParts", { Call: (self, *) => (published.N++, true) })
+    ; 첫 파일은 진짜로 만들고, 둘째는 실패한다 (둘째 자리에 같은 이름의 폴더가 있다)
+    DirCreate(dir . "\bodies\sub\eight.html")
+    mw._ImportFromExcel()
+    T.Equal(published.N, 0, "★ 파일을 못 만들었는데 표를 들여놓았습니다")
+    T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 먼저 만든 빈 파일이 남았습니다")
+}
+T.Case("★ 뒤 파일을 못 만들면 먼저 만든 파일도 지운다", "MGR-41", CaseLaterCreateFailureRemovesEarlierFiles)
+
+CaseCreateNeverOverwritesAFileThatAppearedMeanwhile() {
+    dir := NewDataDir()
+    nine := dir . "\bodies\body9.html"
+    n := { N: 0 }
+    ; 첫 질문(빈 파일 만들기) 뒤, 차이 확인 때 누군가 body9.html 을 만들어 둔다
+    confirm := (body, title) => (++n.N = 2 ? (CsvStore.WriteTextAtomic(nine, "<p>먼저 있던 글</p>"), true) : true)
+    mw := OpenWindowWith(dir, "", confirm, [])
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw.DefineProp("_PublishParts", { Call: (self, *) => false })   ; 실패해도 이 파일은 우리가 만든 것이 아니다
+    mw._ImportFromExcel()
+    T.Contains(CsvStore.ReadText(nine), "먼저 있던 글", "★ 이미 있는 파일을 덮어썼거나 지웠습니다")
+    T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "우리가 만든 파일은 실패 뒤 지워야 합니다")
+}
+T.Case("★ 만들 때 그사이 생긴 파일은 덮어쓰지 않는다", "MGR-42", CaseCreateNeverOverwritesAFileThatAppearedMeanwhile)
+
+CaseUnchangedTablesStillCreateApprovedFiles() {
+    dir := NewDataDir()
+    notes := []
+    published := { N: 0 }
+    asked := { N: 0 }
+    mw := OpenWindowWith(dir, "", (body, title) => (asked.N++, true), notes)
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    full := mw._BodyFullPath(bod.FileName)
+    FileDelete(full)
+    cand := mw._repo.Parts()          ; 표는 지금과 똑같다
+    cand.Warnings := []
+    fake := FakeWorkbook(cand)
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw.DefineProp("_PublishParts", { Call: (self, *) => (published.N++, true) })
+    mw._ImportFromExcel()
+    T.Equal(asked.N, 1, "표가 같은데 차이 확인까지 물었습니다")
+    T.Equal(published.N, 0, "★ 표가 같은데 발행했습니다")
+    T.True(FileExist(full) != "", "★ 승인한 빈 본문 파일을 만들지 않았습니다")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "빈 본문 파일 1개를 만들었습니다. 본문 탭에서 채워 주세요") > 0
+        , "만든 개수를 알리지 않았습니다: " . (notes.Length ? notes[notes.Length] : "(알림 없음)"))
+    ; 목록과 상태 줄이 바로 갱신된다 (비어 있음)
+    row := 0
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 1) = bod.BodyId)
+            row := A_Index
+    }
+    T.Contains(mw._lvBody.GetText(row, 4), "비어 있음", "★ 만든 뒤 목록이 새로 고쳐지지 않았습니다")
+    T.Contains(mw._status.Value, "비어 있는 본문", "★ 만든 뒤 상태 줄이 새로 고쳐지지 않았습니다")
+}
+T.Case("★ 표가 같아도 승인한 빈 본문 파일은 만든다 (발행은 안 한다)", "MGR-43", CaseUnchangedTablesStillCreateApprovedFiles)
+
+CaseDirectoryNamedLikeBodyIsNotABodyFile() {
+    dir := NewDataDir()
+    mw := OpenWindow(dir)
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    cands := BodyTemplate.PathCandidates(dir, bod.FileName)
+    T.True(cands.Length >= 2, "전제: 후보 자리가 둘 이상입니다")
+    real := cands[2]
+    FileDelete(real)
+    DirCreate(cands[1])               ; 설정 폴더 바로 아래에 같은 이름의 폴더
+    T.True(InStr(FileExist(cands[1]), "D") > 0, "전제: 폴더를 만들었습니다")
+    picked := mw._BodyFullPath(bod.FileName)
+    T.True(picked != cands[1], "★ 폴더를 본문 파일 자리로 집었습니다: " . picked)
+    T.False(CsvStore.IsRegularFile(cands[1]), "폴더가 보통 파일로 나옵니다")
+    missing := CandidateCheck.MissingBodyFiles(dir, mw._repo.Parts().Bodies)
+    found := false
+    for m in missing {
+        if (m.BodyId = bod.BodyId)
+            found := true
+    }
+    T.True(found, "★ 폴더만 있는데 본문 파일이 있는 것으로 셉니다 (누락 검사)")
+    ; 진짜 파일이 생기면 그것을 집는다
+    CsvStore.WriteTextAtomic(real, "<p>진짜</p>")
+    T.Equal(mw._BodyFullPath(bod.FileName), real, "진짜 파일이 있는데 그것을 집지 않았습니다")
+}
+T.Case("★ 본문 이름의 폴더는 파일로 세지 않는다 (설정 창 · 누락 검사)", "MGR-44", CaseDirectoryNamedLikeBodyIsNotABodyFile)
+
+CaseCreateTextIfAbsentNeverOverwrites() {
+    dir := NewDataDir()
+    f := dir . "\bodies\atomic.html"
+    T.True(CsvStore.CreateTextIfAbsent(f, "<p>첫</p>"), "없는데 만들지 않았습니다")
+    T.Contains(CsvStore.ReadText(f), "첫")
+    T.False(CsvStore.CreateTextIfAbsent(f, "<p>둘째</p>"), "★ 있는 파일을 만든 것으로 셉니다")
+    T.Contains(CsvStore.ReadText(f), "첫", "★ 있는 파일을 덮어썼습니다")
+    leftovers := 0
+    loop files dir . "\bodies\atomic.html.tmp*"
+        leftovers++
+    T.Equal(leftovers, 0, "임시 파일이 남았습니다")
+}
+T.Case("★ 없을 때만 만들기는 덮어쓰지 않고 임시 파일을 남기지 않는다", "MGR-45", CaseCreateTextIfAbsentNeverOverwrites)
+
+; 발행이 pending 을 남기고 실패하면 (표는 이미 바뀌었을 수 있다) 만든 파일을 지우지 않는다.
+CaseFailedPublishWithPendingKeepsCreatedFiles() {
+    dir := NewDataDir()
+    calls := 0
+    ImportWithFakePublish(dir, false, &calls, [], () => CsvStore.WriteTextAtomic(
+        SettingsPublisher.PendingPathFor(dir), "operationId`tx`n"))
+    T.Equal(calls, 1, "발행을 시도하지 않았습니다")
+    T.True(FileExist(dir . "\bodies\body9.html") != "", "★ pending 이 남았는데 만든 파일을 지웠습니다")
+    T.True(FileExist(dir . "\bodies\sub\eight.html") != "", "★ pending 이 남았는데 만든 파일을 지웠습니다")
+}
+T.Case("★ 발행이 pending 을 남기고 실패하면 만든 빈 파일을 둔다", "MGR-46", CaseFailedPublishWithPendingKeepsCreatedFiles)
+
+; 읽어오기 직전 백업에는 방금 만든 빈 본문이 들어 있지 않다.
+CaseImportBackupExcludesJustCreatedFiles() {
+    dir := NewDataDir()
+    notes := []
+    mw := OpenWindowWith(dir, "", (body, title) => true, notes)
+    fake := FakeWorkbook(CandidateWithNewBodies(mw))
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._ImportFromExcel()
+    T.True(FileExist(dir . "\bodies\body9.html") != "", "전제: 빈 파일이 만들어졌습니다")
+    sets := AppPaths.SnapshotSets(dir)
+    T.True(sets.Length >= 1, "자동 백업이 없습니다")
+    snap := sets[1].Path
+    T.Equal(FileExist(snap . "\bodies\body9.html"), "", "★ 백업에 방금 만든 빈 본문이 들어 있습니다")
+    T.Equal(FileExist(snap . "\bodies\sub\eight.html"), "", "★ 백업에 방금 만든 빈 본문이 들어 있습니다")
+    ; 원래 있던 본문은 그대로 들어 있다
+    T.True(FileExist(snap . "\bodies") != "", "원래 있던 본문 폴더가 백업에 없습니다")
+}
+T.Case("★ 읽어오기 직전 백업에는 방금 만든 빈 본문이 없다", "MGR-47", CaseImportBackupExcludesJustCreatedFiles)
+
+CaseSavingRefreshesBodyListAndStatus() {
+    dir := NewDataDir()
+    mw := OpenWindowWith(dir, FakeHtmlClip("", "채울 글"), (body, title) => true, [])
+    bid := mw._SelectedBodyId()
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(bid)]
+    full := mw._BodyFullPath(bod.FileName)
+    CsvStore.WriteTextAtomic(full, HtmlTidy.EmptyDocument())
+    mw.RefreshBodies()
+    mw.RefreshStatus()
+    T.Contains(mw._status.Value, "비어 있는 본문", "전제: 경고가 떠 있습니다")
+    mw._ImportBodyFromClipboard()
+    row := 0
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 1) = bid)
+            row := A_Index
+    }
+    T.Contains(mw._lvBody.GetText(row, 4), Chr(0x2714), "★ 저장한 뒤 파일 칸이 새로 고쳐지지 않았습니다")
+    T.False(InStr(mw._status.Value, "비어 있는 본문") > 0, "★ 저장한 뒤 상태 줄에 경고가 남았습니다")
+    ; [HTML 직접 수정] 도 저장 뒤 같은 새로 고침을 부른다 (창을 띄워야 해서 소스로 본다)
+    T.Contains(FuncBody(MgrCode(), "_EditBodyHtml("), "_RefreshBodyViews()", "★ HTML 직접 수정 저장 뒤 새로 고치지 않습니다")
+    T.Contains(FuncBody(MgrCode(), "_ImportBodyFromClipboard("), "_RefreshBodyViews()")
+}
+T.Case("★ 저장한 뒤 본문 목록과 상태 줄을 바로 새로 고친다", "MGR-45", CaseSavingRefreshesBodyListAndStatus)
+
+CloseOpenWindows()
 ExitApp T.Summary()

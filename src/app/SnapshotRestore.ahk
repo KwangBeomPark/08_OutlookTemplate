@@ -257,7 +257,8 @@ class SnapshotRestore {
             ;    앞쪽이 먼저 읽힌다. 즉 뿌리에 `team\` 폴더가 있으면 그대로 가린다.
             ;    검토에서 잡았다.
             shadow := base . "\" . bare
-            if (FileExist(shadow) != "")
+            ; 폴더는 본문 파일이 아니다 (다른 읽는 쪽과 같이 보통 파일만 센다).
+            if CsvStore.IsRegularFile(shadow)
                 out.Push({ Shadow: bare, Restored: rel })
         }
         return out
