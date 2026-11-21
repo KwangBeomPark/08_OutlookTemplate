@@ -19,6 +19,8 @@
 #Include ..\src\infra\WindowDriver.ahk
 #Include ..\src\domain\I18n.ahk
 #Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk

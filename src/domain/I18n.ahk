@@ -30,7 +30,7 @@ class I18n {
     ; 글자 표를 든 클래스들. 영역을 더하면 여기에 한 줄 더한다.
     ; (클래스 이름은 부를 때 처음 읽는다 - 포함 순서와 무관하다)
     static Sources() {
-        return [StringsCore]
+        return [StringsCore, StringsSettings, StringsPreview]
     }
 
     ; --------------------------------------------------------------------------

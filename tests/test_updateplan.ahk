@@ -15,6 +15,8 @@
 #Include ..\src\domain\ReleaseJson.ahk
 #Include ..\src\domain\I18n.ahk
 #Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 
 T.Init("UpdatePlan")

@@ -28,6 +28,8 @@
 ; --- L1 도메인 -----------------------------------------------------------------
 #Include domain\I18n.ahk
 #Include domain\StringsCore.ahk
+#Include domain\StringsSettings.ahk
+#Include domain\StringsPreview.ahk
 #Include domain\Models.ahk
 #Include domain\WorkbookSchema.ahk
 #Include domain\Catalog.ahk
