@@ -28,12 +28,25 @@
 ; ==============================================================================
 
 class SettingsWindow {
-    ; --- 상수 ---
-    static SepText := "──────── 구분선 ────────"
-    static NotUsedText := "(안 씀)"
-    static NoBodyText := "(본문 없음)"
-    static OffMark := "꺼짐"
-    static OnMark := "켜짐"
+    ; --- 화면 글자 ---
+    ; 글자는 StringsSettings 표에 있다 (ko · en · pl). 창은 Lang 을 deps 로 받아 쓴다.
+    ; static 순수 함수는 useLang 을 받고, 안 주면 한국어다 (옛 호출자 · 시험이 그렇다).
+    static _koLang := ""
+
+    static PickLang(useLang := 0) {
+        if IsObject(useLang)
+            return useLang
+        if !IsObject(SettingsWindow._koLang)
+            SettingsWindow._koLang := Lang("ko")
+        return SettingsWindow._koLang
+    }
+
+    ; 한국어 기본 글자 (시험이 읽는다). 화면은 this._lang 으로 쓴다.
+    static SepText => SettingsWindow.PickLang().Tr("settings.sepText")
+    static NotUsedText => SettingsWindow.PickLang().Tr("settings.notUsed")
+    static NoBodyText => SettingsWindow.PickLang().Tr("settings.noBody")
+    static OffMark => SettingsWindow.PickLang().Tr("settings.markOff")
+    static OnMark => SettingsWindow.PickLang().Tr("settings.markOn")
 
     ; 탭 번호. 트레이가 특정 탭을 바로 열 때 쓴다 (Show 의 tabIndex).
     static TabMenus := 1
@@ -73,39 +86,42 @@ class SettingsWindow {
 
     ; 한 누름 횟수의 메뉴 줄을 표로 만든다.
     ; Index 는 EditSession 안의 위치다. 화면 줄 번호와 절대 섞지 않는다.
-    static BuildMenuTable(ses, seq) {
+    static BuildMenuTable(ses, seq, useLang := 0) {
         out := []
         if (!IsObject(ses))
             return out
+        tr := SettingsWindow.PickLang(useLang)
+        sepText := tr.Tr("settings.sepText")
         no := 0
         entries := ses.RowsForSeq(seq)
         for e in entries {
             mrow := e.Row
             no := SettingsWindow.PadNo(A_Index, entries.Length)
             if mrow.IsGroupSeparator {
-                out.Push({ Index: e.Index, No: no, Level1: SettingsWindow.SepText,
+                out.Push({ Index: e.Index, No: no, Level1: sepText,
                     Level2: "", Action: "", To: "", Cc: "", Body: "",
                     Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
                 continue
             }
             if mrow.IsItemSeparator {
                 out.Push({ Index: e.Index, No: no, Level1: mrow.Level1,
-                    Level2: SettingsWindow.SepText, Action: "", To: "", Cc: "", Body: "",
+                    Level2: sepText, Action: "", To: "", Cc: "", Body: "",
                     Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
                 continue
             }
 
             act := mrow.ActionName
             usesTo := ActionRegistry.UsesRecipients(act)
-            bodyText := mrow.HasBody ? Trim(mrow.BodyId) : SettingsWindow.NoBodyText
+            notUsed := tr.Tr("settings.notUsed")
+            bodyText := mrow.HasBody ? Trim(mrow.BodyId) : tr.Tr("settings.noBody")
 
             out.Push({
                 Index: e.Index, No: no,
                 Level1: mrow.Level1,
                 Level2: mrow.Level2,
                 Action: ActionRegistry.DisplayName(act),
-                To: usesTo ? mrow.ToGroups : SettingsWindow.NotUsedText,
-                Cc: usesTo ? mrow.CcGroups : SettingsWindow.NotUsedText,
+                To: usesTo ? mrow.ToGroups : notUsed,
+                Cc: usesTo ? mrow.CcGroups : notUsed,
                 Body: bodyText,
                 Note: (act = "openurl" || act = "runcommand")
                     ? Trim(mrow.Target . "  " . mrow.Note)
@@ -156,11 +172,12 @@ class SettingsWindow {
     ; 본문 목록의 '파일' 칸. 있으면 크기, 없거나 비었으면 경고.
     ;   blank : 파일은 있고 크기도 있지만 **보이는 글자가 없다** (HtmlTidy.ToText 가 빈 글).
     ;           [엑셀에서 읽어오기] 가 만든 빈 본문 파일이 그렇다 - 크기는 0 이 아니다.
-    static FileStateText(exists, size := 0, blank := false) {
+    static FileStateText(exists, size := 0, blank := false, useLang := 0) {
+        tr := SettingsWindow.PickLang(useLang)
         if !exists
-            return Chr(0x26A0) . " 없음"
+            return Chr(0x26A0) . " " . tr.Tr("settings.fileMissing")
         if (size <= 0 || blank)
-            return Chr(0x26A0) . " 비어 있음"
+            return Chr(0x26A0) . " " . tr.Tr("settings.fileEmpty")
         if (size < 1024)
             return Chr(0x2714) . " " . size . "B"
         kb := Format("{:.1f}", size / 1024)
@@ -171,17 +188,17 @@ class SettingsWindow {
 
     ; 오른쪽 미리보기 칸에 넣을 글. 첫 줄에 파일 정보, 그 아래 글자만.
     ; ★ 서식까지 보려면 [미리 보기 (브라우저)] 를 쓴다. 여기는 무슨 글인지 아는 용도다.
-    static BodyPreviewText(fileName, exists, size := 0, modified := "", html := "") {
+    static BodyPreviewText(fileName, exists, size := 0, modified := "", html := "", useLang := 0) {
+        tr := SettingsWindow.PickLang(useLang)
         head := String(fileName)
         if !exists
-            return head . "`r`n`r`n" . "HTML 파일이 없습니다."
-                . "`r`n[" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 로 만들 수 있습니다."
-        head .= "  ·  " . SettingsWindow.FileStateText(true, size)
+            return head . "`r`n`r`n" . tr.Tr("settings.previewNoFile", tr.Tr("settings.btnImportClip"))
+        head .= "  ·  " . SettingsWindow.FileStateText(true, size, false, tr)
         if (modified != "")
-            head .= "  ·  " . SettingsWindow.StampText(modified)
+            head .= "  ·  " . SettingsWindow.StampText(modified, tr)
         txt := Trim(HtmlTidy.ToText(html), " `t`r`n")
         if (txt = "")
-            txt := "(글자가 없습니다)"
+            txt := tr.Tr("settings.previewNoText")
         return head . "`r`n" . StrReplace(Format("{:-36}", ""), " ", Chr(0x2500))
             . "`r`n" . StrReplace(StrReplace(txt, "`r`n", "`n"), "`n", "`r`n")
     }
@@ -198,20 +215,21 @@ class SettingsWindow {
         return out
     }
 
-    static LevelLabel(lvl) {
+    static LevelLabel(lvl, useLang := 0) {
         if (!IsObject(lvl))
             return ""
-        txt := String(lvl.Seq) . "번 누름 - " . lvl.Name
+        tr := SettingsWindow.PickLang(useLang)
+        txt := tr.Tr("settings.levelLabel", String(lvl.Seq), lvl.Name)
         if (!lvl.IsEnabled)
-            txt .= "  (" . SettingsWindow.OffMark . ")"
+            txt .= "  (" . tr.Tr("settings.markOff") . ")"
         return txt
     }
 
     ; "20261108143000" -> "2026-11-08 14:30"
-    static StampText(stamp) {
+    static StampText(stamp, useLang := 0) {
         s := Trim(String(stamp))
         if (StrLen(s) < 12)
-            return (s = "") ? "(시간 모름)" : s
+            return (s = "") ? SettingsWindow.PickLang(useLang).Tr("settings.stampUnknown") : s
         return SubStr(s, 1, 4) . "-" . SubStr(s, 5, 2) . "-" . SubStr(s, 7, 2)
             . " " . SubStr(s, 9, 2) . ":" . SubStr(s, 11, 2)
     }
@@ -219,28 +237,28 @@ class SettingsWindow {
 
     ;   emptyBodies : 보이는 글자가 없는 본문의 수. 오류가 아니라 **경고**다 - 전달은 동작하되
     ;                 붙여넣을 글이 없다.
-    static StatusLine(res, emptyBodies := 0) {
+    static StatusLine(res, emptyBodies := 0, useLang := 0) {
         if (!IsObject(res))
             return ""
+        tr := SettingsWindow.PickLang(useLang)
+        btnCheck := tr.Tr("settings.btnValidate")
         ; ★ 이 창에는 [저장] 이 없다 (1.3.0). 그래서 "저장할 수 있다/없다" 고 말하지
         ;   않는다 - 누를 데가 없는 버튼을 가리키게 된다. 지금 돌고 있는 설정의 상태와
         ;   고치는 곳(통합문서)을 말한다.
-        empty := (emptyBodies > 0)
-            ? "비어 있는 본문 " . emptyBodies . "개 — 본문 탭에서 채워 주세요" : ""
+        empty := (emptyBodies > 0) ? tr.Tr("settings.statusEmpty", emptyBodies) : ""
+        more := (empty != "") ? " · " . empty : ""
         if (res.Errors.Length = 0 && res.Warnings.Length = 0)
-            return (empty != "") ? empty : "문제 없습니다."
+            return (empty != "") ? empty : tr.Tr("settings.statusOk")
         if (res.Errors.Length > 0)
-            return "오류 " . res.Errors.Length . "개 · 경고 " . res.Warnings.Length
-                . "개 — [검증] 을 눌러 보세요. 고치는 곳은 통합문서입니다."
-                . (empty != "" ? " · " . empty : "")
-        return "경고 " . res.Warnings.Length . "개 — 동작은 합니다. [검증] 으로 확인해 보세요."
-            . (empty != "" ? " · " . empty : "")
+            return tr.Tr("settings.statusErrors", res.Errors.Length, res.Warnings.Length, btnCheck, more)
+        return tr.Tr("settings.statusWarnings", res.Warnings.Length, btnCheck, more)
     }
 
 
     ; ==========================================================================
     ; 인스턴스 상태
     ; ==========================================================================
+    _lang := ""          ; Lang (화면 글자). deps.Lang, 없으면 한국어
     _repo := ""
     _ses := ""
     _dataDir := ""
@@ -299,13 +317,16 @@ class SettingsWindow {
     ;    버그의 한 종류를 없앤 것이다.
 
     ; 창 제목. 버전을 알면 괄호로 붙인다 - 어느 판을 보고 있는지 창만 보고 알 수 있다.
-    static WindowTitle(version := "") {
+    static WindowTitle(version := "", useLang := 0) {
         v := Trim(String(version))
-        return (v = "") ? "Outlook Template 설정" : ("Outlook Template 설정 (v" . v . ")")
+        base := SettingsWindow.PickLang(useLang).Tr("settings.windowTitle")
+        return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang }
+    ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
+        this._lang := (deps.HasProp("Lang") && IsObject(deps.Lang)) ? deps.Lang : SettingsWindow.PickLang()
         this._notify := deps.HasProp("Notify") ? deps.Notify : ""
         this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
@@ -344,7 +365,7 @@ class SettingsWindow {
         try {
             this._ses := this._repo.OpenDraft()
         } catch as err {
-            MsgBox("설정을 읽지 못해 설정 화면을 열 수 없습니다.`n`n" . err.Message,
+            MsgBox(this._lang.Tr("settings.openReadFailed", err.Message),
                 "Outlook Template", "Icon!")
             return
         }
@@ -385,7 +406,7 @@ class SettingsWindow {
     IsOpen => (this._gui != "")
 
     _Build() {
-        g := Gui("-MaximizeBox", SettingsWindow.WindowTitle(this._version))
+        g := Gui("-MaximizeBox", SettingsWindow.WindowTitle(this._version, this._lang))
         g.SetFont("s9", "Segoe UI")
         g.MarginX := 0
         g.MarginY := 0
@@ -396,7 +417,8 @@ class SettingsWindow {
         ; ★ 4번째 [일반] 탭은 **언제나** 만든다. 자동 백업(되돌리기)이 거기 산다 -
         ;   settings.ini 를 못 읽은 PC 에서 되돌리는 길까지 없어지면 안 된다.
         ;   전달 동작 칸만 settings.ini 를 읽었을 때 나온다.
-        tabs := ["  메뉴 구성  ", "  수신자 그룹  ", "  이메일 본문  ", "  일반  "]
+        tabs := [this._lang.Tr("settings.tabMenus"), this._lang.Tr("settings.tabGroups")
+            , this._lang.Tr("settings.tabBodies"), this._lang.Tr("settings.tabGeneral")]
         this._tab := g.Add("Tab3", "x10 y10 w950 h640", tabs)
 
         this._BuildTabMenus(g)
@@ -405,7 +427,8 @@ class SettingsWindow {
         this._BuildTabGeneral(g)
 
         this._tab.UseTab()
-        this._status := g.Add("Text", "x22 y664 w556 h22 +0x200", "")
+        ; 상태 글은 en · pl 에서 두 줄이 될 수 있다 - 세로 가운데 맞춤(+0x200)을 쓰지 않는다.
+        this._status := g.Add("Text", "x22 y661 w556 h30", "")
 
         ; ★★ 아래 줄이 이 판의 전부다.
         ;
@@ -420,9 +443,9 @@ class SettingsWindow {
         ;   [검증]. 사장님이 "버튼이 너무 많아 헷갈린다" 고 하셨다. 되돌리기와 백업 폴더는
         ;   사고가 났을 때만 쓰는 것이라 [일반] 탭의 '자동 백업' 으로 옮겼고, [닫기] 는
         ;   창의 X · Esc 와 같은 일이라 뺐다.
-        this._Btn(g, "x590 y660 w132 h28", "엑셀에서 편집하기", (*) => this._EditInExcel())
-        this._Btn(g, "x726 y660 w132 h28", "엑셀에서 읽어오기", (*) => this._ImportFromExcel())
-        this._Btn(g, "x862 y660 w90 h28", "검증", (*) => this._ShowValidation())
+        this._Btn(g, "x590 y660 w132 h28", this._lang.Tr("settings.btnEditExcel"), (*) => this._EditInExcel())
+        this._Btn(g, "x726 y660 w132 h28", this._lang.Tr("settings.btnImportExcel"), (*) => this._ImportFromExcel())
+        this._Btn(g, "x862 y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._ShowValidation())
     }
 
     _Btn(g, opts, text, handler) {
@@ -437,24 +460,27 @@ class SettingsWindow {
     _BuildTabMenus(g) {
         this._tab.UseTab(1)
 
-        g.Add("Text", "x25 y46 w70 h24 +0x200", "누름 횟수:")
-        this._ddLevel := g.Add("DropDownList", "x95 y44 w300", [])
+        ; 라벨 폭은 가장 긴 글(pl)에 맞춰 넓혔다 - 드롭다운은 그만큼 오른쪽으로 옮겼다.
+        g.Add("Text", "x25 y46 w115 h24 +0x200", this._lang.Tr("settings.levelPicker"))
+        this._ddLevel := g.Add("DropDownList", "x145 y44 w300", [])
         this._ddLevel.OnEvent("Change", (*) => this.RefreshMenus())
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y76 w900 h18",
-            "Z 를 몇 번 누르면 나오는 메뉴인지 고릅니다. 한 줄이 받는 사람 · 참조 · 본문을 직접 적으므로, 단계에서 물려받는 것은 없습니다.")
+        g.Add("Text", "x25 y76 w900 h18", this._lang.Tr("settings.menuIntro"))
         g.SetFont("s9 c000000")
 
         ; ★ 읽기 전용이다. **지금 돌고 있는 설정**을 보는 창이고, 고치는 곳은
         ;   통합문서다. '쓰임' 같은 셈과 검증 오류의 줄 위치는 여기서만 보인다.
         this._lvMenu := g.Add("ListView", "x25 y98 w910 h400 Grid -Multi ReadOnly",
-            ["순서", "1단 메뉴", "2단 메뉴", "동작", "받는 사람", "참조", "본문", "비고/대상"])
+            [this._lang.Tr("settings.colNo"), this._lang.Tr("settings.colLevel1")
+            , this._lang.Tr("settings.colLevel2"), this._lang.Tr("settings.colAction")
+            , this._lang.Tr("settings.colTo"), this._lang.Tr("settings.colCc")
+            , this._lang.Tr("settings.colBody"), this._lang.Tr("settings.colNoteTarget")])
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y508 w910 h34",
-            "이 목록은 지금 쓰이고 있는 설정입니다. 고치시려면 아래 [엑셀에서 편집하기] 를 누르세요.`n"
-            . "엑셀에서 저장하고 닫은 뒤 [엑셀에서 읽어오기] 를 누르시면, 무엇이 달라지는지 먼저 보여드립니다.")
+        g.Add("Text", "x25 y508 w910 h40",
+            this._lang.Tr("settings.menuFooter", this._lang.Tr("settings.btnEditExcel")
+                , this._lang.Tr("settings.btnImportExcel")))
         g.SetFont("s9 c000000")
     }
 
@@ -465,21 +491,22 @@ class SettingsWindow {
         this._tab.UseTab(2)
 
         g.SetFont("s9 bold")
-        g.Add("Text", "x25 y46 w300 h20", "그룹")
-        g.Add("Text", "x340 y46 w590 h20", "이 그룹에 들어 있는 사람")
+        g.Add("Text", "x25 y46 w300 h20", this._lang.Tr("settings.grpList"))
+        g.Add("Text", "x340 y46 w590 h20", this._lang.Tr("settings.grpMembers"))
         g.SetFont("s9 norm")
 
         this._lvGroup := g.Add("ListView", "x25 y68 w300 h430 Grid -Multi ReadOnly",
-            ["그룹 ID", "인원", "쓰임"])
+            [this._lang.Tr("settings.colGroupId"), this._lang.Tr("settings.colCount")
+            , this._lang.Tr("settings.colUsed")])
         this._lvGroup.OnEvent("ItemSelect", (*) => this.RefreshMembers())
 
         this._lvMember := g.Add("ListView", "x340 y68 w595 h430 Grid -Multi ReadOnly",
-            ["이메일", "이름", "비고", "상태"])
+            [this._lang.Tr("settings.colEmail"), this._lang.Tr("settings.colName")
+            , this._lang.Tr("settings.colNote"), this._lang.Tr("settings.colState")])
 
+        ; en · pl 은 줄이 더 길어 3~4줄이 될 수 있다 - 아래에 다른 컨트롤이 없으므로 높이를 넉넉히 둔다.
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y510 w910 h32",
-            "'쓰임' 은 메뉴에서 이 그룹을 쓰는 줄의 수입니다. 0 이면 지워도 안전하고, 1 이상이면 그룹 이름을 바꿀 때 메뉴 쪽 참조도 함께 바꿔 주셔야 합니다.`n"
-            . "담당자가 바뀌면 메뉴를 고치지 말고 통합문서의 emailGroup 시트에서 주소만 바꾸세요. 그 그룹을 쓰는 모든 줄이 한 번에 따라옵니다.")
+        g.Add("Text", "x25 y510 w910 h60", this._lang.Tr("settings.groupsFooter", this._lang.Tr("settings.colUsed")))
         g.SetFont("s9 c000000")
     }
 
@@ -501,24 +528,23 @@ class SettingsWindow {
         ;
         ; ★ 오른쪽은 고른 본문의 **글자만** 미리 본다 (1.4.3). 서식은 [미리 보기].
         this._lvBody := g.Add("ListView", "x25 y46 w560 h404 Grid -Multi ReadOnly",
-            ["본문 ID", "이름", "HTML 파일", "파일", "쓰임", "상태"])
+            [this._lang.Tr("settings.colBodyId"), this._lang.Tr("settings.colName")
+            , this._lang.Tr("settings.colFile"), this._lang.Tr("settings.colFileState")
+            , this._lang.Tr("settings.colUsed"), this._lang.Tr("settings.colState")])
         this._lvBody.OnEvent("ItemSelect", (*) => this._ShowBodyPreview())
         this._bodyPreview := g.Add("Edit", "x595 y46 w340 h404 ReadOnly Multi VScroll")
 
-        this._Btn(g, "x25 y470 w140 h28", "미리 보기 (브라우저)", (*) => this._PreviewBody())
-        this._Btn(g, "x169 y470 w110 h28", "HTML 직접 수정", (*) => this._EditBodyHtml())
-        this._Btn(g, "x283 y470 w220 h28", Chr(0x2605) . " 클립보드에서 본문 가져오기",
+        ; 버튼 폭은 가장 긴 글(pl)에 맞춰 넓혔다. 오른쪽 끝(935)까지는 여유가 있다.
+        this._Btn(g, "x25 y470 w175 h28", this._lang.Tr("settings.btnPreview"), (*) => this._PreviewBody())
+        this._Btn(g, "x204 y470 w140 h28", this._lang.Tr("settings.btnEditHtml"), (*) => this._EditBodyHtml())
+        this._Btn(g, "x348 y470 w250 h28", this._lang.Tr("settings.btnImportClip"),
             (*) => this._ImportBodyFromClipboard())
-        this._Btn(g, "x507 y470 w110 h28", "설정 폴더 열기", (*) => this._OpenDataDir())
+        this._Btn(g, "x602 y470 w175 h28", this._lang.Tr("settings.btnOpenFolder"), (*) => this._OpenDataDir())
 
+        ; en · pl 은 줄이 더 길어 높이를 넉넉히 둔다 (아래에 다른 컨트롤이 없다).
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y506 w910 h100",
-            Chr(0x2605) . " Outlook 에서 본문을 원하는 서식으로 꾸민 뒤 Ctrl+C 로 복사하고, 고른 본문을 선택한 채 이 버튼을 누르면"
-            . " 그 서식이 그대로 HTML 파일로 저장됩니다. 가장 쉬운 길입니다."
-            . " 메모장 · 웹 · 엑셀 등 어디서든 복사한 글자만 있어도 됩니다 - 이때는 줄바꿈만 남고 서식은 없습니다.`n`n"
-            . "'미리 보기' 는 브라우저로 여는 것이라 Outlook 과 똑같이 보이지는 않습니다. 글자색 · 표 · 굵기 정도를 확인하는 용도입니다.`n"
-            . "'쓰임' 이 1 이상인 본문은 지울 수 없습니다. 먼저 그 메뉴 줄의 본문을 바꿔주세요.`n"
-            . "본문 ID 는 짧고 바뀌지 않는 이름(BODY1 같은)으로 두는 것이 좋습니다. 보이는 이름만 바꿔도 메뉴 참조가 깨지지 않습니다.")
+        g.Add("Text", "x25 y506 w910 h130",
+            this._lang.Tr("settings.bodiesFooter", this._lang.Tr("settings.previewWord"), this._lang.Tr("settings.colUsed")))
         g.SetFont("s9 c000000")
     }
 
@@ -554,7 +580,7 @@ class SettingsWindow {
     ; 표의 열 위치. 열 경계(머리줄 · 세로 줄)는 ColAction · ColRule 이고, 칸 안의 내용은
     ; Indent 만큼 들여 쓴다 (사장님 제안 - 경계에 붙어 있으면 표가 답답해 보였다).
     static ColStep := 25
-    static ColAction := 205
+    static ColAction := 245     ; (205 -> 245: en · pl 단계 이름이 더 길다)
     static ColRule := 600
     static ColWait := 615
     static Indent := 30
@@ -576,8 +602,9 @@ class SettingsWindow {
     ; 자동 백업 묶음의 이름과 되돌리기 버튼 (1.4.2, 사장님 제안). 무엇이 되돌아가는지
     ; 이름에 적는다 - "이전 설정" 이라고만 하면 이 PC 설정까지 돌아가는 것처럼 읽힌다.
     ; ★ 탭 이름(메뉴 구성 · 수신자 그룹 · 이메일 본문)과 같은 말을 쓴다.
-    static BackupTitle := "메뉴 구성, 수신자 그룹, 이메일 본문 자동 백업"
-    static RestoreLabel := "이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기"
+    ; (한국어 기본 글자. 화면은 this._lang 으로 같은 키를 쓴다)
+    static BackupTitle => SettingsWindow.PickLang().Tr("settings.backupTitle")
+    static RestoreLabel => SettingsWindow.PickLang().Tr("settings.restoreLabel")
 
     _BuildTabGeneral(g) {
         this._tab.UseTab(4)
@@ -586,11 +613,9 @@ class SettingsWindow {
         if IsObject(this._settings) {
             y := this._BuildMacroTable(g)
         } else {
-            this._SectionTitle(g, 25, 54, "전달 동작 (이 PC)")
+            this._SectionTitle(g, 25, 54, this._lang.Tr("settings.sectionForward"))
             g.SetFont("s9 c707070")
-            g.Add("Text", "x25 y80 w910 h40",
-                "이 PC 설정(settings.ini)을 읽지 못해 전달 동작은 여기서 고칠 수 없습니다."
-                . " 아래 자동 백업은 그대로 쓸 수 있습니다.")
+            g.Add("Text", "x25 y80 w910 h40", this._lang.Tr("settings.fallbackNote"))
             g.SetFont("s9 c000000")
         }
         ; 표와 자동 백업 사이를 띄운다 (적어도 28px, 그리고 탭 아래쪽)
@@ -602,12 +627,13 @@ class SettingsWindow {
         cs := SettingsWindow.ColStep, ca := SettingsWindow.ColAction
         cr := SettingsWindow.ColRule, cw := SettingsWindow.ColWait
 
-        this._SectionTitle(g, 25, 44, "전달 동작 (이 PC)")
-        this._AddSaveButton(g, 700, 40, 110, 26)
-        this._Btn(g, "x816 y40 w120 h26", "기본값으로", (*) => this._ResetSettings())
+        this._SectionTitle(g, 25, 44, this._lang.Tr("settings.sectionForward"))
+        ; (저장 칸 110 -> 150, 기본값 버튼 120 -> 130: en · pl 글자가 더 길다)
+        this._AddSaveButton(g, 650, 40, 150, 26)
+        this._Btn(g, "x805 y40 w130 h26", this._lang.Tr("settings.btnReset"), (*) => this._ResetSettings())
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y66 w660 h16",
-            "이 PC 에만 적용됩니다 (settings.ini). 값을 바꾸면 [설정 저장] 이 파랗게 바뀝니다 - 눌러야 반영됩니다.")
+        g.Add("Text", "x25 y66 w910 h16",
+            this._lang.Tr("settings.saveHint", this._lang.Tr("settings.btnSaveSettings")))
         g.SetFont("s9 c000000")
 
         ; 입력 속도 프리셋 - 아래 ⏱ 칸 전부를 정한다
@@ -615,15 +641,15 @@ class SettingsWindow {
         ddp := g.Add("DropDownList", "x" . ca . " y90 w150", SettingsStore.Describe("TimingPreset").options)
         ddp.OnEvent("Change", (*) => this._OnPresetChange())
         this._setCtrls["TimingPreset"] := ddp
-        this._Hint(g, ca + 160, 94, 560, "Custom 일 때만 ⏱ 칸을 고칠 수 있습니다. 전달이 어긋나면 Safe 로 올려 보세요")
+        this._Hint(g, ca + 160, 94, 520, this._lang.Tr("settings.presetHint"))
 
         ; 머리줄 - 옅은 바탕에 굵은 글씨, 열마다 가운데. 아래 줄은 단계 사이 줄보다 진하다.
         ; (색은 Progress 가 칠한다 - Tab3 안에서는 Text 배경색이 칠해지지 않는다)
         this._Fill(g, 25, 118, 910, 24, SettingsWindow.HeadBg)
         g.SetFont("s9 bold c303030")
-        g.Add("Text", "x25 y118 w" . (ca - 25) . " h24 Center 0x200 BackgroundTrans", "단계")
-        g.Add("Text", "x" . ca . " y118 w" . (cr - ca) . " h24 Center 0x200 BackgroundTrans", "누르는 키 · 값")
-        g.Add("Text", "x" . cr . " y118 w" . (935 - cr) . " h24 Center 0x200 BackgroundTrans", "⏱ 대기")
+        g.Add("Text", "x25 y118 w" . (ca - 25) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrStep"))
+        g.Add("Text", "x" . ca . " y118 w" . (cr - ca) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrKeyValue"))
+        g.Add("Text", "x" . cr . " y118 w" . (935 - cr) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrWait"))
         g.SetFont("s9 norm c000000")
         this._Fill(g, 25, 142, 910, 1, SettingsWindow.HeadLine)
 
@@ -632,57 +658,57 @@ class SettingsWindow {
         ka := ca + SettingsWindow.Indent      ; 누르는 키 · 값 칸의 내용이 시작하는 곳
         kw := cr - ka - 12                    ; 그 칸에서 쓸 수 있는 폭 (세로 줄 앞까지)
         ; ① 전달 창 열기
-        this._StepName(g, y, "① 전달 창 열기")
+        this._StepName(g, y, "①", this._lang.Tr("settings.step1"))
         dd := g.Add("DropDownList", "x" . ka . " y" . (y - 2) . " w150", SettingsWindow.KeyChoices())
         dd.OnEvent("Change", (*) => this._UpdateSaveButton())
         this._setCtrls["ForwardKey"] := dd
-        this._StepNote(g, ka + 160, y, kw - 160, "Outlook 의 전달 키")
+        this._StepNote(g, ka + 160, y, kw - 160, this._lang.Tr("settings.step1Note"))
         this._WaitCell(g, y, "ForwardOpenMs", "①")
         y += rh
         ; ② 받는 사람
         this._StepRule(g, y)
-        this._StepName(g, y, "② 받는 사람")
-        this._StepNote(g, ka, y, kw, "붙여넣기 → Enter (확정)", false)
+        this._StepName(g, y, "②", this._lang.Tr("settings.step2"))
+        this._StepNote(g, ka, y, kw, this._lang.Tr("settings.stepPasteEnter"), false)
         this._WaitCell(g, y, "ToPasteMs", "②")
         y += rh
         this._WaitCell(g, y, "ToCommitMs")
         y += rh
         ; ③ 참조 칸으로
         this._StepRule(g, y)
-        this._StepName(g, y, "③ 참조 칸으로")
-        this._StepNote(g, ka, y, kw, "Tab", false)
+        this._StepName(g, y, "③", this._lang.Tr("settings.step3"))
+        this._StepNote(g, ka, y, kw, "Tab", false)      ; 키 이름이라 번역하지 않는다
         this._WaitCell(g, y, "CcTabMs", "③")
         y += rh
         ; ④ 참조
         this._StepRule(g, y)
-        this._StepName(g, y, "④ 참조")
-        this._StepNote(g, ka, y, kw, "붙여넣기 → Enter (확정)", false)
+        this._StepName(g, y, "④", this._lang.Tr("settings.step4"))
+        this._StepNote(g, ka, y, kw, this._lang.Tr("settings.stepPasteEnter"), false)
         this._WaitCell(g, y, "CcPasteMs", "④")
         y += rh
         this._WaitCell(g, y, "CcCommitMs")
         y += rh
         ; ⑤ 본문 칸으로 - Tab 을 몇 번
         this._StepRule(g, y)
-        this._StepName(g, y, "⑤ 본문 칸으로")
-        g.Add("Text", "x" . ka . " y" . (y + 3) . " w44 h20", "Tab ×")
+        this._StepName(g, y, "⑤", this._lang.Tr("settings.step5"))
+        g.Add("Text", "x" . ka . " y" . (y + 3) . " w44 h20", "Tab ×")     ; 키 이름 · 곱셈 기호
         tabs := g.Add("Edit", "x" . (ka + 44) . " y" . (y - 1) . " w40 h24 Number")
         tabs.OnEvent("Change", (*) => this._UpdateSaveButton())
         this._setCtrls["CcToBodyTabs"] := tabs
-        this._StepNote(g, ka + 94, y, kw - 94, "Bcc 칸을 펼쳐 두셨다면 하나 더")
+        this._StepNote(g, ka + 94, y, kw - 94, this._lang.Tr("settings.step5Note"))
         this._WaitCell(g, y, "BodyTabMs", "⑤")
         y += rh
         ; ⑥ 본문
         this._StepRule(g, y)
-        this._StepName(g, y, "⑥ 본문")
-        this._StepNote(g, ka, y, kw, "붙여넣기", false)
+        this._StepName(g, y, "⑥", this._lang.Tr("settings.step6"))
+        this._StepNote(g, ka, y, kw, this._lang.Tr("settings.step6Note"), false)
         this._WaitCell(g, y, "BodyReadyMs", "⑥")
         y += rh
         this._WaitCell(g, y, "BodyPasteMs")
         y += rh
         ; ⑦ 클립보드 되돌리기
         this._StepRule(g, y)
-        this._StepName(g, y, "⑦ 클립보드 되돌리기")
-        chk := g.Add("CheckBox", "x" . ka . " y" . y . " w" . kw . " h22", "작업이 끝나면 클립보드를 되돌린다")
+        this._StepName(g, y, "⑦", this._lang.Tr("settings.step7"))
+        chk := g.Add("CheckBox", "x" . ka . " y" . y . " w" . kw . " h22", this._lang.Tr("settings.restoreClipCheck"))
         chk.OnEvent("Click", (*) => this._UpdateSaveButton())
         this._setCtrls["RestoreClipboard"] := chk
         this._WaitCell(g, y, "ClipboardRestoreMs", "⑦")
@@ -694,9 +720,7 @@ class SettingsWindow {
         this._Fill(g, 25, y - 4, 910, 1, SettingsWindow.LastLine)
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y" . (y + 4) . " w900 h32",
-            "본문이 다른 칸(제목 등)에 들어가면 ⑤의 Tab 횟수를 하나 늘리거나 줄이세요.`n"
-            . "받는 사람 · 참조 칸은 붙여넣기 전 · 붙여넣은 뒤 · Enter 뒤에 기다립니다 (붙여넣기 · Enter 뒤는 같은 값).")
+        g.Add("Text", "x25 y" . (y + 4) . " w900 h32", this._lang.Tr("settings.stepFooter"))
         g.SetFont("s9 c000000")
         return y + 36
     }
@@ -714,9 +738,8 @@ class SettingsWindow {
 
     ; 단계 이름. 앞의 ①~⑦ 은 맑은 고딕으로 크게 쓴다 - Segoe UI 에는 동그라미 숫자가 없어
     ; 다른 글꼴로 대신 그리는데, 그때 아주 작게 나와 읽기 어려웠다 (미리보기에서 확인).
-    _StepName(g, y, text) {
-        mark := SubStr(text, 1, 1)
-        rest := LTrim(SubStr(text, 2))
+    ; ★ 번호(mark)와 이름(rest)을 따로 받는다: 번호는 번역하지 않고, 이름만 표에서 온다.
+    _StepName(g, y, mark, rest) {
         cs := SettingsWindow.ColStep + SettingsWindow.Indent
         g.SetFont("s11 bold c0F6CBD", "Malgun Gothic")
         g.Add("Text", "x" . cs . " y" . (y + 1) . " w22 h22", mark)
@@ -767,7 +790,7 @@ class SettingsWindow {
     _AddSaveButton(g, x, y, w, h) {
         pos := "x" . x . " y" . y . " w" . w . " h" . h
         this._saveBg := g.Add("Progress", pos . " Smooth Disabled", 100)
-        ctl := g.Add("Text", pos . " Center 0x200 BackgroundTrans", "설정 저장")
+        ctl := g.Add("Text", pos . " Center 0x200 BackgroundTrans", this._lang.Tr("settings.btnSaveSettings"))
         ctl.OnEvent("Click", (*) => this._SaveSettings())
         this._saveBtn := ctl
         this._PaintSaveButton(false)
@@ -782,10 +805,10 @@ class SettingsWindow {
                 this._saveBg.Opt("c" . bg . " Background" . bg)
             if dirty {
                 this._saveBtn.SetFont("s9 bold cFFFFFF")
-                this._saveBtn.Text := "● 설정 저장"
+                this._saveBtn.Text := "● " . this._lang.Tr("settings.btnSaveSettings")
             } else {
                 this._saveBtn.SetFont("s9 norm c303030")
-                this._saveBtn.Text := "설정 저장"
+                this._saveBtn.Text := this._lang.Tr("settings.btnSaveSettings")
             }
             if IsObject(this._saveBg)
                 this._saveBg.Redraw()
@@ -826,20 +849,21 @@ class SettingsWindow {
     _BuildBackupSection(g, y) {
         g.Add("Text", "x25 y" . y . " w910 h1 0x10")
         ; 무엇을 백업하는지 이름에 적는다 (사장님 제안) - 이 PC 설정은 들어가지 않는다
-        this._SectionTitle(g, 25, y + 10, SettingsWindow.BackupTitle)
+        this._SectionTitle(g, 25, y + 10, this._lang.Tr("settings.backupTitle"))
+        ; en · pl 소개글은 줄이 길어 3~4줄이 된다 - 높이를 키우고 버튼을 그만큼 내렸다.
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y" . (y + 34) . " w910 h34",
-            "설정 표 네 장과 본문을 덮어쓰기 직전마다(엑셀에서 읽어오기 · 본문 저장 · 되돌리기) 자동으로 한 벌씩 남깁니다."
-            . " 최근 " . SettingsWindow.SnapshotKeep . "벌을 보관합니다. 이 PC 설정(settings.ini)은 들어가지 않습니다.`n"
-            . "되돌리기는 누르는 즉시 실행되며, 되돌리기 직전의 설정도 한 벌 남깁니다.")
+        g.Add("Text", "x25 y" . (y + 34) . " w910 h52",
+            this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnImportExcel"), SettingsWindow.SnapshotKeep))
         g.SetFont("s9 c000000")
-        this._Btn(g, "x25 y" . (y + 74) . " w340 h28", SettingsWindow.RestoreLabel, (*) => this._RestoreSnapshot())
-        this._Btn(g, "x371 y" . (y + 74) . " w160 h28", "자동 백업 폴더 열기", (*) => this._OpenSnapshotsFolder())
+        ; (되돌리기 버튼 340 -> 470: en · pl 글자가 길다)
+        this._Btn(g, "x25 y" . (y + 90) . " w470 h28", this._lang.Tr("settings.restoreLabel"), (*) => this._RestoreSnapshot())
+        this._Btn(g, "x501 y" . (y + 90) . " w180 h28", this._lang.Tr("settings.btnOpenSnapshots"), (*) => this._OpenSnapshotsFolder())
     }
 
+    ; 구역 제목. 폭 630: 오른쪽의 [설정 저장] 칸(x650)과 겹치지 않는 가장 넓은 폭이다.
     _SectionTitle(g, x, y, text) {
         g.SetFont("s9 bold")
-        g.Add("Text", "x" . x . " y" . y . " w300 h20", text)
+        g.Add("Text", "x" . x . " y" . y . " w630 h20", text)
         g.SetFont("s9 norm")
     }
 
@@ -946,10 +970,10 @@ class SettingsWindow {
         for s in this._seqList {
             idx := this._ses.LevelIndexBySeq(s)
             if (idx > 0) {
-                items.Push(SettingsWindow.LevelLabel(this._ses.Levels[idx]))
+                items.Push(SettingsWindow.LevelLabel(this._ses.Levels[idx], this._lang))
             } else {
                 ; menuLevel_current.tsv 에 없는 번호. 숨기면 고칠 수가 없으므로 그대로 보여준다.
-                items.Push(s . "번 누름 - (단계가 등록되지 않았습니다)")
+                items.Push(this._lang.Tr("settings.levelUnreg", s))
             }
         }
         this._ddLevel.Delete()
@@ -967,14 +991,15 @@ class SettingsWindow {
 
     RefreshMenus() {
         seq := this._SelectedSeq()
-        rows := SettingsWindow.BuildMenuTable(this._ses, seq)
+        rows := SettingsWindow.BuildMenuTable(this._ses, seq, this._lang)
         this._menuIdx := []
         this._lvMenu.Opt("-Redraw")
         this._lvMenu.Delete()
+        offMark := this._lang.Tr("settings.markOff")
         for r in rows {
             this._menuIdx.Push(r.Index)
             this._lvMenu.Add("", r.No, r.Level1, r.Level2, r.Action, r.To, r.Cc, r.Body,
-                (r.Enabled ? "" : "[" . SettingsWindow.OffMark . "] ") . r.Note)
+                (r.Enabled ? "" : "[" . offMark . "] ") . r.Note)
         }
         loop 8
             this._lvMenu.ModifyCol(A_Index, "AutoHdr")
@@ -993,9 +1018,9 @@ class SettingsWindow {
             cnt := (r.Active = r.Count) ? r.Count : (r.Active . "/" . r.Count)
             this._lvGroup.Add("", r.GroupId, cnt, r.UsedCount)
         }
-        this._lvGroup.ModifyCol(1, 190)
-        this._lvGroup.ModifyCol(2, 50)
-        this._lvGroup.ModifyCol(3, "50 Integer")
+        this._lvGroup.ModifyCol(1, 170)
+        this._lvGroup.ModifyCol(2, 60)
+        this._lvGroup.ModifyCol(3, "60 Integer")
         this._lvGroup.Opt("+Redraw")
 
         pick := 0
@@ -1016,10 +1041,11 @@ class SettingsWindow {
         this._memberIdx := []
         this._lvMember.Opt("-Redraw")
         this._lvMember.Delete()
+        onMark := this._lang.Tr("settings.markOn")
+        offMark := this._lang.Tr("settings.markOff")
         for r in rows {
             this._memberIdx.Push(r.Index)
-            this._lvMember.Add("", r.Email, r.Name, r.Note,
-                r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
+            this._lvMember.Add("", r.Email, r.Name, r.Note, r.Enabled ? onMark : offMark)
         }
         this._lvMember.ModifyCol(1, 250)
         this._lvMember.ModifyCol(2, 130)
@@ -1034,6 +1060,8 @@ class SettingsWindow {
         this._bodyIdx := []
         this._lvBody.Opt("-Redraw")
         this._lvBody.Delete()
+        onMark := this._lang.Tr("settings.markOn")
+        offMark := this._lang.Tr("settings.markOff")
         for r in rows {
             this._bodyIdx.Push(r.Index)
             full := this._BodyFullPath(r.FileName)
@@ -1042,16 +1070,16 @@ class SettingsWindow {
             if exists
                 try size := FileGetSize(full)
             this._lvBody.Add("", r.BodyId, r.Name, r.FileName,
-                SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full)),
+                SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full), this._lang),
                 r.UsedCount,
-                r.Enabled ? SettingsWindow.OnMark : SettingsWindow.OffMark)
+                r.Enabled ? onMark : offMark)
         }
         this._lvBody.ModifyCol(1, 80)
         this._lvBody.ModifyCol(2, 125)
         this._lvBody.ModifyCol(3, 140)
-        this._lvBody.ModifyCol(4, 80)
-        this._lvBody.ModifyCol(5, "45 Integer")
-        this._lvBody.ModifyCol(6, 50)
+        this._lvBody.ModifyCol(4, 85)
+        this._lvBody.ModifyCol(5, "50 Integer")
+        this._lvBody.ModifyCol(6, 55)
         this._lvBody.Opt("+Redraw")
 
         pick := 0
@@ -1084,7 +1112,7 @@ class SettingsWindow {
             try stamp := FileGetTime(full, "M")
             try html := CsvStore.ReadText(full)
         }
-        this._bodyPreview.Value := SettingsWindow.BodyPreviewText(bod.FileName, exists, size, stamp, html)
+        this._bodyPreview.Value := SettingsWindow.BodyPreviewText(bod.FileName, exists, size, stamp, html, this._lang)
     }
 
     ; ★ "저장하지 않은 변경" 이라는 말이 없어졌다. 이 창은 표를 고치지 않으므로
@@ -1093,9 +1121,9 @@ class SettingsWindow {
     RefreshStatus() {
         txt := ""
         try {
-            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length)
+            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang)
         } catch as err {
-            txt := "검증 중 오류: " . err.Message
+            txt := this._lang.Tr("settings.statusCheckError", err.Message)
         }
         this._status.Value := txt
     }
@@ -1167,11 +1195,11 @@ class SettingsWindow {
             this._notify.Call(text)
             return
         }
-        MsgBox(text, SettingsWindow.WindowTitle(this._version), "Iconi")
+        MsgBox(text, SettingsWindow.WindowTitle(this._version, this._lang), "Iconi")
     }
 
     _NeedSelection(text) {
-        MsgBox(text, "먼저 고르세요", "Iconi")
+        MsgBox(text, this._lang.Tr("settings.needSelectTitle"), "Iconi")
     }
 
 
@@ -1205,18 +1233,17 @@ class SettingsWindow {
     _SelectedBodyFile() {
         bid := this._SelectedBodyId()
         if (bid = "") {
-            this._NeedSelection("본문을 먼저 고르세요.")
+            this._NeedSelection(this._lang.Tr("settings.needBody"))
             return ""
         }
         bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
-            this._Note("설정 폴더를 알 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDir"))
             return ""
         }
         if !CsvStore.IsRegularFile(full) {
-            this._Note("HTML 파일이 아직 없습니다:`n" . full
-                . "`n`n[" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 로 만들 수 있습니다.")
+            this._Note(this._lang.Tr("settings.fileNotFound", full, this._lang.Tr("settings.btnImportClip")))
             return ""
         }
         return full
@@ -1248,13 +1275,9 @@ class SettingsWindow {
     _BlockedByPending(what) {
         if (this._dataDir = "" || !SettingsPublisher.HasPending(this._dataDir))
             return false
-        this._Note("앞서 하던 설정 적용이 **끝나지 않았습니다.**" . "`n`n"
-            . "그래서 " . String(what) . "을(를) 하지 않았습니다."
-            . " 지금 고치시면, 끝내지 못한 그 작업이 나중에 마무리되면서"
-            . " 방금 고치신 것을 덮어쓸 수 있습니다." . "`n`n"
-            . "앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다."
-            . " 마무리하지 못하면 어떻게 하면 되는지 알려 드립니다." . "`n`n"
-            . "    " . SettingsPublisher.PendingPathFor(this._dataDir))
+        ; what: 하지 못한 일의 이름 (화면 글자 - 호출하는 쪽이 현재 언어로 넘긴다)
+        this._Note(this._lang.Tr("settings.pendingBlocked", String(what)
+            , SettingsPublisher.PendingPathFor(this._dataDir)))
         return true
     }
 
@@ -1269,13 +1292,13 @@ class SettingsWindow {
     _EditBodyHtml() {
         bid := this._SelectedBodyId()
         if (bid = "") {
-            this._NeedSelection("고칠 본문을 먼저 고르세요.")
+            this._NeedSelection(this._lang.Tr("settings.editNeedBody"))
             return
         }
         bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
-            this._Note("설정 폴더를 알 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDir"))
             return
         }
 
@@ -1285,28 +1308,27 @@ class SettingsWindow {
             try {
                 text := CsvStore.ReadText(full)
             } catch as err {
-                MsgBox("파일을 읽지 못했습니다.`n`n" . err.Message
-                    . "`n`n인코딩이 확실하지 않은 파일은 열지 않습니다."
-                    . " 덮어쓰면 글자가 깨지기 때문입니다.", "HTML 직접 수정", "Icon!")
+                MsgBox(this._lang.Tr("settings.editReadFailed", err.Message)
+                    , this._lang.Tr("settings.btnEditHtml"), "Icon!")
                 return
             }
         }
 
         saved := false
         g := Gui("+Owner" . this._gui.Hwnd . " +Resize -MinimizeBox",
-            "HTML 직접 수정 - " . bid . " (" . bod.FileName . ")")
+            this._lang.Tr("settings.editWinTitle", bid, bod.FileName))
         g.SetFont("s9", "Segoe UI")
         g.Add("Text", "x12 y10 w800 h18",
-            exists ? full : (full . "   (새로 만듭니다)"))
+            exists ? full : this._lang.Tr("settings.editNewFile", full))
         g.SetFont("s10", "Consolas")
         ed := g.Add("Edit", "x12 y32 w800 h420 Multi WantReturn WantTab +HScroll", text)
         g.SetFont("s8 c707070", "Segoe UI")
         g.Add("Text", "x12 y460 w800 h30",
-            "글자만 다룹니다." . (exists ? " 저장하기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
-            . " 서식을 크게 바꾸실 거면 [" . Chr(0x2605) . " 클립보드에서 본문 가져오기] 가 훨씬 쉽습니다.")
+            this._lang.Tr("settings.editFooter", exists ? this._lang.Tr("settings.editBackupNote") : ""
+                , this._lang.Tr("settings.btnImportClip")))
         g.SetFont("s9 c000000", "Segoe UI")
-        ok := g.Add("Button", "x612 y494 w100 h30", "저장")
-        no := g.Add("Button", "x722 y494 w90 h30 +Default", "취소")
+        ok := g.Add("Button", "x612 y494 w100 h30", this._lang.Tr("settings.btnSave"))
+        no := g.Add("Button", "x722 y494 w90 h30 +Default", this._lang.Tr("settings.btnCancel"))
 
         ; 쓰기에 실패하면 창을 닫지 않는다. 닫아 버리면 고친 글이 사라진다.
         ok.OnEvent("Click", (*) => (this._WriteBodyHtml(full, ed.Value, exists)
@@ -1324,7 +1346,7 @@ class SettingsWindow {
         if saved {
             ; 목록의 '파일' 칸과 상태 줄을 바로 새로 고친다 ("비어 있음" 표시가 남지 않게)
             this._RefreshBodyViews()
-            this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
+            this._Note(this._lang.Tr("settings.savedBody", full, this._lang.Tr("settings.previewWord")))
         }
     }
 
@@ -1342,12 +1364,13 @@ class SettingsWindow {
     ;    두고도 클립보드 본문 가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔
     ;    주석이 틀리면, 다음 사람은 **확인하지 않고 믿는다.** 그래서 더 나쁘다.
     ;    지금은 두 길이 정말로 여기 하나를 지난다 (제목만 갈아 끼운다).
-    _WriteBodyHtml(full, text, exists, title := "HTML 직접 수정") {
+    _WriteBodyHtml(full, text, exists, title := "") {
+        if (title = "")
+            title := this._lang.Tr("settings.btnEditHtml")
         if this._BlockedByPending(title)
             return false
         if (Trim(text) = "") {
-            if (MsgBox("본문이 비어 있습니다. 그대로 저장하면 붙여넣을 내용이 없어집니다."
-                . "`n`n그래도 저장하겠습니까?", title, "YesNo Icon! Default2") != "Yes")
+            if (MsgBox(this._lang.Tr("settings.emptyConfirm"), title, "YesNo Icon! Default2") != "Yes")
                 return false
         }
         try {
@@ -1364,16 +1387,12 @@ class SettingsWindow {
             ; ★ full 을 넘긴다. 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
             if (exists || CsvStore.IsRegularFile(full)) {
                 snap := this._SnapshotLive(full)
-                if (!snap.Ok && !this._Ask("직전 본문을 남겨 두지 못했습니다."
-                    . "`n`n  " . snap.Reason
-                    . "`n`n지금 저장하면 **옛 본문으로 되돌릴 자리가 없습니다.**"
-                    . "`n`n[예]  그래도 저장합니다`n[아니요]  저장하지 않습니다 (고친 글은 창에 그대로 있습니다)",
-                    title, true))
+                if (!snap.Ok && !this._Ask(this._lang.Tr("settings.snapFailed", snap.Reason), title, true))
                     return false
             }
             CsvStore.WriteTextAtomic(full, text)
         } catch as err {
-            MsgBox("파일을 쓰지 못했습니다.`n`n" . err.Message, title, "Icon!")
+            MsgBox(this._lang.Tr("settings.writeFailed", err.Message), title, "Icon!")
             return false
         }
         return true
@@ -1381,7 +1400,7 @@ class SettingsWindow {
 
     _OpenDataDir() {
         if (this._dataDir = "" || !DirExist(this._dataDir)) {
-            this._Note("설정 폴더를 찾을 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDirFound"))
             return
         }
         this._RunShell((sh) => sh.OpenPath(this._dataDir, this._dataDir))
@@ -1389,14 +1408,14 @@ class SettingsWindow {
 
     _RunShell(job) {
         if (!IsObject(this._shell)) {
-            this._Note("이 창에서는 바깥 프로그램을 열 수 없습니다.")
+            this._Note(this._lang.Tr("settings.shellNone"))
             return
         }
         try {
             job.Call(this._shell)
         } catch as err {
-            MsgBox("열지 못했습니다.`n`n" . err.Message,
-                SettingsWindow.WindowTitle(this._version), "Icon!")
+            MsgBox(this._lang.Tr("settings.shellFailed", err.Message),
+                SettingsWindow.WindowTitle(this._version, this._lang), "Icon!")
         }
     }
 
@@ -1412,25 +1431,28 @@ class SettingsWindow {
     ;   saveDoc     : 실제로 저장될 문서 (걸러낸 HTML + 머리)
     ;   removed     : HtmlTidy.Clean 의 결과 (걸러낸 개수)
     ;   textOnly    : 클립보드에 서식 없이 글자만 있어서 HtmlTidy.FromText 로 바꾼 것인가
-    static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "", textOnly := false) {
+    static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "", textOnly := false, useLang := 0) {
+        tr := SettingsWindow.PickLang(useLang)
         rule := "━━━━━━━━━━━━━━━━━━━━"
         gone := IsObject(removed) ? HtmlTidy.RemovedText(removed) : ""
-        head := bid . " (" . name . ") 의 본문을 " . (exists ? "덮어씁니다." : "새로 만듭니다.")
-            . "`n파일: " . full
-            . (exists ? "`n덮어쓰기 전에 지금 본문을 자동 백업으로 한 벌 남깁니다." : "")
+        head := (exists ? tr.Tr("settings.impHeadOverwrite", bid, name) : tr.Tr("settings.impHeadCreate", bid, name))
+            . tr.Tr("settings.impFile", full)
+            . (exists ? tr.Tr("settings.impBackup") : "")
             . (textOnly
-                ? "`n★ 클립보드에 서식 없이 글자만 있어서 글자로 가져옵니다. 줄바꿈만 남고 굵기 · 색 같은 서식은 없습니다."
-                : "`n걸러낸 것: " . (gone = "" ? "없음" : gone . " (서식은 그대로입니다)"))
-            . "`n(HTML 의 줄바꿈은 읽기 쉽게 넣은 것입니다. 저장되는 내용은 ④ 그대로입니다)"
+                ? tr.Tr("settings.impTextOnly")
+                : tr.Tr("settings.impRemoved", gone = "" ? tr.Tr("settings.impRemovedNone")
+                    : gone . tr.Tr("settings.impRemovedSuffix")))
+            . tr.Tr("settings.impReadable")
 
-        curText := exists ? (currentNote != "" ? currentNote : HtmlTidy.ToText(currentHtml)) : "(새 파일입니다)"
-        curHtml := exists ? (currentNote != "" ? currentNote : HtmlTidy.Readable(currentHtml)) : "(새 파일입니다)"
+        newFile := tr.Tr("settings.impNewFile")
+        curText := exists ? (currentNote != "" ? currentNote : HtmlTidy.ToText(currentHtml)) : newFile
+        curHtml := exists ? (currentNote != "" ? currentNote : HtmlTidy.Readable(currentHtml)) : newFile
 
         return head
-            . "`n`n" . rule . " ① 지금 본문 (글자만) " . rule . "`n" . curText
-            . "`n`n" . rule . " ② 바뀔 본문 (글자만) " . rule . "`n" . HtmlTidy.ToText(saveDoc)
-            . "`n`n" . rule . " ③ 지금 HTML (파일 그대로) " . rule . "`n" . curHtml
-            . "`n`n" . rule . " ④ 저장될 HTML (걸러낸 뒤) " . rule . "`n" . HtmlTidy.Readable(saveDoc)
+            . "`n`n" . rule . " " . tr.Tr("settings.impSec1") . " " . rule . "`n" . curText
+            . "`n`n" . rule . " " . tr.Tr("settings.impSec2") . " " . rule . "`n" . HtmlTidy.ToText(saveDoc)
+            . "`n`n" . rule . " " . tr.Tr("settings.impSec3") . " " . rule . "`n" . curHtml
+            . "`n`n" . rule . " " . tr.Tr("settings.impSec4") . " " . rule . "`n" . HtmlTidy.Readable(saveDoc)
     }
 
     ; 클립보드의 내용을 본문 HTML 파일로 저장한다. 가장 많이 쓰는 길.
@@ -1438,15 +1460,15 @@ class SettingsWindow {
     _ImportBodyFromClipboard() {
         ; ★ 쓰기 직전에도 _WriteBodyHtml 이 한 번 더 막지만, 여기서 먼저 막는다.
         ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
-        if this._BlockedByPending("클립보드에서 본문 가져오기")
+        if this._BlockedByPending(this._lang.Tr("settings.importTitle"))
             return
         bid := this._SelectedBodyId()
         if (bid = "") {
-            this._NeedSelection("서식을 넣을 본문을 먼저 고르세요.")
+            this._NeedSelection(this._lang.Tr("settings.impNeedBody"))
             return
         }
         if (!IsObject(this._clip)) {
-            this._Note("이 창에서는 클립보드를 읽을 수 없습니다.")
+            this._Note(this._lang.Tr("settings.impNoClip"))
             return
         }
 
@@ -1454,7 +1476,7 @@ class SettingsWindow {
         try {
             html := this._clip.GetHtmlFragment()
         } catch as err {
-            this._Note("클립보드를 읽지 못했습니다.`n`n" . err.Message)
+            this._Note(this._lang.Tr("settings.impClipFailed", err.Message))
             return
         }
         ; ★ 서식이 없으면 글자만이라도 가져온다 (1.5). 메모장 · 웹 · 엑셀에서 복사한 글은
@@ -1465,9 +1487,7 @@ class SettingsWindow {
         if (Trim(html) = "") {
             try plain := this._clip.GetText()
             if (Trim(plain, " `t`r`n") = "") {
-                this._Note("클립보드에 가져올 내용이 없습니다."
-                    . "`n`nOutlook 에서 본문을 고른 뒤 Ctrl+C 로 복사하거나,"
-                    . " 어디서든 글자를 복사한 뒤 다시 눌러주세요.")
+                this._Note(this._lang.Tr("settings.impClipEmpty"))
                 return
             }
             textOnly := true
@@ -1476,7 +1496,7 @@ class SettingsWindow {
         bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
-            this._Note("설정 폴더를 알 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDir"))
             return
         }
 
@@ -1502,7 +1522,7 @@ class SettingsWindow {
             try {
                 currentHtml := CsvStore.ReadText(full)
             } catch as err {
-                currentNote := "(지금 파일을 읽지 못해 보여 드릴 수 없습니다: " . err.Message . ")"
+                currentNote := this._lang.Tr("settings.impCurUnreadable", err.Message)
             }
         }
 
@@ -1510,18 +1530,18 @@ class SettingsWindow {
         ;   전에는 파일 이름과 글자 수만 보여줘서, 클립보드에 무엇이 들어 있는지 모르는 채로
         ;   [예] 를 눌러야 했다. 긴 글을 자르지 않는 창(_AskLongConfirm, 기본 [아니오])을
         ;   크게 띄운다.
-        if !this._AskLongConfirm("클립보드에서 본문 가져오기"
-            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote, textOnly)
+        if !this._AskLongConfirm(this._lang.Tr("settings.importTitle")
+            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote, textOnly, this._lang)
             , 940, 560)
             return
 
         ; ★★ **_WriteBodyHtml 을 지난다.** 전에는 여기서 폴더 만들기·스냅샷·원자적
         ;    쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending 관문만 빠져 있었다.
         ;    같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
-        if !this._WriteBodyHtml(full, doc, exists, "클립보드에서 본문 가져오기")
+        if !this._WriteBodyHtml(full, doc, exists, this._lang.Tr("settings.importTitle"))
             return
         this._RefreshBodyViews()
-        this._Note("저장했습니다: " . full . "`n`n[미리 보기] 로 확인해 보세요.")
+        this._Note(this._lang.Tr("settings.savedBody", full, this._lang.Tr("settings.previewWord")))
     }
 
     ; ==========================================================================
@@ -1533,7 +1553,7 @@ class SettingsWindow {
     ;   Outlook 에 키를 보내는 것이 가장 위험하다. 그래서 먼저 사본에 전부 넣어 본다.
     _SaveSettings() {
         if !IsObject(this._settings) {
-            this._Note("이 창에서는 설정을 고칠 수 없습니다.")
+            this._Note(this._lang.Tr("settings.notEditable"))
             return
         }
 
@@ -1562,10 +1582,10 @@ class SettingsWindow {
             }
         }
         if (bad.Length > 0) {
-            body := "고칠 수 없는 값이 있어 아무것도 저장하지 않았습니다.`n`n"
+            body := this._lang.Tr("settings.saveRefused")
             for line in bad
                 body .= "  - " . line . "`n"
-            MsgBox(body, "설정 저장", "Icon!")
+            MsgBox(body, this._lang.Tr("settings.btnSaveSettings"), "Icon!")
             return
         }
 
@@ -1584,20 +1604,19 @@ class SettingsWindow {
             for key, old in previous {
                 try this._settings.Set(key, old)
             }
-            this._Note("설정을 저장하지 못했습니다. 화면의 값은 그대로 두었습니다.`n`n" . err.Message)
+            this._Note(this._lang.Tr("settings.saveFailed", err.Message))
             return
         }
 
         this.RefreshSettingsTab()
-        this._Note("이 PC 설정을 저장했습니다. 다음 전달부터 적용됩니다.")
+        this._Note(this._lang.Tr("settings.savedSettings"))
     }
 
     _ResetSettings() {
         if !IsObject(this._settings)
             return
-        if (MsgBox("이 탭의 값을 전부 기본값으로 되돌리겠습니까?"
-            . "`n`n아직 저장하지는 않습니다. [설정 저장] 을 눌러야 파일에 기록됩니다.",
-            "기본값으로", "YesNo Icon? Default2") != "Yes")
+        if (MsgBox(this._lang.Tr("settings.resetConfirm", this._lang.Tr("settings.btnSaveSettings")),
+            this._lang.Tr("settings.btnReset"), "YesNo Icon? Default2") != "Yes")
             return
 
         for item in SettingsStore.Schema {
@@ -1614,7 +1633,7 @@ class SettingsWindow {
         }
         this._ApplyPresetLock()
         this._UpdateSaveButton()
-        this._Note("기본값을 넣었습니다. [설정 저장] 을 누르면 기록됩니다.")
+        this._Note(this._lang.Tr("settings.resetDone", this._lang.Tr("settings.btnSaveSettings")))
     }
 
     ; (1.4.1 에 [Tab 이동 테스트] 를 지웠다. 본문까지의 Tab 횟수 하나로 충분하다 -
@@ -1632,7 +1651,6 @@ class SettingsWindow {
     ; ==========================================================================
 
     static PresetTables := [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate]
-    static KeepText := "(바꾸지 않음)"
 
 
 
@@ -1688,12 +1706,12 @@ class SettingsWindow {
     ;    옛 벌을 밀어내서는 안 된다.
     _SnapshotLive(mustInclude := "") {
         if (!IsObject(this._repo) || this._dataDir = "")
-            return { Ok: false, Dir: "", Reason: "설정 폴더를 알 수 없습니다." }
+            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.noDataDir") }
         if !HasMethod(this._repo, "CopyLiveSet")
-            return { Ok: false, Dir: "", Reason: "이 창에서는 자동 백업을 남길 수 없습니다." }
+            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapNoWriter") }
         dir := this._FreeSnapshotDir()
         if (dir = "")
-            return { Ok: false, Dir: "", Reason: "남길 폴더 이름을 만들지 못했습니다." }
+            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapNoName") }
         res := ""
         try {
             res := this._repo.CopyLiveSet(dir, mustInclude)
@@ -1701,19 +1719,19 @@ class SettingsWindow {
             return { Ok: false, Dir: "", Reason: err.Message }
         }
         if !IsObject(res)
-            return { Ok: false, Dir: "", Reason: "자동 백업 결과를 알 수 없습니다." }
+            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapUnknown") }
         if (res.Copied.Length = 0) {
             why := (res.Incomplete.Length > 0)
                 ? res.Incomplete[1]
-                : "설정 폴더에 남길 파일이 없습니다."
+                : this._lang.Tr("settings.snapNothing")
             return { Ok: false, Dir: "", Reason: why }
         }
         if (res.Incomplete.Length > 0) {
             ; 일부만 떴다. 쌓인 온전한 벌을 밀어내지 않도록 치우지 않는다.
             why := res.Incomplete[1]
             if (res.Incomplete.Length > 1)
-                why .= " (외 " . (res.Incomplete.Length - 1) . "건)"
-            return { Ok: false, Dir: dir, Reason: "한 벌이 온전하지 않습니다 — " . why }
+                why .= this._lang.Tr("settings.snapMore", res.Incomplete.Length - 1)
+            return { Ok: false, Dir: dir, Reason: this._lang.Tr("settings.snapIncomplete", why) }
         }
         this._PruneSnapshots()
         return { Ok: true, Dir: dir, Reason: "" }
@@ -1758,13 +1776,11 @@ class SettingsWindow {
     _OpenSnapshotsFolder() {
         dir := AppPaths.SnapshotsDir(this._dataDir)
         if (dir = "") {
-            this._Note("설정 폴더를 알 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDir"))
             return
         }
         if !DirExist(dir) {
-            this._Note("아직 자동으로 남긴 것이 없습니다." . "`n`n"
-                . "설정을 덮어쓸 때 이 폴더에 직전 상태를 한 벌씩 남깁니다." . "`n"
-                . dir)
+            this._Note(this._lang.Tr("settings.backupNone", dir))
             return
         }
         this._RunShell((sh) => sh.OpenPath(dir, this._dataDir))
@@ -1782,8 +1798,8 @@ class SettingsWindow {
         g.SetFont("s9", "Consolas")
         g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
         g.SetFont("s9", "Segoe UI")
-        ok := g.Add("Button", "x" . (w - 208) . " y" . (h + 22) . " w110 h30", "예, 반영한다")
-        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", "아니오")
+        ok := g.Add("Button", "x" . (w - 228) . " y" . (h + 22) . " w130 h30", this._lang.Tr("settings.askYes"))
+        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", this._lang.Tr("settings.askNo"))
         ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
         no.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
@@ -1806,29 +1822,30 @@ class SettingsWindow {
         try {
             res := this._ses.Validate()
         } catch as err {
-            MsgBox("검증 중 오류가 났습니다.`n`n" . err.Message, "검증", "Icon!")
+            MsgBox(this._lang.Tr("settings.valCrashed", err.Message), this._lang.Tr("settings.btnValidate"), "Icon!")
             return
         }
         ; 보이는 글자가 없는 본문은 오류가 아니라 경고다 (전달은 되지만 붙여넣을 글이 없다)
         for bid in this._EmptyBodyIds()
-            res.AddWarning("본문 " . bid, "HTML 파일에 보이는 글자가 없습니다", "본문 탭에서 채워 주세요")
+            res.AddWarning(this._lang.Tr("settings.valEmptyItem", bid), this._lang.Tr("settings.valEmptyMsg")
+                , this._lang.Tr("settings.valEmptyHint"))
         if (res.Errors.Length = 0 && res.Warnings.Length = 0) {
-            this._Note("지금 쓰이고 있는 설정에 문제가 없습니다.")
+            this._Note(this._lang.Tr("settings.valOk"))
             return
         }
         body := ""
         if (res.Errors.Length > 0) {
-            body .= "[고쳐야 저장됩니다]`n"
+            body .= this._lang.Tr("settings.valErrorsHead") . "`n"
             for e in res.Errors
                 body .= "  - " . e . "`n"
             body .= "`n"
         }
         if (res.Warnings.Length > 0) {
-            body .= "[알아두면 좋은 것 — 저장은 됩니다]`n"
+            body .= this._lang.Tr("settings.valWarnHead") . "`n"
             for w in res.Warnings
                 body .= "  - " . w . "`n"
         }
-        this._ShowText("검증 결과", body)
+        this._ShowText(this._lang.Tr("settings.valTitle"), body)
     }
 
 
@@ -1871,22 +1888,19 @@ class SettingsWindow {
     ;   하나 더 생기고, 그 뒤에 앱에서 무엇을 고치면 둘이 어긋난다. 처음 누르실 때
     ;   확인을 받고 만든다.
     _EditInExcel() {
-        if this._BlockedByPending("통합문서 열기")
+        if this._BlockedByPending(this._lang.Tr("settings.argOpenWorkbook"))
             return
-        if !this._AdoptLegacyWorkbook("엑셀에서 편집하기")
+        if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnEditExcel"))
             return
         path := WorkbookService.PathFor(this._dataDir)
         if (path = "") {
-            this._Note("설정 폴더를 찾을 수 없습니다.")
+            this._Note(this._lang.Tr("settings.noDataDirFound"))
             return
         }
 
         if (FileExist(path) = "") {
-            if !this._Ask("통합문서가 아직 없습니다. 지금 설정으로 만들까요?" . "`n`n"
-                . "    " . path . "`n`n"
-                . "만든 뒤로는 **이 통합문서가 설정의 원본**입니다."
-                . " 고치고 저장하신 뒤 [엑셀에서 읽어오기] 를 누르시면 반영됩니다.",
-                "엑셀에서 편집하기")
+            if !this._Ask(this._lang.Tr("settings.excelCreate", path, this._lang.Tr("settings.btnImportExcel")),
+                this._lang.Tr("settings.btnEditExcel"))
                 return
             res := this._Workbook().Create(this._Parts(), path)
             if !res.Ok {
@@ -1895,9 +1909,7 @@ class SettingsWindow {
             }
         }
 
-        this._Note("통합문서를 엽니다." . "`n`n" . "    " . path . "`n`n"
-            . "고치신 뒤 **엑셀에서 저장하고 닫은 다음** [엑셀에서 읽어오기] 를"
-            . " 눌러 주세요. 저장하지 않은 수정은 파일에 들어 있지 않아 빠집니다.")
+        this._Note(this._lang.Tr("settings.excelOpening", path, this._lang.Tr("settings.btnImportExcel")))
         this._RunShell((sh) => sh.OpenSpreadsheet(path, this._dataDir))
     }
 
@@ -1912,12 +1924,7 @@ class SettingsWindow {
         legacy := WorkbookService.LegacyPathFor(this._dataDir)
         if (legacy = "")
             return true
-        if !this._Ask("앞선 판의 이름으로 된 통합문서가 있습니다." . "`n`n"
-            . "    " . legacy . "`n`n"
-            . "이 판부터 통합문서 이름은 " . WorkbookService.FileName . " 입니다."
-            . " 이름만 바꿔서 계속 쓸까요? 내용은 그대로입니다." . "`n`n"
-            . "[예]  이름을 바꾸고 계속합니다" . "`n"
-            . "[아니요]  아무것도 하지 않습니다", title)
+        if !this._Ask(this._lang.Tr("settings.legacyAsk", legacy, WorkbookService.FileName), title)
             return false
         res := WorkbookService.AdoptLegacy(this._dataDir)
         if !res.Ok {
@@ -1929,9 +1936,9 @@ class SettingsWindow {
 
     ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
     _ImportFromExcel() {
-        if this._BlockedByPending("읽어오기")
+        if this._BlockedByPending(this._lang.Tr("settings.argRead"))
             return
-        if !this._AdoptLegacyWorkbook("엑셀에서 읽어오기")
+        if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
             return
         path := WorkbookService.PathFor(this._dataDir)
         got := this._Workbook().ReadCandidate(path)
@@ -1966,10 +1973,8 @@ class SettingsWindow {
             list := ""
             for m in missing
                 list .= (list = "" ? "" : ", ") . m.BodyId . " (" . m.FileName . ")"
-            if this._Ask("HTML 파일이 없는 본문이 " . missing.Length . "개 있습니다: " . list
-                . ". 빈 본문 파일을 만들고 계속할까요?" . "`n`n"
-                . "[예]  빈 파일을 만들고 읽어오기를 이어갑니다 (만든 뒤 본문 탭에서 채우세요)" . "`n"
-                . "[아니요]  아무것도 하지 않습니다", "엑셀에서 읽어오기") {
+            if this._Ask(this._lang.Tr("settings.missingAsk", missing.Length, list)
+                , this._lang.Tr("settings.btnImportExcel")) {
                 for m in missing {
                     ; ★ 후보의 둘째 자리(bodies 폴더 안)에 만든다. 첫째 자리는 설정 폴더 바로
                     ;   아래라서 옛 bodies.csv 의 "templates/…" 이름용이다 - 새 본문까지 거기
@@ -1989,13 +1994,11 @@ class SettingsWindow {
                 willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
             refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist)
         } catch as err {
-            this._Note("통합문서의 설정을 검사하다 막혔습니다. 들여놓지 않았습니다."
-                . " 설정은 그대로입니다." . "`n`n" . err.Message)
+            this._Note(this._lang.Tr("settings.checkCrashed", err.Message))
             return
         }
         if (refusal != "") {
-            this._Note("통합문서의 설정을 쓸 수 없어 들여놓지 않았습니다."
-                . " 설정은 그대로입니다." . "`n`n" . refusal)
+            this._Note(this._lang.Tr("settings.refused", refusal))
             return
         }
 
@@ -2005,11 +2008,10 @@ class SettingsWindow {
         try {
             diff := TableDiff.Compare(this._repo.Parts(), got.Parts)
         } catch as err {
-            this._Note("무엇이 달라지는지 계산하다 막혔습니다. 들여놓지 않았습니다."
-                . " 설정은 그대로입니다." . "`n`n" . err.Message)
+            this._Note(this._lang.Tr("settings.diffCrashed", err.Message))
             return
         }
-        body := "통합문서를 읽었습니다." . "`n`n"
+        body := this._lang.Tr("settings.readOk")
         if IsObject(diff) {
             if !diff.HasChanges {
                 ; 표는 그대로여도, 위에서 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
@@ -2020,25 +2022,24 @@ class SettingsWindow {
                         return
                     }
                     this._RefreshBodyViews()
-                    this._Note("통합문서가 지금 설정과 같습니다. 바꿀 표는 없습니다." . "`n`n"
-                        . "빈 본문 파일 " . made.Length . "개를 만들었습니다. 본문 탭에서 채워 주세요.")
+                    this._Note(this._lang.Tr("settings.sameCreated", made.Length))
                     return
                 }
-                this._Note("통합문서가 지금 설정과 같습니다. 바꿀 것이 없습니다.")
+                this._Note(this._lang.Tr("settings.same"))
                 return
             }
             body .= diff.Summary . "`n`n"
             for line in diff.Lines
                 body .= line . "`n"
             for f in diff.Flags
-                body .= "`n★ 실수로 보이는 것: " . f
+                body .= this._lang.Tr("settings.suspicious", f)
         }
         for w in got.Parts.Warnings
             body .= "`n★ " . w
-        body .= "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 자동 백업으로"
-            . " 한 벌 남깁니다. 잘못 들어갔으면 [일반] 탭의 [" . SettingsWindow.RestoreLabel . "] 로 돌아갈 수 있습니다."
+        body .= this._lang.Tr("settings.acceptNote", this._lang.Tr("settings.restoreLabel")
+            , Trim(this._lang.Tr("settings.tabGeneral")))
 
-        if !this._AskLongConfirm("엑셀에서 읽어오기", body)
+        if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), body)
             return
 
         ; 받아들이셨으니 빈 본문 파일을 만든다. 하나라도 못 만들면 표를 들여놓지 않는다
@@ -2058,7 +2059,7 @@ class SettingsWindow {
         ;   채운 본문을 빈 파일로 덮어쓴다.
         ok := false
         try {
-            ok := this._PublishParts(got.Parts, src, "workbook-import", "엑셀에서 읽어오기", made)
+            ok := this._PublishParts(got.Parts, src, "workbook-import", this._lang.Tr("settings.btnImportExcel"), made)
         } catch as err {
             this._CleanupAfterFailedImport(made)
             throw err
@@ -2088,14 +2089,14 @@ class SettingsWindow {
             if CsvStore.IsRegularFile(p)
                 continue
             if (FileExist(p) != "") {
-                this._Note("본문 파일을 만들 자리에 같은 이름의 폴더가 있습니다:`n" . p)
+                this._Note(this._lang.Tr("settings.bodyIsFolder", p))
                 return false
             }
             try {
                 if CsvStore.CreateTextIfAbsent(p, empty)
                     created.Push(p)
             } catch as err {
-                this._Note("본문 파일을 만들지 못했습니다.`n`n" . err.Message)
+                this._Note(this._lang.Tr("settings.bodyCreateFailed", err.Message))
                 return false
             }
         }
@@ -2119,23 +2120,20 @@ class SettingsWindow {
     ; (안에서는 여전히 snapshot 이라고 부른다 - 폴더 이름 presets\_snapshots 도 그대로다.
     ;  화면에 나오는 말만 "자동 백업" 이다. 1.4.1)
     _RestoreSnapshot() {
-        if this._BlockedByPending("되돌리기")
+        restoreLabel := this._lang.Tr("settings.restoreLabel")
+        if this._BlockedByPending(this._lang.Tr("settings.argRestore"))
             return
         sets := []
         try sets := AppPaths.SnapshotSets(this._dataDir)
         if (sets.Length = 0) {
-            this._Note("되돌릴 수 있는 한 벌이 없습니다." . "`n`n"
-                . "자동 백업은 설정을 덮어쓰기 직전에 저절로 남습니다."
-                . " 아직 한 번도 바꾸지 않으셨다면 없는 것이 정상입니다.")
+            this._Note(this._lang.Tr("settings.restoreNone"))
             return
         }
 
         labels := []
         for one in sets
-            labels.Push(SettingsWindow.StampText(one.Stamp))
-        pick := this._AskChoice(SettingsWindow.RestoreLabel
-            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)" . "`n"
-            . "읽어오기 · 본문 저장 · 되돌리기 직전마다 자동으로 남긴 설정입니다.", labels, 1)
+            labels.Push(SettingsWindow.StampText(one.Stamp, this._lang))
+        pick := this._AskChoice(restoreLabel, this._lang.Tr("settings.restorePick"), labels, 1)
         if (pick = 0)
             return
 
@@ -2145,21 +2143,19 @@ class SettingsWindow {
             return
         }
         if !plan.HasChanges {
-            this._Note("그 한 벌은 지금 설정과 같습니다. 바꿀 것이 없습니다.")
+            this._Note(this._lang.Tr("settings.restoreSame"))
             return
         }
 
-        if !this._AskLongConfirm(SettingsWindow.RestoreLabel
-            , SettingsWindow.StampText(sets[pick].Stamp) . " 로 되돌립니다." . "`n`n"
-            . SnapshotRestore.Summary(plan) . "`n`n"
-            . "되돌리기 직전의 설정도 자동 백업으로 한 벌 남깁니다.")
+        if !this._AskLongConfirm(restoreLabel
+            , this._lang.Tr("settings.restoreConfirm", SettingsWindow.StampText(sets[pick].Stamp, this._lang)
+                , SnapshotRestore.Summary(plan)))
             return
 
         src := Map()
         src["kind"] := "snapshot"
         src["path"] := SettingsPublisher.Relative(this._dataDir, sets[pick].Path)
-        this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore"
-            , SettingsWindow.RestoreLabel)
+        this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore", restoreLabel)
     }
 
     ; ==========================================================================
@@ -2195,16 +2191,16 @@ class SettingsWindow {
 
     ; 스냅샷의 파일들을 그대로 기록한다 (표 + 본문 HTML).
     _PublishFiles(files, fromDir, source, operation, title) {
-        stage := (dir) => SettingsWindow.CopyInto(files, fromDir, dir)
+        stage := (dir) => SettingsWindow.CopyInto(files, fromDir, dir, this._lang)
         this._Publish(files, stage, source, operation, title)
     }
 
-    static CopyInto(files, fromDir, toDir) {
+    static CopyInto(files, fromDir, toDir, useLang := 0) {
         for rel in files {
             src := RTrim(fromDir, "\/") . "\" . rel
             dst := RTrim(toDir, "\/") . "\" . rel
             if (FileExist(src) = "")
-                throw Error("되돌릴 파일이 없습니다: " . rel)
+                throw Error(SettingsWindow.PickLang(useLang).Tr("settings.restoreFileMissing", rel))
             parent := ""
             SplitPath(dst, , &parent)
             if (parent != "" && !DirExist(parent))
@@ -2261,20 +2257,15 @@ class SettingsWindow {
         if (res.SnapshotDir != "") {
             stampName := ""
             SplitPath(res.SnapshotDir, &stampName)
-            tail := "`n`n직전 설정은 presets\_snapshots\" . stampName . " 에 한 벌 남겼습니다."
+            tail := this._lang.Tr("settings.publishTail", stampName)
         }
 
         if !activated {
-            this._Note("파일 " . res.Written.Length . "개를 기록했습니다."
-                . " **그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.**" . "`n`n"
-                . activateProblem . "`n`n"
-                . "디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다."
-                . " 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면"
-                . " [검증] 으로 무엇이 잘못됐는지 보세요." . tail)
+            this._Note(this._lang.Tr("settings.publishNotActive", res.Written.Length, activateProblem, tail
+                , this._lang.Tr("settings.btnValidate")))
             return true
         }
-        this._Note("들여놓았습니다. 파일 " . res.Written.Length . "개를 기록했고"
-            . " 바로 적용됩니다." . tail)
+        this._Note(this._lang.Tr("settings.publishApplied", res.Written.Length, tail))
         return true
     }
 
@@ -2293,8 +2284,8 @@ class SettingsWindow {
     ;   돌려주는 true 는 "닫지 않는다" 다 (Gui Close 의 기본 동작을 막는다).
     _OnClose(*) {
         if this.SettingsDirty {
-            ans := MsgBox("저장하지 않은 전달 동작 설정이 있습니다.`n`n저장하고 닫을까요?"
-                , "설정", "YesNoCancel Icon? Default1")
+            ans := MsgBox(this._lang.Tr("settings.closeUnsaved")
+                , this._lang.Tr("settings.closeTitle"), "YesNoCancel Icon? Default1")
             if (ans = "Cancel")
                 return true
             if (ans = "Yes") {
@@ -2367,8 +2358,8 @@ class SettingsWindow {
         }
 
         y += 6
-        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", "확인")
-        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", "취소")
+        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", this._lang.Tr("settings.btnOk"))
+        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", this._lang.Tr("settings.btnCancel"))
 
         btnOk.OnEvent("Click", (*) => (out := this._Harvest(ctrls), g.Destroy()))
         btnCancel.OnEvent("Click", (*) => g.Destroy())
@@ -2403,7 +2394,7 @@ class SettingsWindow {
         g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
         g.SetFont("s9", "Consolas")
         g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
-        btn := g.Add("Button", "x652 y442 w80 h28 +Default", "닫기")
+        btn := g.Add("Button", "x652 y442 w80 h28 +Default", this._lang.Tr("settings.btnClose"))
         btn.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())

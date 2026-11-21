@@ -524,7 +524,8 @@ BuildEngine() {
         Shell: shell,
         Settings: AppSettings,
         OnApplied: ApplyManagerChanges,
-        Version: AppVersion
+        Version: AppVersion,
+        Lang: AppLang
     })
     return eng
 }
@@ -550,7 +551,7 @@ ShowStartupFailure(err) {
     try {
         SettingsWindow({ Repo: repo, DataDir: AppDataDir, Settings: AppSettings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
-            , Version: AppVersion }).Show()
+            , Version: AppVersion, Lang: AppLang }).Show()
     } catch as inner {
         MsgBox("설정 화면도 열지 못했습니다.`n`n" . inner.Message
             . "`n`n설정 폴더를 직접 여세요: " . AppDataDir, AppName, "Icon!")
@@ -568,7 +569,7 @@ ShowStandaloneManager() {
         repo.Load()
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
-            , Version: AppVersion }).Show()
+            , Version: AppVersion, Lang: AppLang }).Show()
     } catch as err {
         MsgBox("설정 관리자 실행 실패:`n" . err.Message, AppName, "Icon!")
         ExitApp 1

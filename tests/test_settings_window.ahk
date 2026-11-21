@@ -545,7 +545,9 @@ CaseBackupLivesInGeneralTabAlways() {
                 T.False(InStr(t2, "스냅샷") > 0, "★ 버튼에 '스냅샷' 이 남아 있습니다: " . t2)
         }
         src := FileRead(A_ScriptDir . "\..\src\ui\SettingsWindow.ahk", "UTF-8")
-        T.Contains(src, '"  일반  "', "4번째 탭 이름이 [일반] 이 아닙니다")
+        ; (탭 이름은 글자 표에 있다 - 한국어 표의 글자와 4번째 자리 키를 본다)
+        T.Equal(Lang("ko").Tr("settings.tabGeneral"), "  일반  ", "4번째 탭 이름이 [일반] 이 아닙니다")
+        T.True(RegExMatch(src, 's)tabs\s*:=\s*\[.*?tabBodies.*?tabGeneral"\)\]') > 0, "4번째 탭이 tabGeneral 이 아닙니다")
         T.False(InStr(src, '"  이 PC 설정  "') > 0, "옛 탭 이름이 남아 있습니다")
     } finally {
         with.W.Destroy()
@@ -944,8 +946,11 @@ CaseValidationFailsClosed() {
         , "★★ 차이 계산을 한 줄 try 로 감쌌습니다. 못 보여주고도 승인을 받습니다")
 
     ; 그리고 잡아서 **돌려보내야** 한다
-    T.Contains(body, "검사하다 막혔습니다", "검사가 터진 것을 사람에게 말하지 않습니다")
-    T.Contains(body, "계산하다 막혔습니다", "차이를 못 낸 것을 말하지 않습니다")
+    ; (글자는 표에 있다: 소스는 그 키를 부르고, 한국어 표의 글자가 그 말을 한다)
+    T.Contains(body, '"settings.checkCrashed"', "검사가 터진 것을 사람에게 말하지 않습니다")
+    T.Contains(Lang("ko").Tr("settings.checkCrashed", "x"), "검사하다 막혔습니다")
+    T.Contains(body, '"settings.diffCrashed"', "차이를 못 낸 것을 말하지 않습니다")
+    T.Contains(Lang("ko").Tr("settings.diffCrashed", "x"), "계산하다 막혔습니다")
     T.True(InStr(body, "catch as err") > 0, "잡지 않습니다")
 }
 T.Case("★★ 검사와 차이 계산은 닫히는 쪽으로 실패한다", "MGR-13", CaseValidationFailsClosed)
@@ -954,8 +959,9 @@ T.Case("★★ 검사와 차이 계산은 닫히는 쪽으로 실패한다", "MG
 CaseActivationFailureIsReported() {
     body := FuncBody(MgrCode(), "_Publish(files, stage, source, operation, title,")
 
-    T.Contains(body, "갈아 끼우지 못했습니다"
+    T.Contains(body, '"settings.publishNotActive"'
         , "★★ 적용이 실패해도 '바로 적용됩니다' 라고 말합니다")
+    T.Contains(Lang("ko").Tr("settings.publishNotActive", 1, "e", "", "검증"), "갈아 끼우지 못했습니다")
     T.True(InStr(body, "catch as err") > 0
         , "★★ 적용 실패를 빈 try 로 삼킵니다")
 }
@@ -1055,8 +1061,11 @@ CaseBlockMessageSaysWhatToDo() {
     src := MgrCode()
     body := FuncBody(src, "_BlockedByPending(what)")
     T.Contains(body, "HasPending(", "끝나지 않은 적용을 보지 않습니다")
-    T.Contains(body, "다시 켜", "무엇을 하면 되는지 말하지 않습니다")
-    T.Contains(body, "덮어쓸 수 있습니다", "왜 막는지 말하지 않습니다")
+    ; (글자는 표에 있다 - 한국어 표의 글자를 본다)
+    msg := Lang("ko").Tr("settings.pendingBlocked", "x", "p")
+    T.Contains(body, "settings.pendingBlocked", "차단 안내를 글자 표에서 가져오지 않습니다")
+    T.Contains(msg, "다시 켜", "무엇을 하면 되는지 말하지 않습니다")
+    T.Contains(msg, "덮어쓸 수 있습니다", "왜 막는지 말하지 않습니다")
     T.Contains(body, "PendingPathFor(", "어느 파일인지 보여주지 않습니다")
 }
 T.Case("★ 막을 때 이유와 할 일을 말한다", "MGR-30", CaseBlockMessageSaysWhatToDo)
@@ -1763,7 +1772,8 @@ T.Case("서식도 글자도 없으면 분명히 거절한다", "MGR-38", CaseCli
 
 CaseImportButtonIsRenamed() {
     src := FileRead(MgrSrc, "UTF-8")
-    T.Contains(src, Chr(0x2605) . " 클립보드에서 본문 가져오기", "버튼 이름이 새 이름이 아닙니다")
+    T.Equal(Lang("ko").Tr("settings.btnImportClip"), Chr(0x2605) . " 클립보드에서 본문 가져오기", "버튼 이름이 새 이름이 아닙니다")
+    T.Contains(src, 'Tr("settings.btnImportClip")', "버튼이 글자 표의 이름을 쓰지 않습니다")
     T.False(InStr(src, "Outlook 서식 그대로" . " 가져오기") > 0, "옛 버튼 이름이 남았습니다")
 }
 T.Case("가져오기 버튼은 새 이름이다", "MGR-38", CaseImportButtonIsRenamed)
@@ -2013,6 +2023,362 @@ CaseSavingRefreshesBodyListAndStatus() {
     T.Contains(FuncBody(MgrCode(), "_ImportBodyFromClipboard("), "_RefreshBodyViews()")
 }
 T.Case("★ 저장한 뒤 본문 목록과 상태 줄을 바로 새로 고친다", "MGR-45", CaseSavingRefreshesBodyListAndStatus)
+
+; ==============================================================================
+; 화면 언어 (i18n P1) - 설정 창이 Lang 을 deps 로 받아 ko · en · pl 로 보인다
+; ==============================================================================
+
+; 설정 저장소까지 준 창을 주어진 언어로 만든다. code 가 "" 이면 Lang 을 아예 주지 않는다 (옛 호출자).
+OpenLangWindow(code) {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    st := SettingsStore(dir . "\settings.ini")
+    st.Load()
+    deps := { Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, OnApplied: "" }
+    if (code != "")
+        deps.Lang := Lang(code)
+    mw := SettingsWindow(deps)
+    mw.Show(false)
+    return mw
+}
+
+; 탭 n 번의 글자 (Tab3 는 고른 탭의 글자를 돌려준다)
+TabTextAt(mw, n) {
+    mw._tab.Value := n
+    return mw._tab.Text
+}
+
+HangulIn(text) {
+    return RegExMatch(text, "[\x{1100}-\x{11FF}\x{3130}-\x{318F}\x{AC00}-\x{D7AF}]") > 0
+}
+
+CaseLangDefaultIsKorean() {
+    old := OpenLangWindow("")
+    ko := OpenLangWindow("ko")
+    try {
+        for mw in [old, ko] {
+            T.Equal(TabTextAt(mw, 1), "  메뉴 구성  ")
+            T.Equal(TabTextAt(mw, 2), "  수신자 그룹  ")
+            T.Equal(TabTextAt(mw, 3), "  이메일 본문  ")
+            T.Equal(TabTextAt(mw, 4), "  일반  ")
+            all := ButtonTexts(mw)
+            for want in ["엑셀에서 편집하기", "엑셀에서 읽어오기", "검증", "미리 보기 (브라우저)", "HTML 직접 수정"
+                , Chr(0x2605) . " 클립보드에서 본문 가져오기", "설정 폴더 열기", "기본값으로"
+                , "자동 백업 폴더 열기", "이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기"]
+                T.True(HasText(all, want), "★ 한국어 버튼이 바뀌었습니다: " . want)
+            T.Equal(mw.SaveButtonText, "설정 저장")
+            T.Contains(mw.StatusText, "문제 없습니다")
+            T.Contains(mw._gui.Title, "Outlook Template 설정")
+            T.Equal(mw._lvMenu.GetText(0, 2), "1단 메뉴")
+            T.Equal(mw._lvGroup.GetText(0, 3), "쓰임")
+            T.Equal(mw._lvBody.GetText(0, 3), "HTML 파일")
+        }
+    } finally {
+        old.Destroy()
+        ko.Destroy()
+    }
+}
+T.Case("★ Lang 이 없으면 · ko 면 설정 창 글자가 전과 같다", "I18N-P1", CaseLangDefaultIsKorean)
+
+CaseLangPolishWindow() {
+    mw := OpenLangWindow("pl")
+    try {
+        T.Equal(TabTextAt(mw, 1), "  Układ menu  ")
+        T.Equal(TabTextAt(mw, 2), "  Grupy odbiorców  ")
+        T.Equal(TabTextAt(mw, 3), "  Treści e-maili  ")
+        T.Equal(TabTextAt(mw, 4), "  Ogólne  ")
+        all := ButtonTexts(mw)
+        for want in ["Edytuj w Excelu", "Importuj z Excela", "Sprawdź", "Edytuj HTML"
+            , "★ Importuj treść ze schowka", "Otwórz folder ustawień", "Przywróć domyślne", "Otwórz folder kopii"
+            , "Przywróć wcześniejszy układ menu, grupy odbiorców i treści e-maili"]
+            T.True(HasText(all, want), "★ 폴란드어 버튼이 아닙니다: " . want)
+        T.Equal(mw.SaveButtonText, "Zapisz ustawienia")
+        T.Equal(mw.StatusText, "Brak problemów.")
+        T.Contains(mw._gui.Title, "Ustawienia")
+        T.Equal(mw._lvMenu.GetText(0, 2), "Menu poziom 1")
+        T.Equal(mw._lvGroup.GetText(0, 3), "Użycia")
+        T.Equal(mw._lvBody.GetText(0, 3), "Plik HTML")
+        T.Contains(mw._ddLevel.Text, "Naciśnięcia: ", "누름 횟수 목록이 폴란드어가 아닙니다")
+        for one in all
+            T.False(HangulIn(one), "★ 폴란드어 창의 버튼에 한글이 있습니다: " . one)
+        ; 상태 줄 · 본문 미리보기는 번역된 글을 쓴다
+        ; (본문 미리보기의 글은 사용자의 HTML 이라 번역 대상이 아니다 - 파일 상태 줄만 본다)
+        T.Contains(mw._bodyPreview.Value, Chr(0x2714), "본문 미리보기에 파일 상태가 없습니다")
+        T.False(HangulIn(SettingsWindow.StatusLine(mw._ses.Validate(), 2, Lang("pl"))), "폴란드어 상태 줄에 한글이 있습니다")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ pl 로 만든 설정 창은 폴란드어다 (탭 · 버튼 · 머리글 · 상태 줄)", "I18N-P1", CaseLangPolishWindow)
+
+CaseLangEnglishWindow() {
+    mw := OpenLangWindow("en")
+    try {
+        T.Equal(TabTextAt(mw, 1), "  Menu layout  ")
+        T.Equal(TabTextAt(mw, 4), "  General  ")
+        all := ButtonTexts(mw)
+        for want in ["Edit in Excel", "Import from Excel", "Validate", "Edit HTML", "Reset to defaults"]
+            T.True(HasText(all, want), "★ 영어 버튼이 아닙니다: " . want)
+        T.Equal(mw.SaveButtonText, "Save settings")
+        T.Equal(mw.StatusText, "No problems.")
+        T.Equal(mw._lvMenu.GetText(0, 5), "To")
+        T.Equal(mw._lvGroup.GetText(0, 1), "Group ID")
+        ; [일반] 탭의 저장 칸은 바뀐 값이 있으면 ● 를 붙인다 (번역한 글 앞에)
+        mw._setCtrls["CcToBodyTabs"].Text := "7"
+        mw._UpdateSaveButton()
+        T.Equal(mw.SaveButtonText, "● Save settings")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ en 으로 만든 설정 창은 영어다", "I18N-P1", CaseLangEnglishWindow)
+
+; 정적 글 만들기 함수는 언어를 인자로 받고, 안 주면 한국어다
+CaseStaticTextsFollowLang() {
+    pl := Lang("pl"), en := Lang("en")
+    warn := Chr(0x26A0)
+    T.Equal(SettingsWindow.FileStateText(false, 0, false, pl), warn . " Brak")
+    T.Equal(SettingsWindow.FileStateText(true, 0, false, en), warn . " Empty")
+    T.Equal(SettingsWindow.FileStateText(true, 700, true, pl), warn . " Pusty")
+    T.Equal(SettingsWindow.FileStateText(true, 700), Chr(0x2714) . " 700B", "단위는 번역하지 않습니다")
+    T.Equal(SettingsWindow.StampText("", pl), "(czas nieznany)")
+    T.Equal(SettingsWindow.StampText("20261108143022", pl), "2026-11-08 14:30", "시각 모양은 언어와 무관합니다")
+    T.Equal(SettingsWindow.WindowTitle("1.4.4", pl), "Ustawienia Outlook Template (v1.4.4)")
+    T.Equal(SettingsWindow.WindowTitle("", en), "Outlook Template Settings")
+
+    ok := { Errors: [], Warnings: [] }
+    T.Equal(SettingsWindow.StatusLine(ok, 0, pl), "Brak problemów.")
+    T.Equal(SettingsWindow.StatusLine(ok, 2, en), "Empty bodies: 2 — fill them in on the Email bodies tab")
+    errs := { Errors: ["a", "b"], Warnings: ["c"] }
+    T.Equal(SettingsWindow.StatusLine(errs, 0, en), "Errors: 2 · Warnings: 1 — click [Validate]. Fix them in the workbook.")
+    T.Equal(SettingsWindow.StatusLine(errs, 1, pl)
+        , "Błędy: 2 · Ostrzeżenia: 1 — kliknij [Sprawdź]. Popraw w skoroszycie. · Puste treści: 1 — uzupełnij je na karcie Treści e-maili")
+    warns := { Errors: [], Warnings: ["c", "d", "e"] }
+    T.Equal(SettingsWindow.StatusLine(warns, 0, en), "Warnings: 3 — it still works. Click [Validate] to check.")
+    ; ko 는 전과 같은 글이다
+    T.Equal(SettingsWindow.StatusLine(errs, 0), "오류 2개 · 경고 1개 — [검증] 을 눌러 보세요. 고치는 곳은 통합문서입니다.")
+    T.Equal(SettingsWindow.StatusLine(warns, 0), "경고 3개 — 동작은 합니다. [검증] 으로 확인해 보세요.")
+
+    lvl := { Seq: 2, Name: "Fast", IsEnabled: false }
+    T.Equal(SettingsWindow.LevelLabel(lvl, pl), "Naciśnięcia: 2 - Fast  (Wył.)")
+    T.Equal(SettingsWindow.LevelLabel(lvl), "2번 누름 - Fast  (꺼짐)")
+
+    T.Contains(SettingsWindow.BodyPreviewText("x.html", false, 0, "", "", pl), "Plik HTML nie istnieje.")
+    T.Contains(SettingsWindow.BodyPreviewText("x.html", false, 0, "", "", pl), "[★ Importuj treść ze schowka]", "버튼 이름이 안내문에 들어가야 합니다")
+    T.Contains(SettingsWindow.BodyPreviewText("x.html", false, 0, "", "", en), "The HTML file does not exist.")
+    T.Contains(SettingsWindow.BodyPreviewText("x.html", true, 10, "20261108143022", "<p></p>", en), "(no text)")
+
+    rows := SettingsWindow.BuildMenuTable(NewSession(), "1", pl)
+    sawSep := false
+    for r in rows {
+        if r.IsSep
+            sawSep := sawSep || InStr(r.Level1 . r.Level2, "Linia podziału") > 0
+    }
+    T.True(sawSep, "구분선 줄이 폴란드어가 아닙니다")
+    ps := Fx.StandardParts()
+    ps.Menus.Push(Fx.Act("1", "Tools", "Insert Template", "pastesnippet", "", "BODY1"))
+    toolRows := SettingsWindow.BuildMenuTable(EditSession(ps.Levels, ps.Menus, ps.Groups, ps.Bodies), "1", pl)
+    tool := FindRow(toolRows, "Tools", "Insert Template")
+    T.NotEqual(tool, "")
+    T.Equal(tool.To, "(nieużywane)", "받는 사람을 안 쓰는 줄의 (안 씀) 이 폴란드어가 아닙니다")
+    T.Equal(tool.Cc, "(nieużywane)")
+    T.Equal(SettingsWindow.BuildMenuTable(NewSession(), "3", en)[1].Body, "(no body)")
+
+    ; 되돌릴 파일이 없다는 글 (CopyInto 가 던진다)
+    T.Throws(() => SettingsWindow.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir(), pl), "Nie znaleziono pliku do przywrócenia: nope.tsv")
+    T.Throws(() => SettingsWindow.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir()), "되돌릴 파일이 없습니다: nope.tsv")
+}
+T.Case("★ static 글 만들기 함수는 언어를 따르고 기본은 한국어다", "I18N-P1", CaseStaticTextsFollowLang)
+
+; 가져오기 확인 창 글: 세 언어 모두 자리 표시자가 채워지고 [[키]] 가 없다
+CaseImportPreviewInEachLanguage() {
+    doc := HtmlTidy.WrapDocument("<p>New</p>")
+    tidy := HtmlTidy.Clean("<p data-x='1'>New</p>")
+    plainTidy := ""
+    for code in ["ko", "en", "pl"] {
+        tr := Lang(code)
+        a := SettingsWindow.ImportPreviewText("BODY1", "Name1", "C:\x\a.html", true, "<p>Old</p>", doc, tidy, "", false, tr)
+        b := SettingsWindow.ImportPreviewText("BODY1", "Name1", "C:\x\a.html", false, "", doc, plainTidy, "", true, tr)
+        c := SettingsWindow.ImportPreviewText("BODY1", "Name1", "C:\x\a.html", true, "", doc, plainTidy, "note", false, tr)
+        for txt in [a, b, c] {
+            T.False(InStr(txt, "[[") > 0, "★ " . code . ": 표에 없는 키가 있습니다: " . SubStr(txt, 1, 60))
+            T.False(RegExMatch(txt, "\{\d+\}") > 0, "★ " . code . ": 채우지 못한 자리 표시자가 있습니다")
+            T.Contains(txt, "BODY1 (Name1)")
+            T.Contains(txt, "C:\x\a.html")
+        }
+        if (code != "ko") {
+            T.False(HangulIn(b . c), "★ " . code . ": 가져오기 확인 창에 한글이 있습니다")
+            T.Contains(c, "note")
+        }
+    }
+    T.Contains(SettingsWindow.ImportPreviewText("B", "n", "f", true, "", doc, "", "", false, Lang("en")), "will be overwritten")
+    T.Contains(SettingsWindow.ImportPreviewText("B", "n", "f", false, "", doc, "", "", false, Lang("pl")), "zostanie utworzona")
+    T.Contains(SettingsWindow.ImportPreviewText("B", "n", "f", false, "", doc, "", "", false, Lang("en")), "Filtered out: none")
+}
+T.Case("★ 가져오기 확인 창 글이 세 언어로 채워진다", "I18N-P1", CaseImportPreviewInEachLanguage)
+
+; 모든 settings.* 글: 세 언어에서 자리 표시자가 인자로 채워지고 남지 않는다
+CaseEverySettingsStringFillsPlaceholders() {
+    count := 0
+    for row in StringsSettings.Rows {
+        count += 1
+        for code in ["ko", "en", "pl"] {
+            txt := Lang(code).Tr(row[1], "A1", "B2", "C3", "D4")
+            T.False(InStr(txt, "[[") > 0, row[1] . "/" . code . ": 키가 없습니다")
+            T.False(RegExMatch(txt, "\{\d+\}") > 0, row[1] . "/" . code . ": 채우지 못한 자리 표시자")
+            nums := I18n.Placeholders(row[2])
+            for n in StrSplit(nums, ",") {
+                if (n != "")
+                    T.Contains(txt, ["A1", "B2", "C3", "D4"][Integer(n)], row[1] . "/" . code . ": {" . n . "} 가 채워지지 않았습니다")
+            }
+            if (code != "ko")
+                T.False(HangulIn(txt), row[1] . "/" . code . ": 한글이 섞였습니다")
+        }
+    }
+    T.True(count > 100, "설정 창 글자 표가 너무 짧습니다: " . count)
+}
+T.Case("★ 설정 창 글자 표: 자리 표시자가 다 채워지고 en · pl 에 한글이 없다", "I18N-P1", CaseEverySettingsStringFillsPlaceholders)
+
+; 안내문이 가리키는 버튼 이름은 버튼 글자와 같은 것을 쓴다 (고치면 안내문이 따라온다)
+CaseHintsNameTheRealButtons() {
+    for code in ["ko", "en", "pl"] {
+        tr := Lang(code)
+        foot := tr.Tr("settings.menuFooter", tr.Tr("settings.btnEditExcel"), tr.Tr("settings.btnImportExcel"))
+        T.Contains(foot, "[" . tr.Tr("settings.btnEditExcel") . "]", code . ": 편집 버튼 이름이 안내문에 없습니다")
+        T.Contains(foot, "[" . tr.Tr("settings.btnImportExcel") . "]")
+        T.Contains(tr.Tr("settings.saveHint", tr.Tr("settings.btnSaveSettings")), "[" . tr.Tr("settings.btnSaveSettings") . "]")
+        T.Contains(tr.Tr("settings.fileNotFound", "p", tr.Tr("settings.btnImportClip")), "[" . tr.Tr("settings.btnImportClip") . "]")
+        ; 쓰임 머리글을 따옴표로 가리킨다
+        T.Contains(tr.Tr("settings.groupsFooter", tr.Tr("settings.colUsed")), "'" . tr.Tr("settings.colUsed") . "'")
+        ; 되돌리기 이름은 탭 이름의 말을 쓴다 (ko: 메뉴 구성 · 수신자 그룹 · 이메일 본문)
+        for tab in ["settings.tabMenus", "settings.tabGroups", "settings.tabBodies"] {
+            word := Trim(tr.Tr(tab))
+            ; (대소문자는 가리지 않는다 - 문장 속에서는 소문자로 쓴다)
+            T.True(InStr(tr.Tr("settings.backupTitle"), word) > 0, code . ": 백업 제목에 탭 이름(" . word . ")이 없습니다")
+            T.True(InStr(tr.Tr("settings.restoreLabel"), word) > 0, code . ": 되돌리기 이름에 탭 이름(" . word . ")이 없습니다")
+        }
+    }
+}
+T.Case("★ 안내문이 가리키는 버튼 · 머리글 이름이 실제 글자와 같다", "I18N-P1", CaseHintsNameTheRealButtons)
+
+; ------------------------------------------------------------------------------
+; 글자 폭: 고정 너비 컨트롤에 en · pl 글자가 들어가는가
+;   숨긴 Gui 에 같은 글꼴로 Text 를 놓고 폭을 잰다 (Text 는 글자 폭에 맞춰 자란다).
+;   버튼은 글자 양옆에 여백이 필요하다 - 20px 를 더한다.
+; ------------------------------------------------------------------------------
+
+; 글자 하나의 폭(px). font 는 SetFont 옵션 ("s9", "s9 bold", "s8").
+MeasureTextWidth(text, font := "s9") {
+    g := Gui("-Caption")
+    g.SetFont(font, "Segoe UI")
+    ctl := g.Add("Text", "x0 y0", text)
+    px := 0, py := 0, pw := 0, ph := 0
+    ctl.GetPos(&px, &py, &pw, &ph)
+    g.Destroy()
+    return pw
+}
+
+CaseWidthMeasureWorks() {
+    narrow := MeasureTextWidth("OK")
+    wide := MeasureTextWidth("Przywróć wcześniejszy układ menu, grupy odbiorców i treści e-maili")
+    T.True(narrow > 5 && narrow < 40, "짧은 글 폭이 이상합니다: " . narrow)
+    T.True(wide > narrow * 10, "긴 글이 짧은 글보다 충분히 넓지 않습니다: " . wide . " / " . narrow)
+    T.True(MeasureTextWidth("Przywróć", "s9 bold") >= MeasureTextWidth("Przywróć"), "굵은 글이 더 좁습니다")
+}
+T.Case("글자 폭을 재는 도구가 동작한다", "I18N-P1", CaseWidthMeasureWorks)
+
+CaseFixedWidthButtonsFitEveryLanguage() {
+    tooWide := []
+    checked := 0
+    for code in ["ko", "en", "pl"] {
+        mw := OpenLangWindow(code)
+        try {
+            for hwnd, ctl in mw._gui {
+                if (ctl.Type != "Button")
+                    continue
+                px := 0, py := 0, pw := 0, ph := 0
+                ctl.GetPos(&px, &py, &pw, &ph)
+                need := MeasureTextWidth(ctl.Text) + 20
+                checked += 1
+                if (need > pw)
+                    tooWide.Push(code . ": [" . ctl.Text . "] 글자 " . need . "px > 버튼 " . pw . "px")
+            }
+            ; [설정 저장] 칸: 바뀐 값이 있을 때는 굵은 글에 ● 가 붙는다 (w150)
+            saveNeed := MeasureTextWidth("● " . Lang(code).Tr("settings.btnSaveSettings"), "s9 bold") + 12
+            checked += 1
+            if (saveNeed > 150)
+                tooWide.Push(code . ": [설정 저장] 글자 " . saveNeed . "px > 150px")
+        } finally {
+            mw.Destroy()
+        }
+    }
+    ; 창을 띄우지 않으면 만들지 않는 대화 상자 단추 (폭은 소스의 값이다)
+    for pair in [["settings.btnSave", 100], ["settings.btnCancel", 90], ["settings.askYes", 130]
+        , ["settings.askNo", 100], ["settings.btnOk", 80], ["settings.btnClose", 80]] {
+        for code in ["ko", "en", "pl"] {
+            need := MeasureTextWidth(Lang(code).Tr(pair[1])) + 20
+            checked += 1
+            if (need > pair[2])
+                tooWide.Push(code . ": [" . Lang(code).Tr(pair[1]) . "] 글자 " . need . "px > 단추 " . pair[2] . "px")
+        }
+    }
+    T.True(checked > 40, "잰 컨트롤이 너무 적습니다: " . checked)
+    T.Equal(tooWide.Length, 0, "★ 글자가 버튼보다 넓습니다:`n" . T.Join(tooWide, "`n"))
+}
+T.Case("★ 고정 너비 버튼에 ko · en · pl 글자가 들어간다 (폭을 잰다)", "I18N-P1", CaseFixedWidthButtonsFitEveryLanguage)
+
+; 한 줄짜리 고정 폭 칸: 머리글 · 단계 이름 · 메모 · 안내 한 줄
+CaseFixedWidthLabelsFitEveryLanguage() {
+    tooWide := []
+    stepW := SettingsWindow.ColAction - (SettingsWindow.ColStep + SettingsWindow.Indent) - 28
+    ka := SettingsWindow.ColAction + SettingsWindow.Indent
+    kw := SettingsWindow.ColRule - ka - 12
+    for code in ["ko", "en", "pl"] {
+        tr := Lang(code)
+        ; [글 키, 폭, 글꼴, 여백]
+        checks := [["settings.step1", stepW, "s9", 4], ["settings.step2", stepW, "s9", 4], ["settings.step3", stepW, "s9", 4]
+            , ["settings.step4", stepW, "s9", 4], ["settings.step5", stepW, "s9", 4], ["settings.step6", stepW, "s9", 4]
+            , ["settings.step7", stepW, "s9", 4]
+            , ["settings.step1Note", kw - 160, "s8", 4], ["settings.step5Note", kw - 94, "s8", 4]
+            , ["settings.stepPasteEnter", kw, "s8", 4], ["settings.step6Note", kw, "s8", 4]
+            , ["settings.restoreClipCheck", kw, "s9", 24]
+            , ["settings.menuIntro", 900, "s8", 4], ["settings.saveHint", 910, "s8", 4]
+            , ["settings.presetHint", 520 * 2, "s8", 4]
+            , ["settings.levelPicker", 115, "s9", 4]
+            , ["settings.hdrStep", SettingsWindow.ColAction - 25, "s9 bold", 8]
+            , ["settings.hdrKeyValue", SettingsWindow.ColRule - SettingsWindow.ColAction, "s9 bold", 8]
+            , ["settings.hdrWait", 935 - SettingsWindow.ColRule, "s9 bold", 8]
+            , ["settings.grpMembers", 590, "s9 bold", 4], ["settings.backupTitle", 630, "s9 bold", 4]
+            , ["settings.sectionForward", 630, "s9 bold", 4]
+            , ["settings.editNewFile", 800, "s9", 4]]
+        for c in checks {
+            txt := tr.Tr(c[1], "C:\Users\someone\AppData\Local\Outlook Template\UserSetting\bodies\body.html")
+            if (c[1] = "settings.editNewFile")
+                txt := tr.Tr(c[1], "")
+            need := MeasureTextWidth(txt, c[3]) + c[4]
+            if (need > c[2])
+                tooWide.Push(code . ": " . c[1] . " " . need . "px > " . c[2] . "px")
+        }
+        ; ListView 머리글 (열 폭은 소스의 값)
+        for c in [["settings.colNo", 46], ["settings.colGroupId", 170], ["settings.colCount", 60], ["settings.colUsed", 60]
+            , ["settings.colEmail", 250], ["settings.colName", 130], ["settings.colNote", 140], ["settings.colState", 55]
+            , ["settings.colBodyId", 80], ["settings.colFile", 140], ["settings.colFileState", 85]] {
+            need := MeasureTextWidth(tr.Tr(c[1])) + 16
+            if (need > c[2])
+                tooWide.Push(code . ": 머리글 " . c[1] . " " . need . "px > " . c[2] . "px")
+        }
+        ; 본문 목록 '파일' 칸의 글 (✔ 3.2KB · ⚠ 없음 · ⚠ 비어 있음)
+        for kind in [[false, 0, false], [true, 0, false], [true, 3277, false]] {
+            txt := SettingsWindow.FileStateText(kind[1], kind[2], kind[3], tr)
+            need := MeasureTextWidth(txt) + 16
+            if (need > 85)
+                tooWide.Push(code . ": 파일 칸 [" . txt . "] " . need . "px > 85px")
+        }
+    }
+    T.Equal(tooWide.Length, 0, "★ 글자가 칸보다 넓습니다:`n" . T.Join(tooWide, "`n"))
+}
+T.Case("★ 고정 폭 머리글 · 단계 이름 · 한 줄 안내에 ko · en · pl 글자가 들어간다", "I18N-P1", CaseFixedWidthLabelsFitEveryLanguage)
 
 CloseOpenWindows()
 ExitApp T.Summary()
