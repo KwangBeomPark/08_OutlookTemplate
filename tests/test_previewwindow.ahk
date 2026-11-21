@@ -18,6 +18,10 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\ActionRegistry.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
 #Include ..\src\ui\PreviewWindow.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -400,5 +404,187 @@ CaseLayerRules() {
     T.False(RegExMatch(src, "i)(^|[^.\w])WinActivate\s*\(") > 0, "OS 를 직접 조작합니다")
 }
 T.Case("계층 규칙을 지킨다", "F-156", CaseLayerRules)
+
+; ------------------------------------------------------------------------------
+; 화면 언어 (i18n P1): 창을 띄우지 않고(Show(false)) 컨트롤 글자를 읽는다.
+; 동작 이름(ActionRegistry) · 초안 글자는 P2 라 한국어가 섞일 수 있다 - 표 칸은 한글 검사에서 뺀다.
+; ------------------------------------------------------------------------------
+
+HangulRe := "[\x{1100}-\x{11FF}\x{3130}-\x{318F}\x{AC00}-\x{D7AF}]"
+
+MakePreview(code, cat := "") {
+    win := PreviewWindow(IsObject(cat) ? cat : Fx.Standard(), "", Lang(code))
+    win.Show(false)
+    return win
+}
+
+; 이 글자가 9pt Segoe UI 에서 차지하는 폭(px). 자동 크기 Text 컨트롤로 잰다.
+MeasureW(text) {
+    g := Gui()
+    g.SetFont("s9", "Segoe UI")
+    c := g.Add("Text", , text)
+    x := 0, y := 0, w := 0, h := 0
+    c.GetPos(&x, &y, &w, &h)
+    g.Destroy()
+    return w
+}
+
+; 창 위쪽 컨트롤(사용자 자료가 아닌 것)의 글자를 모두 모은다
+ChromeText(win) {
+    out := win._gui.Title . "|" . win._btnIssues.Text . "|" . win._btnRefresh.Text . "|"
+        . win._btnCsv.Text . "|" . win._btnClose.Text . "|" . win._hintTxt.Text . "|"
+        . win._summaryTxt.Text . "|" . win._detail.Value
+    loop 8
+        out .= "|" . win._lv.GetText(0, A_Index)
+    return out
+}
+
+CasePreviewWindowPolish() {
+    win := MakePreview("pl")
+    T.Equal(win._btnIssues.Text, "Pokaż walidację")
+    T.Equal(win._btnRefresh.Text, "Odśwież")
+    T.Equal(win._btnCsv.Text, "Eksport CSV")
+    T.Equal(win._btnClose.Text, "Zamknij")
+    T.Contains(win._gui.Title, "Podgląd przekazywania")
+    T.Equal(win._lv.GetText(0, 5), "Odbiorcy (To)")
+    T.Equal(win._lv.GetText(0, 8), "Uwagi")
+    T.Contains(win._hintTxt.Text, "Wybierz wiersz")
+    T.Contains(win._summaryTxt.Text, "Poziomy zatwierdzania:")
+    T.Contains(win._summaryTxt.Text, "Kombinacje: 9")
+    T.Contains(win._detail.Value, "Wybierz wiersz")
+    T.False(RegExMatch(ChromeText(win), HangulRe) > 0, "★ pl 창 틀에 한글이 섞여 있습니다: " . ChromeText(win))
+    T.False(InStr(ChromeText(win), "[[") > 0, "★ 표에 없는 키가 보입니다")
+    win.Close()
+}
+T.Case("★ pl 로 만든 미리보기 창은 폴란드어다", "F-235", CasePreviewWindowPolish)
+
+CasePreviewWindowEnglish() {
+    win := MakePreview("en")
+    T.Equal(win._btnIssues.Text, "View validation")
+    T.Equal(win._btnCsv.Text, "Export CSV")
+    T.Contains(win._gui.Title, "Forward preview")
+    T.Equal(win._lv.GetText(0, 1), "Level")
+    T.False(RegExMatch(ChromeText(win), HangulRe) > 0, "★ en 창 틀에 한글이 섞여 있습니다")
+
+    ; 행을 고르면 아래 칸이 영어다 (행 1 = 1단계 Request A / Item A)
+    win._OnSelect(win._lv, 1, true)
+    T.Contains(win._detail.Value, "Recipients (To): ")
+    T.Contains(win._detail.Value, "Cc: ")
+    T.Contains(win._detail.Value, "Body: ")
+    T.False(InStr(win._detail.Value, "{1}") > 0, "자리 표시자가 안 채워졌습니다")
+    win.Close()
+}
+T.Case("en 로 만든 미리보기 창은 영어다 (행 상세 포함)", "F-235", CasePreviewWindowEnglish)
+
+; ko 는 기존 글자 그대로다. Lang 을 안 줘도 한국어다.
+CasePreviewWindowKoreanUnchanged() {
+    for win in [MakePreview("ko"), PreviewWindow(Fx.Standard()), PreviewWindow(Fx.Standard(), "", "junk")] {
+        if (!win._noShow) {
+            win.Show(false)
+        }
+        T.Equal(win._btnIssues.Text, "검증 결과 보기")
+        T.Equal(win._btnRefresh.Text, "새로고침")
+        T.Equal(win._btnCsv.Text, "CSV 로 내보내기")
+        T.Equal(win._btnClose.Text, "닫기")
+        T.Equal(win._gui.Title, "전달 미리보기 (Outlook 없이 확인)")
+        T.Equal(win._lv.GetText(0, 5), "받는 사람 (To)")
+        T.Equal(win._lv.GetText(0, 6), "참조 (Cc)")
+        T.Equal(win._hintTxt.Text, "행을 고르면 전체 주소가 위 칸에 표시됩니다.")
+        T.Contains(win._summaryTxt.Text, "결재 단계 3개 · 1단 메뉴")
+        T.Contains(win._summaryTxt.Text, "조합 9개")
+        T.Equal(win._detail.Value, "행을 고르면 받는 사람·참조 전체와 비고가 여기에 표시됩니다.")
+        win.Close()
+    }
+}
+T.Case("★ ko(기본)는 기존 한국어 글자 그대로다", "F-235", CasePreviewWindowKoreanUnchanged)
+
+; 자리 표시자가 채워지는지: 비고 · 요약 · CSV 머리글
+CasePreviewFormatsAreFilled() {
+    cat := Catalog([Fx.Level("1", "L")], [
+        Fx.Item("1", "G", "UnknownGroup", "EmailTo1", "Team_ZZ"),
+        Fx.Item("1", "G", "MissingBody", "EmailTo1", "", "B99"),
+        Fx.Item("1", "G", "NoRecipient", "")
+    ], [Fx.Rcpt("EmailTo1", "approver1@corp.example")], [])
+    for code in I18n.Codes {
+        useLang := Lang(code)
+        rows := PreviewWindow.BuildRows(cat, useLang)
+        all := ""
+        for r in rows
+            all .= r.Flags . "|" . r.BodyName . "|" . r.ToText . "|" . r.LevelName . "`n"
+        T.False(InStr(all, "{") > 0, code . ": 자리 표시자가 안 채워졌습니다: " . all)
+        T.False(InStr(all, "[[") > 0, code . ": 표에 없는 키가 있습니다")
+        T.Contains(rows[1].Flags, "Team_ZZ")
+        T.Contains(rows[2].Flags, "B99")
+        T.Contains(rows[2].BodyName, "B99")
+        T.True(rows[1].HasIssue && rows[2].HasIssue && rows[3].HasIssue)
+
+        sm := PreviewWindow.BuildSummary(cat, rows, useLang)
+        T.False(InStr(sm.Text, "{") > 0, code . ": 요약에 자리 표시자가 남았습니다: " . sm.Text)
+        T.True(InStr(sm.Line2, PreviewWindow.IssueMark) = 1, code . ": 확인 필요 줄이 경고 기호로 시작하지 않습니다")
+        T.Contains(sm.Line2, "3")
+
+        csv := PreviewWindow.BuildCsv(rows, useLang)
+        T.False(InStr(csv, "{") > 0, code . ": CSV 에 자리 표시자가 남았습니다")
+        head := StrSplit(csv, "`r`n")[1]
+        T.Equal(StrSplit(head, ",").Length, 12, code . ": CSV 머리글 열 수가 다릅니다")
+        if (code != "ko")
+            T.False(RegExMatch(head, HangulRe) > 0, code . ": CSV 머리글에 한글이 있습니다")
+    }
+    ; ko 값 그대로
+    rows := PreviewWindow.BuildRows(cat)
+    T.Contains(rows[1].Flags, "모르는 토큰: Team_ZZ")
+    T.Contains(rows[2].Flags, "없는 본문: B99")
+    T.Contains(rows[2].BodyName, "(bodies 에 없음: B99)")
+    T.Contains(rows[3].Flags, "받는 사람 없음")
+    T.Contains(StrSplit(PreviewWindow.BuildCsv(rows), "`r`n")[1], '"단계","단계명","1단 메뉴","2단 메뉴","동작","받는 사람 (To)","참조 (Cc)","본문 ID","본문","대상","비고","확인 필요"')
+    T.Contains(PreviewWindow.BuildCsv(rows), '"예"')
+    T.Contains(PreviewWindow.BuildCsv(rows, Lang("pl")), '"Tak"')
+    T.Contains(PreviewWindow.BuildCsv(rows, Lang("en")), '"Yes"')
+}
+T.Case("자리 표시자가 채워지고 CSV 머리글이 언어를 따른다 (ko 는 그대로)", "F-235", CasePreviewFormatsAreFilled)
+
+; 주소가 많으면 '외 N명' 끝말도 언어를 따른다
+CaseMoreAddressesSuffix() {
+    list := ["a@corp.example", "b@corp.example", "c@corp.example", "d@corp.example"]
+    T.Equal(PreviewWindow._ShortList(list, "-", Lang("ko")), "a@corp.example; b@corp.example 외 2명")
+    T.Equal(PreviewWindow._ShortList(list, "-", Lang("en")), "a@corp.example; b@corp.example +2 more")
+    T.Equal(PreviewWindow._ShortList(list, "-", Lang("pl")), "a@corp.example; b@corp.example +2 więcej")
+    T.Equal(PreviewWindow._ShortList([], "-", Lang("pl")), "-")
+}
+T.Case("주소 목록의 '외 N명' 끝말", "F-235", CaseMoreAddressesSuffix)
+
+; 고정 폭 버튼에 세 언어의 글자가 들어가는가 (실제 글꼴로 잰다). 안쪽 여유는 20px 로 잡는다.
+CaseFixedWidthButtonsFit() {
+    for code in I18n.Codes {
+        useLang := Lang(code)
+        for pair in [["prev.btnIssues", PreviewWindow.BtnIssuesW], ["prev.btnRefresh", PreviewWindow.BtnRefreshW]
+            , ["prev.btnCsv", PreviewWindow.BtnCsvW], ["prev.btnClose", PreviewWindow.BtnCloseW]] {
+            text := useLang.Tr(pair[1])
+            w := MeasureW(text)
+            T.True(w > 0, "글자 폭을 못 쟀습니다: " . text)
+            T.True(w + 20 <= pair[2], code . " [" . text . "] 폭 " . w . "px + 여유 20 이 버튼 폭 " . pair[2] . " 에 안 들어갑니다")
+        }
+        ; 만들어진 버튼 폭이 상수와 같다 (배치 코드가 다른 숫자를 쓰지 않는다)
+        win := MakePreview(code)
+        x := 0, y := 0, w := 0, h := 0
+        win._btnCsv.GetPos(&x, &y, &w, &h)
+        T.Equal(w, PreviewWindow.BtnCsvW)
+        win._btnIssues.GetPos(&x, &y, &w, &h)
+        T.Equal(w, PreviewWindow.BtnIssuesW)
+        win.Close()
+    }
+}
+T.Case("고정 폭 버튼 글자가 폭에 들어간다 (글꼴로 측정)", "F-235", CaseFixedWidthButtonsFit)
+
+; 힌트 칸은 버튼 왼쪽 남는 폭(최소 창 폭 820 기준)에 한 줄로 들어가야 한다
+CaseHintFitsAtMinWidth() {
+    avail := 820 - 12 - 8 - (12 + PreviewWindow.BtnCloseW + 8 + PreviewWindow.BtnCsvW + 8 + PreviewWindow.BtnRefreshW) - 20
+    for code in I18n.Codes {
+        text := Lang(code).Tr("prev.hintPickRow")
+        w := MeasureW(text)
+        T.True(w <= avail, code . " 힌트 글자 폭 " . w . "px 이 남는 폭 " . avail . "px 보다 깁니다")
+    }
+}
+T.Case("힌트 글자가 최소 창 폭에서 한 줄에 들어간다", "F-235", CaseHintFitsAtMinWidth)
 
 ExitApp T.Summary()

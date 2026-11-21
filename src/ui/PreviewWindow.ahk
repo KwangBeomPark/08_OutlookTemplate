@@ -15,10 +15,15 @@
 
 class PreviewWindow {
     ; --- 상수 ---
-    static NoBodyText := "(본문 없음)"
-    static NotUsedText := "(안 씀)"      ; 이 동작이 수신자를 쓰지 않을 때
     static ShortMax := 2                 ; 표 안에서 보여줄 주소 수
-    static IssueMark := Chr(0x26A0)      ; 경고 표시 (사용자 화면용)
+    ; 경고 표시. ★ 번역하지 않는다: 비고 칸이 이 글자로 시작하는지로 행을 노랗게 칠한다.
+    static IssueMark := Chr(0x26A0)
+    ; 고정 폭 버튼 (px). 글자를 늘릴 때 이 폭 안에 들어가는지 tests\test_previewwindow.ahk 가 잰다.
+    static BtnIssuesW := 220
+    static BtnRefreshW := 100
+    static BtnCsvW := 150
+    static BtnCloseW := 90
+    static _defaultLang := ""            ; Lang 을 안 받았을 때의 한국어 (처음 쓸 때 만든다)
 
     ; 동작 이름 · 수신자/본문 사용 규칙은 ActionRegistry 한 곳에서 정한다
     ; (DisplayName · UsesRecipients · UsesBody). 설정 창과 같은 규칙이다.
@@ -38,11 +43,24 @@ class PreviewWindow {
     _rows := []
     _summary := ""
     _rowByKey := Map()
+    _lang := ""
+    _noShow := false
 
-    __New(cat, settings := "") {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다. (이름을 lang 으로 짓지 않는다: 클래스 Lang 을 가린다)
+    __New(cat, settings := "", useLang := "") {
         this._cat := cat
         this._settings := settings
+        this._lang := PreviewWindow._LangOf(useLang)
         this._rowByKey.CaseSense := "Off"
+    }
+
+    ; Lang 이 아니면(안 줬거나 잘못 줬으면) 한국어
+    static _LangOf(useLang) {
+        if (IsObject(useLang) && HasMethod(useLang, "Tr"))
+            return useLang
+        if (!IsObject(PreviewWindow._defaultLang))
+            PreviewWindow._defaultLang := Lang("ko")
+        return PreviewWindow._defaultLang
     }
 
     ; ==========================================================================
@@ -51,7 +69,9 @@ class PreviewWindow {
 
     ; 표에 들어갈 행 배열을 돌려준다. 구분선은 제외하고 활성 단계 x 실행 가능 행 전부.
     ; 조합이 0개이거나 cat 이 비정상이면 빈 배열을 돌려주고 던지지 않는다.
-    static BuildRows(cat) {
+    ; useLang: 비고 · 본문 칸 글자의 언어 (안 주면 한국어). 동작 이름 · 초안 글자는 P2 라 아직 한국어다.
+    static BuildRows(cat, useLang := "") {
+        ui := PreviewWindow._LangOf(useLang)
         rows := []
         if (!IsObject(cat))
             return rows
@@ -85,11 +105,11 @@ class PreviewWindow {
                 ; 본문 표시 이름
                 bodyId := usesBody ? draft.BodyId : ""
                 if (!usesBody) {
-                    bodyName := PreviewWindow.NotUsedText
+                    bodyName := ui.Tr("prev.notUsed")
                 } else if (bodyId = "" || bodyId = "NONE") {
-                    bodyName := PreviewWindow.NoBodyText
+                    bodyName := ui.Tr("prev.noBody")
                 } else if (draft.MissingBodyId != "") {
-                    bodyName := "(bodies 에 없음: " . draft.MissingBodyId . ")"
+                    bodyName := ui.Tr("prev.missingBodyRef", draft.MissingBodyId)
                 } else {
                     bodyObj := cat.BodyById(bodyId)
                     bodyName := bodyId
@@ -111,24 +131,24 @@ class PreviewWindow {
                         hasIssue := true
                     }
                     if (draft.UnknownTokens.Length > 0) {
-                        notes.Push("모르는 토큰: " . PreviewWindow._Join(draft.UnknownTokens, ", "))
+                        notes.Push(ui.Tr("prev.flagUnknownToken", PreviewWindow._Join(draft.UnknownTokens, ", ")))
                         hasIssue := true
                     }
                     if (toList.Length = 0) {
-                        notes.Push("받는 사람 없음")
+                        notes.Push(ui.Tr("prev.flagNoRecipients"))
                         hasIssue := true
                     }
                 }
                 if (usesBody && draft.MissingBodyId != "") {
-                    notes.Push("없는 본문: " . draft.MissingBodyId)
+                    notes.Push(ui.Tr("prev.flagMissingBody", draft.MissingBodyId))
                     hasIssue := true
                 }
                 if (!usesTo)
-                    notes.Push("받는 사람을 쓰지 않는 동작입니다")
+                    notes.Push(ui.Tr("prev.flagNotRecipientAction"))
 
                 rows.Push({
                     Seq: mr.Seq,
-                    LevelName: IsObject(lv) ? lv.Name : ("seq=" . String(mr.Seq) . " (menuLevel_current.tsv 에 없음)"),
+                    LevelName: IsObject(lv) ? lv.Name : ui.Tr("prev.levelUnknown", String(mr.Seq)),
                     Level1: mr.Level1,
                     Level2: mr.Level2,
                     Action: action,
@@ -136,10 +156,10 @@ class PreviewWindow {
                     Target: PreviewWindow._TargetOf(mr),
                     ToList: toList,
                     CcList: ccList,
-                    ToText: usesTo ? PreviewWindow._ShortList(toList, "(없음)")
-                        : PreviewWindow.NotUsedText,
-                    CcText: usesTo ? PreviewWindow._ShortList(ccList, "")
-                        : PreviewWindow.NotUsedText,
+                    ToText: usesTo ? PreviewWindow._ShortList(toList, ui.Tr("prev.emptyList"), ui)
+                        : ui.Tr("prev.notUsed"),
+                    CcText: usesTo ? PreviewWindow._ShortList(ccList, "", ui)
+                        : ui.Tr("prev.notUsed"),
                     BodyId: bodyId,
                     BodyName: bodyName,
                     Flags: PreviewWindow._Join(notes, " / "),
@@ -151,7 +171,8 @@ class PreviewWindow {
     }
 
     ; 상단 요약. rows 는 BuildRows 의 결과. Validate 결과의 오류·경고도 담는다.
-    static BuildSummary(cat, rows) {
+    static BuildSummary(cat, rows, useLang := "") {
+        ui := PreviewWindow._LangOf(useLang)
         issueCount := 0
         for r in rows {
             if (r.HasIssue)
@@ -160,13 +181,12 @@ class PreviewWindow {
 
         errs := []
         warns := []
-        line1 := "카탈로그 없음"
+        line1 := ui.Tr("prev.noCatalog")
         if (IsObject(cat)) {
             try {
                 st := cat.Stats()
-                line1 := "결재 단계 " . st.LevelCount . "개 · 1단 메뉴 " . st.Level1Count
-                    . "개 · 담당자 " . st.EmailCount . "명 · 수신자 그룹 " . st.GroupCount
-                    . "개 · 조합 " . rows.Length . "개"
+                line1 := ui.Tr("prev.counts", st.LevelCount, st.Level1Count
+                    , st.EmailCount, st.GroupCount, rows.Length)
             }
             try {
                 vr := cat.Validate()
@@ -176,10 +196,10 @@ class PreviewWindow {
         }
 
         line2 := (issueCount > 0)
-            ? PreviewWindow.IssueMark . " 확인 필요 " . issueCount . "건"
-            : "확인 필요한 조합 없음"
+            ? PreviewWindow.IssueMark . " " . ui.Tr("prev.issues", issueCount)
+            : ui.Tr("prev.noIssues")
         if (errs.Length > 0 || warns.Length > 0)
-            line2 .= " · 검증 오류 " . errs.Length . "건 · 경고 " . warns.Length . "건"
+            line2 .= " · " . ui.Tr("prev.validation", errs.Length, warns.Length)
 
         return {
             Line1: line1,
@@ -194,16 +214,21 @@ class PreviewWindow {
     }
 
     ; CSV 본문 텍스트. 주소는 줄이지 않고 전부 넣는다. (BOM 은 쓰는 쪽에서 붙인다)
-    static BuildCsv(rows) {
+    ; 머리글 · "예" 는 화면 언어로 쓴다 (사람이 엑셀로 읽는 파일이고, 이 저장소에는 이 파일을 읽는 코드가 없다).
+    static BuildCsv(rows, useLang := "") {
+        ui := PreviewWindow._LangOf(useLang)
         eol := "`r`n"
-        out := PreviewWindow._CsvLine(["단계", "단계명", "1단 메뉴", "2단 메뉴", "동작"
-            , "받는 사람 (To)", "참조 (Cc)", "본문 ID", "본문", "대상", "비고", "확인 필요"]) . eol
+        out := PreviewWindow._CsvLine([ui.Tr("prev.colStage"), ui.Tr("prev.csvLevelName")
+            , ui.Tr("prev.colLevel1"), ui.Tr("prev.colLevel2"), ui.Tr("prev.colAction")
+            , ui.Tr("prev.colTo"), ui.Tr("prev.colCc"), ui.Tr("prev.csvBodyId")
+            , ui.Tr("prev.colBody"), ui.Tr("prev.csvTarget"), ui.Tr("prev.colNote")
+            , ui.Tr("prev.csvIssue")]) . eol
         for r in rows {
             out .= PreviewWindow._CsvLine([
                 r.Seq, r.LevelName, r.Level1, r.Level2, r.ActionText
                 , PreviewWindow._Join(r.ToList, Chr(59) . " ")
                 , PreviewWindow._Join(r.CcList, Chr(59) . " ")
-                , r.BodyId, r.BodyName, r.Target, r.Flags, r.HasIssue ? "예" : ""
+                , r.BodyId, r.BodyName, r.Target, r.Flags, r.HasIssue ? ui.Tr("prev.csvYes") : ""
             ]) . eol
         }
         return out
@@ -240,8 +265,8 @@ class PreviewWindow {
         return out
     }
 
-    ; "a@x; b@y 외 3명" 형태. 세미콜론은 공백 앞에 두지 않도록 Chr(59) 로 만든다.
-    static _ShortList(items, emptyText) {
+    ; "a@x; b@y 외 3명" 형태 (끝 글자는 prev.moreAddresses). 세미콜론은 공백 앞에 두지 않도록 Chr(59) 로 만든다.
+    static _ShortList(items, emptyText, ui) {
         total := items.Length
         if (total = 0)
             return emptyText
@@ -253,7 +278,7 @@ class PreviewWindow {
         }
         text := PreviewWindow._Join(shown, Chr(59) . " ")
         if (total > shown.Length)
-            text .= " 외 " . (total - shown.Length) . "명"
+            text .= ui.Tr("prev.moreAddresses", total - shown.Length)
         return text
     }
 
@@ -266,13 +291,16 @@ class PreviewWindow {
     ; ==========================================================================
 
     ; 창을 연다. 이미 열려 있으면 새로 만들지 않고 앞으로 가져온다.
-    Show() {
+    ; display := false 면 창을 띄우지 않고 컨트롤만 만든다 (테스트용).
+    Show(display := true) {
         if (this._IsOpen()) {
             try this._gui.Restore()
-            this._gui.Show()
+            if (display)
+                this._gui.Show()
             return
         }
-        this._Build()
+        this._noShow := !display
+        this._Build(display)
     }
 
     ; 설정 새로고침 후 새 스냅샷 반영. 창이 열려 있으면 즉시 다시 그린다.
@@ -305,6 +333,8 @@ class PreviewWindow {
     _IsOpen() {
         if (!IsObject(this._gui))
             return false
+        if (this._noShow)             ; 띄우지 않고 만든 창(테스트)은 만들어져 있으면 열린 것이다
+            return true
         try {
             return WinExist("ahk_id " . this._gui.Hwnd) != 0
         } catch {
@@ -312,8 +342,9 @@ class PreviewWindow {
         }
     }
 
-    _Build() {
-        guiObj := Gui("+Resize +MinSize820x480", "전달 미리보기 (Outlook 없이 확인)")
+    _Build(display := true) {
+        ui := this._lang
+        guiObj := Gui("+Resize +MinSize820x480", ui.Tr("prev.winTitle"))
         guiObj.SetFont("s9", "Segoe UI")
         guiObj.OnEvent("Close", (*) => this.Close())
         guiObj.OnEvent("Escape", (*) => this.Close())
@@ -321,26 +352,29 @@ class PreviewWindow {
         this._gui := guiObj
 
         this._summaryTxt := guiObj.Add("Text", "x12 y12 w600 h40", "")
-        this._btnIssues := guiObj.Add("Button", "x700 y16 w220 h30", "검증 결과 보기")
+        ; 오류 · 경고 건수는 버튼이 아니라 요약 글에 나온다 (버튼 글자를 짧게 두려고)
+        this._btnIssues := guiObj.Add("Button", "x700 y16 w" . PreviewWindow.BtnIssuesW . " h30", ui.Tr("prev.btnIssues"))
         this._btnIssues.OnEvent("Click", (*) => this._ShowIssues())
 
         this._lv := guiObj.Add("ListView", "x12 y60 w800 h300 Grid -Multi LV0x10000"
-            , ["단계", "1단 메뉴", "2단 메뉴", "동작", "받는 사람 (To)", "참조 (Cc)", "본문", "비고"])
+            , [ui.Tr("prev.colStage"), ui.Tr("prev.colLevel1"), ui.Tr("prev.colLevel2"), ui.Tr("prev.colAction")
+                , ui.Tr("prev.colTo"), ui.Tr("prev.colCc"), ui.Tr("prev.colBody"), ui.Tr("prev.colNote")])
         this._lv.OnNotify(-12, (ctrl, lp) => this._OnCustomDraw(ctrl, lp))   ; NM_CUSTOMDRAW
         this._lv.OnEvent("ItemSelect", (ctrl, item, selected) => this._OnSelect(ctrl, item, selected))
 
         this._detail := guiObj.Add("Edit", "x12 y370 w800 h120 ReadOnly VScroll", "")
 
-        this._hintTxt := guiObj.Add("Text", "x12 y500 w300 h20 c6B7280", "행을 고르면 전체 주소가 위 칸에 표시됩니다.")
-        this._btnRefresh := guiObj.Add("Button", "x500 y496 w100 h30", "새로고침")
-        this._btnCsv := guiObj.Add("Button", "x610 y496 w150 h30", "CSV 로 내보내기")
-        this._btnClose := guiObj.Add("Button", "x770 y496 w90 h30", "닫기")
+        this._hintTxt := guiObj.Add("Text", "x12 y500 w300 h20 c6B7280", ui.Tr("prev.hintPickRow"))
+        this._btnRefresh := guiObj.Add("Button", "x500 y496 w" . PreviewWindow.BtnRefreshW . " h30", ui.Tr("prev.btnRefresh"))
+        this._btnCsv := guiObj.Add("Button", "x610 y496 w" . PreviewWindow.BtnCsvW . " h30", ui.Tr("prev.btnCsv"))
+        this._btnClose := guiObj.Add("Button", "x770 y496 w" . PreviewWindow.BtnCloseW . " h30", ui.Tr("prev.btnClose"))
         this._btnRefresh.OnEvent("Click", (*) => this._Refill())
         this._btnCsv.OnEvent("Click", (*) => this._ExportCsv())
         this._btnClose.OnEvent("Click", (*) => this.Close())
 
         this._Refill()
-        guiObj.Show("w1000 h640")
+        if (display)
+            guiObj.Show("w1000 h640")
 
         ; 최초 배치는 이벤트에 기대지 않고 직접 한 번 한다
         guiObj.GetClientPos(&cx, &cy, &cw, &ch)
@@ -351,11 +385,9 @@ class PreviewWindow {
     _Refill() {
         if (!this._IsOpen())
             return
-        this._rows := PreviewWindow.BuildRows(this._cat)
-        this._summary := PreviewWindow.BuildSummary(this._cat, this._rows)
+        this._rows := PreviewWindow.BuildRows(this._cat, this._lang)
+        this._summary := PreviewWindow.BuildSummary(this._cat, this._rows, this._lang)
         this._summaryTxt.Text := this._summary.Text
-        this._btnIssues.Text := "검증 결과 보기 (오류 " . this._summary.ErrorCount
-            . " / 경고 " . this._summary.WarningCount . ")"
 
         this._rowByKey := Map()
         this._rowByKey.CaseSense := "Off"
@@ -370,7 +402,7 @@ class PreviewWindow {
             this._rowByKey[PreviewWindow._Key(levelCell, r.Level1, r.Level2)] := r
         }
         this._lv.Opt("+Redraw")
-        this._detail.Value := "행을 고르면 받는 사람·참조 전체와 비고가 여기에 표시됩니다."
+        this._detail.Value := this._lang.Tr("prev.detailInitial")
 
         this._gui.GetClientPos(&cx, &cy, &cw, &ch)
         this._Layout(cw, ch)
@@ -391,7 +423,10 @@ class PreviewWindow {
         m := 12
         btnH := 30
         detailH := 120
-        valW := 220
+        valW := PreviewWindow.BtnIssuesW
+        closeW := PreviewWindow.BtnCloseW
+        csvW := PreviewWindow.BtnCsvW
+        refW := PreviewWindow.BtnRefreshW
 
         this._summaryTxt.Move(m, m, Max(100, w - 3 * m - valW), 40)
         this._btnIssues.Move(w - m - valW, m + 4, valW, btnH)
@@ -405,12 +440,12 @@ class PreviewWindow {
         this._lv.Move(m, lvY, lvW, lvH)
         this._detail.Move(m, detY, lvW, detailH)
 
-        closeX := w - m - 90
-        csvX := closeX - 8 - 150
-        refX := csvX - 8 - 100
-        this._btnClose.Move(closeX, btnY, 90, btnH)
-        this._btnCsv.Move(csvX, btnY, 150, btnH)
-        this._btnRefresh.Move(refX, btnY, 100, btnH)
+        closeX := w - m - closeW
+        csvX := closeX - 8 - csvW
+        refX := csvX - 8 - refW
+        this._btnClose.Move(closeX, btnY, closeW, btnH)
+        this._btnCsv.Move(csvX, btnY, csvW, btnH)
+        this._btnRefresh.Move(refX, btnY, refW, btnH)
         this._hintTxt.Move(m, btnY + 6, Max(100, refX - m - 8), 20)
 
         ; 열 너비: 고정 열 + 남는 폭을 To / Cc / 비고가 나눠 갖는다
@@ -457,25 +492,27 @@ class PreviewWindow {
             return
         r := this._rowByKey[key]
         nl := "`r`n"
+        ui := this._lang
 
         text := "[" . r.Seq . ". " . r.LevelName . "]  " . r.Level1 . " > " . r.Level2 . nl
-        text .= "동작: " . r.ActionText . nl
+        text .= ui.Tr("prev.detailAction", r.ActionText) . nl
 
         if ActionRegistry.UsesRecipients(r.Action) {
-            text .= "받는 사람 (To) " . r.ToList.Length . "명" . nl
+            text .= ui.Tr("prev.detailTo", r.ToList.Length) . nl
             text .= this._AddrLines(r.ToList)
-            text .= "참조 (Cc) " . r.CcList.Length . "명" . nl
+            text .= ui.Tr("prev.detailCc", r.CcList.Length) . nl
             text .= this._AddrLines(r.CcList)
         } else {
-            text .= "받는 사람·참조: 이 동작은 쓰지 않습니다 (메일을 만들지 않습니다)" . nl
+            text .= ui.Tr("prev.detailNotUsed") . nl
         }
 
         if ActionRegistry.UsesBody(r.Action)
-            text .= "본문: " . r.BodyName . (r.BodyId != "" ? "  (" . r.BodyId . ")" : "") . nl
+            text .= (r.BodyId != "" ? ui.Tr("prev.detailBodyId", r.BodyName, r.BodyId)
+                : ui.Tr("prev.detailBody", r.BodyName)) . nl
         if (r.Target != "")
-            text .= "대상: " . r.Target . nl
+            text .= ui.Tr("prev.detailTarget", r.Target) . nl
         if (r.Flags != "")
-            text .= "비고: " . r.Flags . nl
+            text .= ui.Tr("prev.detailFlags", r.Flags) . nl
         this._detail.Value := text
     }
 
@@ -494,8 +531,9 @@ class PreviewWindow {
         if (!IsObject(this._summary))
             return
         sm := this._summary
+        ui := this._lang
         if (sm.ErrorCount = 0 && sm.WarningCount = 0) {
-            MsgBox("검증 오류와 경고가 없습니다.", "검증 결과", "Iconi Owner" . this._gui.Hwnd)
+            MsgBox(ui.Tr("prev.valNone"), ui.Tr("prev.valTitle"), "Iconi Owner" . this._gui.Hwnd)
             return
         }
         maxLines := 30
@@ -505,28 +543,29 @@ class PreviewWindow {
         for e in sm.Errors {
             if (shown >= maxLines)
                 break
-            text .= "오류: " . e . "`n"
+            text .= ui.Tr("prev.valError", e) . "`n"
             shown++
         }
         for wmsg in sm.Warnings {
             if (shown >= maxLines)
                 break
-            text .= "경고: " . wmsg . "`n"
+            text .= ui.Tr("prev.valWarning", wmsg) . "`n"
             shown++
         }
         if (total > shown)
-            text .= "`n... 외 " . (total - shown) . "건"
-        MsgBox(text, "검증 결과 (오류 " . sm.ErrorCount . " / 경고 " . sm.WarningCount . ")"
+            text .= "`n" . ui.Tr("prev.valMore", total - shown)
+        MsgBox(text, ui.Tr("prev.valTitleCounts", sm.ErrorCount, sm.WarningCount)
             , "Icon! Owner" . this._gui.Hwnd)
     }
 
     ; 표 전체를 CSV 로 저장. 이 창에서 디스크에 쓰는 유일한 경로다.
     _ExportCsv() {
+        ui := this._lang
         if (this._rows.Length = 0) {
-            MsgBox("내보낼 조합이 없습니다.", "CSV 로 내보내기", "Iconi Owner" . this._gui.Hwnd)
+            MsgBox(ui.Tr("prev.csvNothing"), ui.Tr("prev.csvTitle"), "Iconi Owner" . this._gui.Hwnd)
             return
         }
-        path := FileSelect("S16", A_MyDocuments . "\전달_미리보기.csv", "CSV 로 내보내기", "CSV (*.csv)")
+        path := FileSelect("S16", A_MyDocuments . "\" . ui.Tr("prev.csvDefaultName"), ui.Tr("prev.csvTitle"), "CSV (*.csv)")
         if (path = "")
             return
         if (!RegExMatch(path, "i)\.csv$"))
@@ -537,13 +576,13 @@ class PreviewWindow {
             if (FileExist(tmp))
                 FileDelete(tmp)
             ; 엑셀이 한글을 바로 읽도록 UTF-8 BOM 을 직접 붙이고 RAW 로 쓴다
-            FileAppend(Chr(0xFEFF) . PreviewWindow.BuildCsv(this._rows), tmp, "UTF-8-RAW")
+            FileAppend(Chr(0xFEFF) . PreviewWindow.BuildCsv(this._rows, ui), tmp, "UTF-8-RAW")
             FileMove(tmp, path, 1)
         } catch as err {
             try FileDelete(tmp)
-            MsgBox("저장하지 못했습니다.`n" . err.Message, "CSV 로 내보내기", "Icon! Owner" . this._gui.Hwnd)
+            MsgBox(ui.Tr("prev.csvSaveFailed") . "`n" . err.Message, ui.Tr("prev.csvTitle"), "Icon! Owner" . this._gui.Hwnd)
             return
         }
-        MsgBox("저장했습니다.`n" . path, "CSV 로 내보내기", "Iconi Owner" . this._gui.Hwnd)
+        MsgBox(ui.Tr("prev.csvSaved") . "`n" . path, ui.Tr("prev.csvTitle"), "Iconi Owner" . this._gui.Hwnd)
     }
 }

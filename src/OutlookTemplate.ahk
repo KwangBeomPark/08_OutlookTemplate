@@ -638,11 +638,11 @@ ApplyManagerChanges() {
 
 ; 읽기만 한다. Outlook 도 디스크도 건드리지 않는다.
 ShowPreviewWindow() {
-    global PreviewWin, Engine, AppSettings
+    global PreviewWin, Engine, AppSettings, AppLang
     try {
         cat := (Engine != 0) ? Engine.Catalog : Repository(AppDataDir).Load()
         if (PreviewWin = 0)
-            PreviewWin := PreviewWindow(cat, AppSettings)
+            PreviewWin := PreviewWindow(cat, AppSettings, AppLang)
         else
             PreviewWin.UpdateCatalog(cat)
         PreviewWin.Show()
