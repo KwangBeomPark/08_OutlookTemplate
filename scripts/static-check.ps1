@@ -177,7 +177,9 @@ function Get-Region {
 $localisedScopes = @(
     @{ Name = 'src\ui\UpdateWindow.ahk'; File = 'src\ui\UpdateWindow.ahk'; Start = '(?s)\A'; End = '' },
     @{ Name = 'src\ui\MenuPresenter.ahk (tray menu)'; File = 'src\ui\MenuPresenter.ahk'; Start = '(?m)^    _BuildTrayMenu\(\) \{'; End = '(?m)^    ; 5\.' },
-    @{ Name = 'src\domain\UpdatePlan.ahk (status / tray text)'; File = 'src\domain\UpdatePlan.ahk'; Start = '(?m)^    ; 6\.'; End = '' }
+    @{ Name = 'src\domain\UpdatePlan.ahk (status / tray text)'; File = 'src\domain\UpdatePlan.ahk'; Start = '(?m)^    ; 6\.'; End = '' },
+    @{ Name = 'src\ui\SettingsWindow.ahk'; File = 'src\ui\SettingsWindow.ahk'; Start = '(?s)\A'; End = '' },
+    @{ Name = 'src\ui\PreviewWindow.ahk'; File = 'src\ui\PreviewWindow.ahk'; Start = '(?s)\A'; End = '' }
 )
 foreach ($scope in $localisedScopes) {
     $path = Join-Path $repoRoot $scope.File

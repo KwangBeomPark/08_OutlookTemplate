@@ -61,7 +61,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   (`Lang("pl").Tr(key, args*)`) — there is no mutable "current language". The function is `Tr`,
   never `T` (AHK v2 is case-insensitive and `T` is the test tool),
   `StringsCore.ahk` the string table for the tray menu and the About/Update window: one row per
-  key, `[key, ko, en, pl]`. Later phases add one file per area (`I18n.Sources` lists them).
+  key, `[key, ko, en, pl]`. Later phases add one file per area (`I18n.Sources` lists them):
+  `StringsSettings.ahk` (settings window, `settings.*`, split into parts because one AHK array
+  literal has a length limit) and `StringsPreview.ahk` (preview window, `prev.*`).
   `tests/test_i18n.ahk` checks every key has all three texts, the `{n}` sets agree, keys are
   unique, and the tray and `UpdateWindow` sources hold no Hangul string literal.
 - `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini` (`Language` is read early by
