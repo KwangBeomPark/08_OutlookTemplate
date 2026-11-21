@@ -2,6 +2,10 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 다음 판 — 아직 내지 않음
+
+- 화면 언어(한국어 · English · Polski)의 **기반**을 만들었습니다. 글자 표와 `settings.ini` 의 `Language` 값(`auto` / `ko` / `en` / `pl`)이 생겼고, 트레이 메뉴와 정보 · 업데이트 창에 먼저 적용됩니다. 언어를 고르는 칸은 이후 판에서 설정 화면에 들어옵니다. 그때까지 화면은 Windows 언어가 한국어가 아니면 일부(트레이 · 정보 창)만 달라 보일 수 있습니다.
+
 ## 1.4.4 — 빈 본문 자동 생성 · 글자만 붙여넣기 · 파일 이름 자동 채움
 
 릴리즈 노트: [docs/release-notes/v1.4.4.md](docs/release-notes/v1.4.4.md)

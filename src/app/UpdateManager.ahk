@@ -67,7 +67,6 @@ class UpdateManager {
     ; ==========================================================================
 
     State => this._CloneState()
-    StatusText => UpdatePlan.StatusText(this._state)
     NeedsAttention => UpdatePlan.NeedsAttention(this._state)
     CurrentVersion => this._version
 
@@ -93,7 +92,7 @@ class UpdateManager {
     ;   그 사실은 꺼도 그대로다.
     SetAutoCheck(on) {
         if !IsObject(this._settings)
-            throw Error("설정을 읽지 못해 바꿀 수 없습니다.")
+            throw UpdateManager.Fail("err.settingsUnavailable", "설정을 읽지 못해 바꿀 수 없습니다.")
         this._settings.Set("Channel", on ? "GitHub" : "Off")
         this._settings.Save()
         return this.IsEnabled
@@ -136,6 +135,8 @@ class UpdateManager {
         } catch as err {
             state := this._Blank("error")
             state.ErrorMessage := err.Message
+            state.ErrorKey := HasProp(err, "MsgKey") ? err.MsgKey : ""
+            state.ErrorArgs := HasProp(err, "MsgArgs") ? err.MsgArgs : []
             this._state := state
         }
         return this.State
@@ -164,7 +165,7 @@ class UpdateManager {
 
         return { Status: "", LatestVersion: manifest.Version, AssetName: manifest.AssetName
             , Sha256: manifest.Sha256, Size: manifest.Size, AssetId: installer.Id
-            , ErrorMessage: "" }
+            , ErrorMessage: "", ErrorKey: "", ErrorArgs: [] }
     }
 
     ; ==========================================================================
@@ -182,9 +183,9 @@ class UpdateManager {
             state := this.CheckNow(true)
 
         if (state.Status != "available")
-            throw Error("설치할 새 버전이 없습니다. 먼저 확인해 주세요.")
+            throw UpdateManager.Fail("err.noUpdate", "설치할 새 버전이 없습니다. 먼저 확인해 주세요.")
         if (state.Sha256 = "")
-            throw Error("설치 파일의 검증값을 얻지 못했습니다. 설치하지 않았습니다.")
+            throw UpdateManager.Fail("err.noHash", "설치 파일의 검증값을 얻지 못했습니다. 설치하지 않았습니다.")
 
         dir := Trim(String(workDir))
         if (dir = "")
@@ -206,16 +207,16 @@ class UpdateManager {
     ; 받은 설치 파일을 검증한다. 크기 → 해시 → 서명 순서다 (서명 확인이 가장 비싸다).
     VerifyFile(path, state) {
         if (FileExist(path) = "")
-            throw Error("받은 설치 파일이 없습니다: " . path)
+            throw UpdateManager.Fail("err.fileMissing", "받은 설치 파일이 없습니다: " . path, path)
 
         size := FileGetSize(path)
         if (size != state.Size)
-            throw Error("설치 파일 크기가 다릅니다. 받은 " . size
-                . " 바이트, 기대한 " . state.Size . " 바이트.")
+            throw UpdateManager.Fail("err.sizeMismatch", "설치 파일 크기가 다릅니다. 받은 " . size
+                . " 바이트, 기대한 " . state.Size . " 바이트.", size, state.Size)
 
         got := this._hasher.Sha256(path)
         if !this._hasher.Equal(got, state.Sha256)
-            throw Error("설치 파일의 SHA-256 이 매니페스트와 다릅니다. 설치하지 않았습니다.")
+            throw UpdateManager.Fail("err.hashMismatch", "설치 파일의 SHA-256 이 매니페스트와 다릅니다. 설치하지 않았습니다.")
 
         ; 해시는 파일이 그 파일인지만 말한다. 출처는 서명이 말한다.
         this._verifier.Verify(path, this._exePath)
@@ -250,7 +251,7 @@ class UpdateManager {
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.
     HandOffTo(installerPath) {
         if (FileExist(installerPath) = "")
-            throw Error("설치 파일이 없습니다: " . installerPath)
+            throw UpdateManager.Fail("err.installerMissing", "설치 파일이 없습니다: " . installerPath, installerPath)
         if IsObject(this._launch) {
             this._launch.Call(installerPath, UpdateManager.InstallerArgs)
             return true
@@ -263,9 +264,18 @@ class UpdateManager {
     ; 5. 내부
     ; ==========================================================================
 
+    ; 사람 말로 옮길 수 있는 오류. 메시지(Message)는 로그용 한국어 그대로 두고, 화면은
+    ; MsgKey(StringsCore 의 키)와 MsgArgs 로 사용자 언어의 글자를 만든다.
+    static Fail(key, message, args*) {
+        out := Error(message)
+        out.MsgKey := key
+        out.MsgArgs := args
+        return out
+    }
+
     _RequireVersion() {
         if !UpdatePlan.IsVersion(this._version)
-            throw Error("이 빌드의 버전을 알 수 없어 비교할 수 없습니다.")
+            throw UpdateManager.Fail("err.versionUnknown", "이 빌드의 버전을 알 수 없어 비교할 수 없습니다.")
         return UpdatePlan.NormalizeVersion(this._version)
     }
 
@@ -289,14 +299,14 @@ class UpdateManager {
         try status := HasProp(err, "Status") ? Integer(err.Status) : 0
         where := repo.Owner . "/" . repo.Name
         if (status = 404) {
-            out := Error("릴리즈를 찾지 못했습니다 (" . where . ")."
-                . "`n`n아직 공개된 릴리즈가 없을 수 있습니다.")
+            out := UpdateManager.Fail("err.releaseNotFound", "릴리즈를 찾지 못했습니다 (" . where . ")."
+                . "`n`n아직 공개된 릴리즈가 없을 수 있습니다.", where)
             out.Status := 404
             return out
         }
         if (status = 401 || status = 403) {
-            out := Error("깃허브가 요청을 거절했습니다 (HTTP " . status . ")."
-                . "`n`n시간당 확인 횟수 제한에 걸렸을 수 있습니다. 잠시 뒤 다시 확인해 주세요.")
+            out := UpdateManager.Fail("err.rateLimit", "깃허브가 요청을 거절했습니다 (HTTP " . status . ")."
+                . "`n`n시간당 확인 횟수 제한에 걸렸을 수 있습니다. 잠시 뒤 다시 확인해 주세요.", status)
             out.Status := status
             return out
         }
@@ -305,21 +315,21 @@ class UpdateManager {
 
     _AssetUrl(repo, assetId) {
         if !IsInteger(assetId) || (assetId <= 0)
-            throw Error("자산 번호가 올바르지 않습니다.")
+            throw UpdateManager.Fail("err.badAssetId", "자산 번호가 올바르지 않습니다.")
         return "https://api.github.com/repos/" . repo.Owner . "/" . repo.Name
             . "/releases/assets/" . assetId
     }
 
     _Blank(status) {
         return { Status: status, LatestVersion: "", AssetName: "", Sha256: ""
-            , Size: 0, AssetId: 0, ErrorMessage: "" }
+            , Size: 0, AssetId: 0, ErrorMessage: "", ErrorKey: "", ErrorArgs: [] }
     }
 
     _CloneState() {
         s := this._state
         return { Status: s.Status, LatestVersion: s.LatestVersion, AssetName: s.AssetName
             , Sha256: s.Sha256, Size: s.Size, AssetId: s.AssetId
-            , ErrorMessage: s.ErrorMessage }
+            , ErrorMessage: s.ErrorMessage, ErrorKey: s.ErrorKey, ErrorArgs: s.ErrorArgs.Clone() }
     }
 
     ; --- 마지막 확인 기록 (UserSetting 이 아니라 %APPDATA%) ---------------------

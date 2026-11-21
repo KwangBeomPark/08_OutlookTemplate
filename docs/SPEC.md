@@ -358,6 +358,7 @@ BODY2	HTML Body 2	body2.html	Body for the MenuGroup2 request	1
 
 ```ini
 [General]
+Language=auto
 LegacyTidyAsked=0
 UpdateAsked=0
 
@@ -383,6 +384,13 @@ BodyPasteMs=50
 ClipboardRestoreMs=800
 ```
 
+- `Language` — 화면 언어. `auto` / `ko` / `en` / `pl`, 기본 `auto`. **`auto`는 Windows 화면 언어를 따른다**
+  (`GetUserDefaultUILanguage`의 주 언어 0x12 → `ko`, 0x15 → `pl`, 그 밖은 `en`). 모르는 값은 `auto`로 읽는다.
+  시작할 때 **복구 창이 뜨기 전에** 이 값만 먼저 읽는다 (`SettingsStore.PeekLanguage` → `I18n.Resolve`):
+  파일이 없거나 깨졌으면 `auto`. 코드만 저장하고 표시 이름은 화면이 따로 가진다. **P0 범위는 트레이 메뉴와
+  정보 · 업데이트 창뿐**이고 나머지 화면은 아직 한국어다. 설정 화면에는 고르는 칸을 아직 두지 않으므로
+  지금은 `settings.ini`를 직접 고쳐 바꾼다. 글자 표는 `src/domain/Strings*.ahk`(키 하나에 한국어 · 영어 ·
+  폴란드어)이고 사용자 자료 · 통합문서 시트/열 이름 · 스냅샷 README 글은 번역하지 않는다
 - `TimingPreset`은 `Fast` / `Balanced` / `Safe` / `Custom`. **`Custom`일 때만 `[Timing]`을 읽는다.**
   개별 값은 `0..60000`으로 검증·클램핑하며, 범위는 `SettingsStore.SpecFor()`가 돌려주는 한 곳에만 있다
 - **`ForwardKey`는 허용 목록(`^f` / `^+f`)으로 검증한다.** 임의 키 문자열을 그대로 보내지 않으며,

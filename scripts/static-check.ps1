@@ -146,6 +146,52 @@ foreach ($f in $requiredFiles) {
     Assert-Project (Test-Path (Join-Path $repoRoot $f)) "Required repository file missing: $f"
 }
 
+# 5b. UI localisation (P0): the tray menu and the About/Update window keep no Hangul
+# string literals - their text lives in src\domain\Strings*.ahk (ko/en/pl). Comments are fine.
+# Scope grows with each localisation phase (tests\test_i18n.ahk checks the same scope and the
+# string tables themselves: three languages per key, matching {n} placeholders, no duplicates).
+$hangulLiteral = '[ᄀ-ᇿ㄰-㆏가-힯]'
+$stringLiteral = '"(?:[^"`]|`.)*"'
+function Get-HangulLiterals {
+    param([string]$Text)
+    $found = [Collections.Generic.List[string]]::new()
+    foreach ($line in ($Text -split "`r?`n")) {
+        if ($line.TrimStart().StartsWith(';')) { continue }
+        foreach ($m in [regex]::Matches($line, $stringLiteral)) {
+            if ($m.Value -match $hangulLiteral) { $found.Add($m.Value) }
+        }
+    }
+    return $found
+}
+function Get-Region {
+    param([string]$Text, [string]$StartPattern, [string]$EndPattern = '')
+    $s = [regex]::Match($Text, $StartPattern)
+    if (-not $s.Success) { return '' }
+    $rest = $Text.Substring($s.Index)
+    if ($EndPattern -ne '') {
+        $e = [regex]::Match($rest.Substring($s.Length), $EndPattern)
+        if ($e.Success) { return $rest.Substring(0, $s.Length + $e.Index) }
+    }
+    return $rest
+}
+$localisedScopes = @(
+    @{ Name = 'src\ui\UpdateWindow.ahk'; File = 'src\ui\UpdateWindow.ahk'; Start = '(?s)\A'; End = '' },
+    @{ Name = 'src\ui\MenuPresenter.ahk (tray menu)'; File = 'src\ui\MenuPresenter.ahk'; Start = '(?m)^    _BuildTrayMenu\(\) \{'; End = '(?m)^    ; 5\.' },
+    @{ Name = 'src\domain\UpdatePlan.ahk (status / tray text)'; File = 'src\domain\UpdatePlan.ahk'; Start = '(?m)^    ; 6\.'; End = '' }
+)
+foreach ($scope in $localisedScopes) {
+    $path = Join-Path $repoRoot $scope.File
+    if (-not (Test-Path -LiteralPath $path)) { Assert-Project $false "Localised source missing: $($scope.File)"; continue }
+    $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+    $region = Get-Region -Text $text -StartPattern $scope.Start -EndPattern $scope.End
+    Assert-Project ($region.Length -gt 200) "Localisation scope not found (anchor moved?): $($scope.Name)"
+    $hits = @(Get-HangulLiterals -Text $region)
+    Assert-Project ($hits.Count -eq 0) ("Hangul string literal in $($scope.Name) - move it to src\domain\Strings*.ahk: " + ($hits | Select-Object -First 1))
+}
+foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'tests\test_i18n.ahk')) {
+    Assert-Project (Test-Path -LiteralPath (Join-Path $repoRoot $f)) "Required localisation file missing: $f"
+}
+
 # 6. Data availability (local data or default templates must be present)
 $dataAvailable = (Test-Path (Join-Path $repoRoot "data\menus_current.tsv")) -or (Test-Path (Join-Path $repoRoot "templates\default_data\menus_current.tsv"))
 Assert-Project $dataAvailable "Either local data or default_data templates must be present."

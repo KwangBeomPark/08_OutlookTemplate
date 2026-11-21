@@ -16,6 +16,8 @@
 
 #Include TestHarness.ahk
 #Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\ui\UpdateWindow.ahk
 
@@ -47,7 +49,6 @@ class StubManager {
 
     CurrentVersion => "1.0.1"
     State => this._state
-    StatusText => UpdatePlan.StatusText(this._state)
     IsEnabled => this.Enabled
     CheckNow(force := false) => (this.Checked += 1, this.LastForce := force, this._state)
     PrepareInstall(dir := "") => (this.Prepared += 1, "C:\nowhere\setup.exe")

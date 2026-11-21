@@ -20,6 +20,8 @@
 ;
 ; 해시는 **파일이 그 파일인지** 확인할 뿐 출처를 인증하지 않는다. 출처 인증은
 ; Authenticode 서명이 하고, 그건 L2 가 OS 에 물어본다 (SPEC §7.0).
+;
+; 상태 · 트레이 글자는 같은 L1 의 I18n(Lang) 표에서 온다. Lang 은 루트가 만들어 넘긴다 (여기서 만들지 않는다).
 ; ==============================================================================
 
 class UpdatePlan {
@@ -331,26 +333,33 @@ class UpdatePlan {
     ; 6. 상태를 사람 말로
     ; ==========================================================================
 
-    static StatusText(state) {
+    ; 글자는 화면 언어 표(StringsCore)에서 온다. tr 은 루트가 만든 Lang 이다 (여기서 만들지 않는다).
+    ; 오류는 ErrorKey + ErrorArgs 가 있으면 그 언어로 옮기고, 없으면 ErrorMessage 를 그대로 붙인다.
+    static StatusText(state, tr) {
         if !IsObject(state)
-            return "아직 확인하지 않았습니다."
+            return tr.Tr("status.unchecked")
         status := state.HasProp("Status") ? state.Status : ""
         latest := state.HasProp("LatestVersion") ? state.LatestVersion : ""
         err := state.HasProp("ErrorMessage") ? Trim(String(state.ErrorMessage)) : ""
+        errKey := state.HasProp("ErrorKey") ? String(state.ErrorKey) : ""
+        if (errKey != "") {
+            args := (state.HasProp("ErrorArgs") && IsObject(state.ErrorArgs)) ? state.ErrorArgs : []
+            err := tr.Tr(errKey, args*)
+        }
 
         switch status {
             case "off":
-                return "자동 확인이 꺼져 있습니다."
+                return tr.Tr("status.off")
             case "available":
-                return "새 버전이 있습니다: v" . latest
+                return tr.Tr("status.available", latest)
             case "up_to_date":
-                return "최신입니다 (v" . latest . ")."
+                return tr.Tr("status.upToDate", latest)
             case "local_newer":
-                return "이 PC 가 더 새 버전입니다 (배포본 v" . latest . ")."
+                return tr.Tr("status.localNewer", latest)
             case "error":
-                return "확인하지 못했습니다" . (err = "" ? "." : ": " . err)
+                return (err = "") ? tr.Tr("status.error") : tr.Tr("status.errorDetail", err)
         }
-        return "아직 확인하지 않았습니다."
+        return tr.Tr("status.unchecked")
     }
 
     ; 확인 결과에 사람이 할 일이 있는가 (트레이에 표시를 붙일지 결정한다)
@@ -364,13 +373,15 @@ class UpdatePlan {
     ;
     ; ★ 모르는 것은 말하지 않는다. 확인하지 않았거나 실패했으면 "새 버전 없음" 이 아니라
     ;   그냥 [정보 · 업데이트] 다. 상태를 말하는 글자가 틀리면 없느니만 못하다 (1.1.4 교훈).
-    static TrayLabel(state) {
+    static TrayLabel(state, tr) {
         if UpdatePlan.NeedsAttention(state) {
             latest := state.HasProp("LatestVersion") ? Trim(String(state.LatestVersion)) : ""
-            return (latest != "") ? ("⬆ 새 버전 v" . latest . " 설치하기") : "⬆ 새 버전 설치하기"
+            return (latest != "") ? tr.Tr("tray.updateAvail", latest) : tr.Tr("tray.updateAvailNoVer")
         }
-        return UpdatePlan.TrayLabelDefault
+        return UpdatePlan.DefaultTrayLabel(tr)
     }
     ; 평소 글자. 이 항목은 앱 정보와 업데이트를 함께 여는 창이다 (1.4.1).
-    static TrayLabelDefault := "ℹ 정보 · 업데이트"
+    static DefaultTrayLabel(tr) {
+        return tr.Tr("tray.update")
+    }
 }

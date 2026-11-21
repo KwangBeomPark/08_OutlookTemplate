@@ -20,14 +20,18 @@ class MenuPresenter {
     _busy := false
     _hotkeyFn := ""
     _levelIndex := 1
+    _lang := ""
 
     ; cat: Catalog, cbs: { OnSelect, OnOpenManager, OnPreview, OnReload,
     ;   OnOpenDataDir, OnToggleAutoStart, IsAutoStart -> bool,
     ;   OnUpdate, UpdateLabel -> string, OnExit }
     ; 없는 콜백은 해당 항목이 비활성화되거나 아무 일도 하지 않는다.
-    __New(cat, cbs) {
+    ; useLang: Lang 객체 (트레이 메뉴 글자). 안 주면 한국어다. 팝업 · 힌트는 아직 한국어뿐이다.
+    ; ★ 매개변수 이름을 lang 으로 짓지 않는다 - 대소문자를 가리지 않아 Lang 클래스를 가린다.
+    __New(cat, cbs, useLang := 0) {
         this._cat := cat
         this._cbs := cbs
+        this._lang := IsObject(useLang) ? useLang : Lang("ko")
         this._hotkeyFn := ObjBindMethod(this, "_OnHotkey")
     }
 
@@ -218,17 +222,17 @@ class MenuPresenter {
         A_TrayMenu.Delete()
 
         ; --- 설정 ---
-        A_TrayMenu.Add("⚙ 설정 고치기 (관리자 화면)", this._Trigger.Bind(this, "OnOpenManager"))
+        A_TrayMenu.Add(this._lang.Tr("tray.settings"), this._Trigger.Bind(this, "OnOpenManager"))
         ; 설정 파일들이 사는 폴더를 연다 (표 네 장 · settings.ini · 본문 HTML).
         ; 트레이에서 파일을 건드리는 길은 이 하나뿐이다 — 고치는 일은 설정 화면이 한다.
-        this._AddUtility(A_TrayMenu, "📂 설정 파일 폴더 열기", "OnOpenDataDir")
+        this._AddUtility(A_TrayMenu, this._lang.Tr("tray.openDataDir"), "OnOpenDataDir")
         ; 디스크의 설정 파일을 다시 읽어 지금 돌고 있는 것과 바꿔 끼운다.
         ; (엑셀 등으로 파일을 직접 고친 뒤에 쓴다)
-        this._AddUtility(A_TrayMenu, "🔄 설정 다시 읽기", "OnReload")
+        this._AddUtility(A_TrayMenu, this._lang.Tr("tray.reload"), "OnReload")
 
         ; --- 확인 ---
         A_TrayMenu.Add()
-        A_TrayMenu.Add("🔍 전달 미리보기 (Outlook 없이 확인)", this._Trigger.Bind(this, "OnPreview"))
+        A_TrayMenu.Add(this._lang.Tr("tray.preview"), this._Trigger.Bind(this, "OnPreview"))
 
         ; --- 이 PC ---
         A_TrayMenu.Add()
@@ -237,7 +241,7 @@ class MenuPresenter {
         ; --- 기타 ---
         A_TrayMenu.Add()
         this._AddUpdateItem()
-        this._AddUtility(A_TrayMenu, "× 종료", "OnExit")
+        this._AddUtility(A_TrayMenu, this._lang.Tr("tray.exit"), "OnExit")
     }
 
     ; 정보 · 업데이트 창을 연다. 1.4.1 에 [ℹ 정보] 와 [업데이트...] 를 이 하나로 합쳤다 -
@@ -248,7 +252,7 @@ class MenuPresenter {
     ;   판단은 L1 에 있다. 콜백이 없거나 던지면 고정 글자다.
     ;   그래서 업데이터가 못 떴어도 트레이는 그려진다.
     _AddUpdateItem() {
-        label := MenuPresenter.UpdateLabelDefault
+        label := this._lang.Tr("tray.update")
         if HasProp(this._cbs, "UpdateLabel") {
             try {
                 got := Trim(String(this._cbs.UpdateLabel.Call()))
@@ -258,7 +262,8 @@ class MenuPresenter {
         }
         this._AddUtility(A_TrayMenu, label, "OnUpdate")
     }
-    static UpdateLabelDefault := "ℹ 정보 · 업데이트"
+    ; 한국어 기본 글자 (시험이 읽는다). 실제 글자는 화면 언어 표(tray.update)에서 온다.
+    static UpdateLabelDefault => Lang("ko").Tr("tray.update")
 
     ; 체크 표시는 콜백이 알려주는 **실제 상태**로 그린다. 토글한 뒤에는 루트가
     ; RefreshTray() 를 불러 다시 짓는다 - 표시와 실제가 어긋난 메뉴는 없느니만 못하다.
@@ -267,7 +272,7 @@ class MenuPresenter {
         if HasProp(this._cbs, "IsAutoStart") {
             try on := !!this._cbs.IsAutoStart.Call()
         }
-        label := (on ? "✔ " : "　 ") . "윈도우 시작 시 자동 실행"
+        label := (on ? "✔ " : "　 ") . this._lang.Tr("tray.autostart")
         A_TrayMenu.Add(label, this._Trigger.Bind(this, "OnToggleAutoStart"))
         if !HasProp(this._cbs, "OnToggleAutoStart")
             A_TrayMenu.Disable(label)

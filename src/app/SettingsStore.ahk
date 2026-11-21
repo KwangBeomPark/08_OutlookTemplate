@@ -33,8 +33,13 @@ class SettingsStore {
         ; Engine 키는 6단계에서 사라졌다. 엔진이 하나뿐이라 고를 것이 없다.
         ; 예전 settings.ini 에 남아 있는 Engine= 줄은 "모르는 키" 로 그대로 보존되고
         ; 무시된다 (_ParseText 참고). 지우려고 파일을 건드리지 않는다.
-        ; Language · OutlookProfile 키는 1.4.2 에서 사라졌다 (읽는 곳이 없었다). 예전 settings.ini 에
-        ; 남은 그 줄들은 모르는 키로 그대로 보존되고 무시된다.
+        ; OutlookProfile 키는 1.4.2 에서 사라졌다 (읽는 곳이 없었다). 예전 settings.ini 에
+        ; 남은 그 줄은 모르는 키로 그대로 보존되고 무시된다.
+        ; Language 키는 1.4.2 에서 한 번 지웠다가 화면 언어 기반(P0)과 함께 다시 만들었다.
+        ;   auto | ko | en | pl, 기본값 auto (Windows 화면 언어를 따른다). 허용 값의 정본은 I18n.Settings.
+        ;   모르는 값(옛 파일이 쓰던 다른 값 포함)은 auto 로 읽고 경고만 남긴다. 조립 루트가
+        ;   설정을 읽기 **전에** PeekLanguage 로 이 값만 먼저 본다 (시작 시 복구 창이 뜨기 전).
+        { key: "Language", section: "General", type: "enum", options: I18n.Settings.Clone(), default: I18n.DefaultSetting, label: "화면 언어 (Language)" },
 
         ; 이관을 마친 뒤 남은 옛 .csv 를 치울지 한 번 묻고, 답을 기억한다.
         ; 매번 물으면 잔소리다. "아니요" 를 고르셨으면 다시 묻지 않는다.
@@ -107,6 +112,17 @@ class SettingsStore {
                 return s
         }
         return ""
+    }
+
+    ; 화면 언어 설정(auto | ko | en | pl)만 먼저 읽는다. 파일이 없거나 못 읽거나 깨졌으면 auto.
+    ; 시작할 때 복구 창이 뜨기 전에 언어를 정하려고 쓴다. 파일을 만들거나 고치지 않는다.
+    static PeekLanguage(path) {
+        try {
+            probe := SettingsStore(path)
+            probe.Load()
+            return probe.Get("Language")
+        }
+        return I18n.DefaultSetting
     }
 
     ; "key" 타입이 받는 값. 전달 계열뿐이다. 소문자로 비교하고 이 표기로 저장한다.
@@ -327,6 +343,13 @@ class SettingsStore {
                 this._lines.Push({ t: "section", sec: section, text: line })
                 continue
             }
+            ; 닫히지 않은 머리글("[Update")은 구역을 시작한 것이 아니다. 줄은 그대로 보존하되,
+            ; 뒤따르는 키를 앞 구역의 것으로 읽지 않는다 - 어느 구역인지 알 수 없으므로 구역 없음이다.
+            if (first = "[") {
+                section := ""
+                this._lines.Push({ t: "raw", sec: section, text: line })
+                continue
+            }
             eq := InStr(trimmed, "=")
             if (!eq) {
                 ; 해석할 수 없는 줄도 버리지 않고 보존한다
@@ -418,12 +441,13 @@ class SettingsStore {
 
     ; 섹션 머리글 또는 키 줄 중 마지막 위치. 없으면 0.
     static _LastIndexOfSection(arr, section) {
+        ; 줄마다 자기 구역(ln.sec)으로 판단한다. 닫히지 않은 머리글("[Broken") 뒤의 줄은
+        ; 구역이 "" 라서 앞 구역에 들지 않는다 - 읽을 때(_ParseText)와 같은 경계다. 그래서
+        ; 새 키는 앞 구역의 진짜 범위 끝(깨진 머리글 앞)에 들어간다.
         last := 0
-        inSection := false
+        want := StrLower(section)
         for i, ln in arr {
-            if (ln.t = "section")
-                inSection := (StrLower(ln.sec) = StrLower(section))
-            if (inSection && (ln.t = "section" || ln.t = "kv"))
+            if ((ln.t = "section" || ln.t = "kv") && StrLower(ln.sec) = want)
                 last := i
         }
         return last

@@ -23,6 +23,8 @@
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\infra\SignatureVerifier.ahk
 #Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\UpdateManager.ahk
 
@@ -295,6 +297,10 @@ CaseRefusalIsExplainedAsRateLimit() {
     state := kit.Mgr.CheckNow(true)
     T.Equal(state.Status, "error")
     T.Contains(state.ErrorMessage, "횟수 제한", "403 이 무슨 뜻인지 말하지 않습니다")
+    ; 화면은 오류 키 + 인자로 사용자 언어의 글자를 만든다 (원문은 로그용 한국어로 남는다)
+    T.Equal(state.ErrorKey, "err.rateLimit", "화면이 옮길 오류 키가 없습니다")
+    T.Equal(state.ErrorArgs[1], 403)
+    T.Contains(UpdatePlan.StatusText(state, Lang("en")), "GitHub refused the request (HTTP 403)")
     T.False(InStr(state.ErrorMessage, "토큰") > 0, "★ 토큰이 없는 앱이 토큰 이야기를 합니다")
 }
 T.Case("★ 거절(403)은 횟수 제한으로 알린다", "F-201", CaseRefusalIsExplainedAsRateLimit)
@@ -307,6 +313,8 @@ Case404IsExplained() {
     state := kit.Mgr.CheckNow(true)
     T.Equal(state.Status, "error")
     T.Contains(state.ErrorMessage, "릴리즈를 찾지 못했습니다")
+    T.Equal(state.ErrorKey, "err.releaseNotFound", "화면이 옮길 오류 키가 없습니다")
+    T.Contains(UpdatePlan.StatusText(state, Lang("pl")), "KwangBeomPark/08_OutlookTemplate", "pl 상태 글에 저장소 이름이 없습니다")
     T.Contains(state.ErrorMessage, "KwangBeomPark/08_OutlookTemplate", "어디를 봤는지 말하지 않습니다")
     T.False(InStr(state.ErrorMessage, "토큰") > 0, "★ 토큰이 없는 앱이 토큰을 넣으라고 합니다")
 }
@@ -461,6 +469,12 @@ CaseInstallNeedsAnUpdate() {
     kit.Mgr.CheckNow(true)
     T.Throws(() => kit.Mgr.PrepareInstall(), "새 버전이 없"
         , "최신인데 설치를 준비했습니다")
+    ; 화면은 MsgKey 로 옮긴다
+    key := ""
+    try kit.Mgr.PrepareInstall()
+    catch as err
+        key := HasProp(err, "MsgKey") ? err.MsgKey : ""
+    T.Equal(key, "err.noUpdate", "설치 준비 실패에 화면이 옮길 오류 키가 없습니다")
 }
 T.Case("설치할 것이 없으면 준비하지 않는다", "F-204", CaseInstallNeedsAnUpdate)
 

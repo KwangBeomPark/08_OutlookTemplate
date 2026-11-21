@@ -13,6 +13,8 @@
 
 #Include TestHarness.ahk
 #Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 
 T.Init("UpdatePlan")
@@ -338,10 +340,10 @@ T.Case("★ JSON 읽기가 폭탄 입력을 막는다", "F-195", CaseJsonGuards)
 ; ------------------------------------------------------------------------------
 
 CaseStatusText() {
-    T.Contains(UpdatePlan.StatusText({ Status: "available", LatestVersion: "1.0.2" }), "1.0.2")
-    T.Contains(UpdatePlan.StatusText({ Status: "off" }), "꺼져")
-    T.Contains(UpdatePlan.StatusText({ Status: "error", ErrorMessage: "연결 안 됨" }), "연결 안 됨")
-    T.Contains(UpdatePlan.StatusText(""), "아직")
+    T.Contains(UpdatePlan.StatusText({ Status: "available", LatestVersion: "1.0.2" }, Lang("ko")), "1.0.2")
+    T.Contains(UpdatePlan.StatusText({ Status: "off" }, Lang("ko")), "꺼져")
+    T.Contains(UpdatePlan.StatusText({ Status: "error", ErrorMessage: "연결 안 됨" }, Lang("ko")), "연결 안 됨")
+    T.Contains(UpdatePlan.StatusText("", Lang("ko")), "아직")
 }
 T.Case("상태를 사람 말로 보여준다", "F-196", CaseStatusText)
 
@@ -410,15 +412,15 @@ T.Case("★ 주소의 호스트와 스킴은 고정이다", "F-203", CaseRelease
 
 ; 트레이 글자 (1.4.0). 할 일이 있을 때만 말이 달라지고, 모르는 것은 말하지 않는다.
 CaseTrayLabel() {
-    T.Contains(UpdatePlan.TrayLabel({ Status: "available", LatestVersion: "1.4.1" }), "v1.4.1"
+    T.Contains(UpdatePlan.TrayLabel({ Status: "available", LatestVersion: "1.4.1" }, Lang("ko")), "v1.4.1"
         , "새 버전이 있는데 트레이가 말하지 않습니다")
     for quiet in ["unknown", "off", "up_to_date", "local_newer", "error", "auth"] {
         st := quiet
-        T.Equal(UpdatePlan.TrayLabel({ Status: st }), UpdatePlan.TrayLabelDefault
+        T.Equal(UpdatePlan.TrayLabel({ Status: st }, Lang("ko")), UpdatePlan.DefaultTrayLabel(Lang("ko"))
             , "★ 할 일이 없는데 트레이 글자가 바뀝니다: " . st)
     }
-    T.Equal(UpdatePlan.TrayLabel(""), UpdatePlan.TrayLabelDefault, "상태가 없으면 던지면 안 됩니다")
-    T.Equal(UpdatePlan.TrayLabel({}), UpdatePlan.TrayLabelDefault)
+    T.Equal(UpdatePlan.TrayLabel("", Lang("ko")), UpdatePlan.DefaultTrayLabel(Lang("ko")), "상태가 없으면 던지면 안 됩니다")
+    T.Equal(UpdatePlan.TrayLabel({}, Lang("ko")), UpdatePlan.DefaultTrayLabel(Lang("ko")))
 }
 T.Case("트레이 글자는 할 일이 있을 때만 바뀐다", "F-203", CaseTrayLabel)
 

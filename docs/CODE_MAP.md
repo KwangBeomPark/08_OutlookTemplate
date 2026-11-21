@@ -53,8 +53,19 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `UpdatePlan.ahk` every judgement about updating — version comparison, the channel values
   (`Off`, `GitHub`) and their old-name aliases (defined only here), which
   asset is ours, whether a manifest may be trusted, when to check again. It is pure, so the
-  whole update decision is tested with strings: no network, no signed build.
-- `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini`,
+  whole update decision is tested with strings: no network, no signed build,
+  `I18n.ahk` UI-language lookup (ko / en / pl), pure and stateless: `I18n` resolves the setting
+  (`auto|ko|en|pl`, `auto` = a pure function of the Windows LANGID) and looks a key up with
+  `{1}` `{2}` placeholders; a missing key shows as `[[key]]`, a missing translation falls back
+  to en, then ko. `Lang` is the small instance the root builds once and passes to windows
+  (`Lang("pl").Tr(key, args*)`) — there is no mutable "current language". The function is `Tr`,
+  never `T` (AHK v2 is case-insensitive and `T` is the test tool),
+  `StringsCore.ahk` the string table for the tray menu and the About/Update window: one row per
+  key, `[key, ko, en, pl]`. Later phases add one file per area (`I18n.Sources` lists them).
+  `tests/test_i18n.ahk` checks every key has all three texts, the `{n}` sets agree, keys are
+  unique, and the tray and `UpdateWindow` sources hold no Hangul string literal.
+- `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini` (`Language` is read early by
+  `PeekLanguage`, before any dialog can appear),
   `Repository.ahk` the four-table reader (format check; `Load`/`Reload` validate before they
   commit; `Parts` and `OpenDraft` give the settings screen its copy; `WriteParts` is the only
   table writer, and it is handed to `SettingsPublisher` as the stage step; `.csv` is not read),

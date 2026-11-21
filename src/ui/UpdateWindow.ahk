@@ -33,35 +33,33 @@ class UpdateWindow {
     static Width := 520
 
     ; 사용법. 앱이 하는 일을 **일반적인 말로** 적는다 (INV-08).
-    ; 한 줄이 창 폭(480px)을 넘지 않게 짧게 끊는다.
-    static UsageLines := [
-        "Win + Shift + Z 를 누르면 메뉴가 열립니다.",
-        "누른 채로 Z 를 한 번 더 누를 때마다 다음 메뉴 그룹으로 바뀌고,",
-        "손을 떼면 그 그룹의 메뉴가 열립니다.",
-        "고른 줄에 적힌 받는 사람 · 참조 · 본문으로 전달 초안을 만듭니다.",
-        "보내는 것은 직접 하십니다. 이 앱은 메일을 보내지 않습니다."
-    ]
+    ; 글자는 화면 언어 표(StringsCore usage.*)에 있다. 한 줄이 길면 글 칸이 알아서 줄바꿈한다.
+    static UsageKeys := ["usage.1", "usage.2", "usage.3", "usage.4", "usage.5"]
 
-    static UsageText() {
+    ; lang: Lang 객체 (안 주면 한국어)
+    static UsageText(useLang := 0) {
+        tr := IsObject(useLang) ? useLang : Lang("ko")
         out := ""
-        for line in UpdateWindow.UsageLines
-            out .= (out = "" ? "" : "`n") . line
+        for key in UpdateWindow.UsageKeys
+            out .= (out = "" ? "" : "`n") . tr.Tr(key)
         return out
     }
 
     ; 지금 설정된 메뉴 그룹을 "Z 1번 → 이름" 줄로. 이름은 사용자의 설정에서 온다.
     ;   names = "" (읽지 못함) | [] (없음) | ["이름1", "이름2", ...]
-    static GroupsText(names) {
+    static GroupsText(names, useLang := 0) {
+        tr := IsObject(useLang) ? useLang : Lang("ko")
         if !IsObject(names)
-            return "설정을 읽지 못해 메뉴 그룹을 보여 드릴 수 없습니다."
+            return tr.Tr("groups.unreadable")
         if (names.Length = 0)
-            return "메뉴 그룹이 하나도 없습니다."
-        out := "지금 설정된 메뉴 그룹"
+            return tr.Tr("groups.none")
+        out := tr.Tr("groups.head")
         for i, name in names
-            out .= "`n  Z " . i . "번 → " . Trim(String(name))
+            out .= "`n" . tr.Tr("groups.line", i, Trim(String(name)))
         return out
     }
 
+    _lang := ""
     _mgr := ""
     _appName := "Outlook Template"
     _dataDir := ""
@@ -73,9 +71,13 @@ class UpdateWindow {
     _gui := ""
     _ctrls := ""
     _statusTxt := ""
+    _statusH := 40        ; 상태 글 칸의 지금 높이 (오류가 길면 늘어난다)
+    _stack := []          ; 상태 칸 아래에 쌓인 컨트롤 (높이가 늘면 같이 내려간다)
+    _height := 0          ; 창의 클라이언트 높이 (Show 에 주는 단위)
     _busy := false
 
-    ; opts: { Manager, AppName?, DataDir?, LevelNames?, Shell?, OnInstall?, BeforeInstall?, OnChanged? }
+    ; opts: { Manager, Lang?, AppName?, DataDir?, LevelNames?, Shell?, OnInstall?, BeforeInstall?, OnChanged? }
+    ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     ;   LevelNames: 지금 메뉴 그룹 이름 배열을 돌려준다 (못 읽었으면 ""). 창을 만들 때마다
     ;     묻는다 - 설정을 다시 읽으면 이름이 바뀔 수 있다.
     ;   OnInstall: 설치 파일을 넘긴 뒤 호출된다. 앱을 끝내는 일은 조립 루트가 한다.
@@ -84,8 +86,9 @@ class UpdateWindow {
     ;   OnChanged: 확인 · 자동 확인 변경 뒤에 불린다 (루트가 트레이 글자를 다시 그린다).
     __New(opts) {
         if !IsObject(opts) || !opts.HasProp("Manager")
-            throw Error("UpdateWindow: UpdateManager 가 필요합니다.")
+            throw Error("UpdateWindow: an UpdateManager is required (opts.Manager).")
         this._mgr := opts.Manager
+        this._lang := (opts.HasProp("Lang") && IsObject(opts.Lang)) ? opts.Lang : Lang("ko")
         if (opts.HasProp("AppName") && Trim(String(opts.AppName)) != "")
             this._appName := Trim(String(opts.AppName))
         this._dataDir := opts.HasProp("DataDir") ? Trim(String(opts.DataDir)) : ""
@@ -114,10 +117,10 @@ class UpdateWindow {
                 return
             }
         }
-        h := this._Build()
+        this._Build()
         this.Refresh()
         if display
-            this._gui.Show("w" . UpdateWindow.Width . " h" . h)
+            this._gui.Show("w" . UpdateWindow.Width . " h" . this._height)   ; 오류 글로 늘어난 높이까지
     }
 
     Destroy() {
@@ -126,6 +129,8 @@ class UpdateWindow {
         this._ctrls := Map()
         this._ctrls.CaseSense := "Off"
         this._statusTxt := ""
+        this._statusH := 40
+        this._stack := []
     }
 
     ; --------------------------------------------------------------------------
@@ -136,7 +141,7 @@ class UpdateWindow {
     ; 다르므로, 글 칸은 높이를 주지 않고(AHK 가 줄바꿈까지 재서 정한다) 실제 높이를 읽어
     ; 그 아래를 쌓는다. 그룹 이름이 길어도 겹치지 않는다.
     _Build() {
-        g := Gui("-MaximizeBox", this._appName . " - 정보 · 업데이트")
+        g := Gui("-MaximizeBox", this._lang.Tr("win.title", this._appName))
         g.SetFont("s9", "Segoe UI")
         g.OnEvent("Close", (*) => this.Destroy())
         g.OnEvent("Escape", (*) => this.Destroy())
@@ -149,19 +154,19 @@ class UpdateWindow {
         ; --- 사용법 ---
         g.Add("Text", "x20 y48 w480 h1 0x10")      ; 가로줄
         g.SetFont("s9 Bold")
-        g.Add("Text", "x20 y58 w480 h18", "사용법")
+        g.Add("Text", "x20 y58 w480 h18", this._lang.Tr("usage.heading"))
         g.SetFont("s9 Norm")
-        usage := g.Add("Text", "x20 y78 w480", UpdateWindow.UsageText())
+        usage := g.Add("Text", "x20 y78 w480", UpdateWindow.UsageText(this._lang))
         this._ctrls["usage"] := usage
         y := this._Below(usage, 8)
 
-        groups := g.Add("Text", "x20 y" . y . " w480", UpdateWindow.GroupsText(this._LevelNames()))
+        groups := g.Add("Text", "x20 y" . y . " w480", UpdateWindow.GroupsText(this._LevelNames(), this._lang))
         this._ctrls["groups"] := groups
         y := this._Below(groups, 8)
 
         if (this._dataDir != "") {
             g.SetFont("s8 c707070")
-            dir := g.Add("Text", "x20 y" . y . " w480", "설정 폴더: " . this._dataDir)
+            dir := g.Add("Text", "x20 y" . y . " w480", this._lang.Tr("win.dir", this._dataDir))
             g.SetFont("s9 c000000")
             y := this._Below(dir, 4)
         }
@@ -172,26 +177,33 @@ class UpdateWindow {
         y += 12
         g.SetFont("s10")
         this._statusTxt := g.Add("Text", "x20 y" . y . " w480 h40", "")
+        this._statusH := 40
+        this._stack := []
         g.SetFont("s9")
         y += 46
 
-        this._ctrls["check"] := this._Btn(g, "x20 y" . y . " w120 h30", "지금 확인"
+        ; 버튼 폭은 언어와 무관하게 고정이다. 가장 긴 글자(영어 · 폴란드어의 [Download and
+        ; install] · [Pobierz i zainstaluj], 20자)가 들어가도록 잡았다. 세 버튼이 20..496 에 놓인다.
+        this._ctrls["check"] := this._Btn(g, "x20 y" . y . " w110 h30", this._lang.Tr("btn.check")
             , (*) => this._OnCheck())
-        this._ctrls["install"] := this._Btn(g, "x148 y" . y . " w140 h30", "내려받아 설치"
+        this._ctrls["install"] := this._Btn(g, "x138 y" . y . " w175 h30", this._lang.Tr("btn.install")
             , (*) => this._OnInstallClicked())
-        this._ctrls["open"] := this._Btn(g, "x296 y" . y . " w150 h30", "릴리즈 페이지 열기"
+        this._ctrls["open"] := this._Btn(g, "x321 y" . y . " w175 h30", this._lang.Tr("btn.openRelease")
             , (*) => this._OnOpenRelease())
         y += 44
 
-        auto := g.Add("CheckBox", "x20 y" . y . " w480 h20", "하루에 한 번 자동으로 확인")
+        this._stack.Push(this._ctrls["check"], this._ctrls["install"], this._ctrls["open"])
+        auto := g.Add("CheckBox", "x20 y" . y . " w480 h20", this._lang.Tr("win.auto"))
         auto.OnEvent("Click", (*) => this._OnAutoClicked())
         this._ctrls["auto"] := auto
         y += 20
+        ; 안내 글은 높이를 주지 않는다 - 영어 · 폴란드어는 한 줄을 넘을 수 있어 줄바꿈 높이를 잰다.
         g.SetFont("s8 c707070")
-        g.Add("Text", "x38 y" . y . " w462 h18"
-            , "새 버전이 있으면 트레이 글자만 바뀝니다. 설치는 언제나 직접 고르십니다.")
+        hint := g.Add("Text", "x38 y" . y . " w462", this._lang.Tr("win.hint"))
         g.SetFont("s9 c000000")
-        return y + 18 + 16
+        this._stack.Push(auto, hint)
+        this._height := this._Below(hint, 16)
+        return this._height
     }
 
     ; 컨트롤 바로 아래 y (+ 간격)
@@ -232,10 +244,11 @@ class UpdateWindow {
 
     _FillStatus() {
         state := this._mgr.State
-        text := UpdatePlan.StatusText(state)
+        text := UpdatePlan.StatusText(state, this._lang)
         if (state.Status = "available" && state.AssetName != "")
-            text .= "`n" . state.AssetName . " (" . this._Mb(state.Size) . ")"
+            text .= "`n" . this._lang.Tr("status.asset", state.AssetName, this._Mb(state.Size))
         this._statusTxt.Text := text
+        this._FitStatus()
         if this._ctrls.Has("auto")
             this._ctrls["auto"].Value := this._mgr.IsEnabled ? 1 : 0
     }
@@ -251,9 +264,65 @@ class UpdateWindow {
             try this._ctrls[key].Enabled := !!on
     }
 
+    ; 상태 글(오류 설명은 여러 줄일 수 있다)이 잘리지 않게 칸 높이를 글에 맞추고, 그 아래를 밀어 내린다.
+    ; 짧아지면 다시 올라온다. 최소 높이는 처음 높이(40)다.
+    _FitStatus() {
+        if (this._statusTxt = "")
+            return
+        want := Max(40, this._TextHeight(this._statusTxt) + 4)
+        delta := want - this._statusH
+        if (delta = 0)
+            return
+        this._statusH := want
+        this._statusTxt.Move(, , , want)
+        x := 0, y := 0, w := 0, h := 0
+        for ctl in this._stack {
+            ctl.GetPos(&x, &y, &w, &h)
+            ctl.Move(, y + delta)
+        }
+        this._height += delta        ; 모두 GUI 단위다 (GetPos · Move · Show 가 같은 단위)
+        if DllCall("IsWindowVisible", "Ptr", this._gui.Hwnd)
+            this._gui.Show("w" . UpdateWindow.Width . " h" . this._height . " NA")
+    }
+
+    ; GUI 단위 <-> Win32 픽셀. AHK 의 Add · Show · GetPos · Move 는 DPI 배율이 적용된 GUI 단위이고,
+    ; DrawText 는 픽셀이다. 150% 에서 150 단위 = 225 픽셀이다 (순수 함수 - 시험이 읽는다).
+    static ToPixels(units, dpi := 96) {
+        return Round(units * dpi / 96)
+    }
+    ; 올림이다: 내림하면 마지막 줄이 한 칸 잘린다
+    static ToUnits(pixels, dpi := 96) {
+        return Ceil(pixels * 96 / dpi)
+    }
+
+    ; 컨트롤의 글이 지금 폭에서 차지하는 높이 (GUI 단위)
+    _TextHeight(ctl) {
+        x := 0, y := 0, w := 0, h := 0
+        ctl.GetPos(&x, &y, &w, &h)
+        dc := DllCall("GetDC", "Ptr", ctl.Hwnd, "Ptr")
+        font := SendMessage(0x31, 0, 0, ctl.Hwnd)      ; WM_GETFONT
+        old := DllCall("SelectObject", "Ptr", dc, "Ptr", font, "Ptr")
+        rc := Buffer(16, 0)
+        NumPut("Int", UpdateWindow.ToPixels(w, A_ScreenDPI), rc, 8)     ; 폭은 픽셀로
+        DllCall("DrawTextW", "Ptr", dc, "Str", ctl.Text, "Int", -1, "Ptr", rc, "UInt", 0x410)   ; WORDBREAK | CALCRECT
+        out := UpdateWindow.ToUnits(NumGet(rc, 12, "Int"), A_ScreenDPI)  ; 높이는 GUI 단위로
+        DllCall("SelectObject", "Ptr", dc, "Ptr", old, "Ptr")
+        DllCall("ReleaseDC", "Ptr", ctl.Hwnd, "Ptr", dc)
+        return out
+    }
+
+    ; 오류를 사용자 언어로. UpdateManager.Fail 이 단 키(MsgKey)가 있으면 그 글자를, 없으면 원문을 쓴다.
+    _ErrText(err) {
+        if (HasProp(err, "MsgKey") && err.MsgKey != "") {
+            args := (HasProp(err, "MsgArgs") && IsObject(err.MsgArgs)) ? err.MsgArgs : []
+            return this._lang.Tr(err.MsgKey, args*)
+        }
+        return err.Message
+    }
+
     _Mb(bytes) {
         if (bytes <= 0)
-            return "크기 모름"
+            return this._lang.Tr("status.sizeUnknown")
         return Round(bytes / 1048576, 1) . " MB"
     }
 
@@ -266,7 +335,7 @@ class UpdateWindow {
             return
         this._busy := true
         try {
-            this._statusTxt.Text := "확인하는 중..."
+            this._statusTxt.Text := this._lang.Tr("busy.checking")
             this._mgr.CheckNow(true)
             this._FillStatus()
             this._ApplyEnabled()
@@ -284,7 +353,7 @@ class UpdateWindow {
             this._mgr.SetAutoCheck(want)
         } catch as err {
             this._ctrls["auto"].Value := this._mgr.IsEnabled ? 1 : 0
-            MsgBox("설정을 저장하지 못했습니다.`n`n" . err.Message, "업데이트", "Icon!")
+            MsgBox(this._lang.Tr("msg.saveFailed", this._ErrText(err)), this._lang.Tr("msg.title"), "Icon!")
             return
         }
         this._ctrls["auto"].Value := this._mgr.IsEnabled ? 1 : 0
@@ -299,7 +368,7 @@ class UpdateWindow {
         try {
             return Trim(String(this._beforeInstall.Call()))
         } catch as err {
-            return "설치해도 되는지 확인하지 못했습니다.`n`n" . err.Message
+            return this._lang.Tr("msg.blockerUnknown", this._ErrText(err))
         }
     }
 
@@ -315,7 +384,7 @@ class UpdateWindow {
             return
         state := this._mgr.State
         if (state.Status != "available") {
-            this._Note("설치할 새 버전이 없습니다.")
+            this._Note(this._lang.Tr("msg.noUpdate"))
             return
         }
 
@@ -325,23 +394,19 @@ class UpdateWindow {
             return
         }
 
-        if (MsgBox("v" . state.LatestVersion . " 를 내려받아 설치할까요?"
-            . "`n`n받은 뒤 크기 · SHA-256 · 서명(게시자)을 확인하고,"
-            . " 하나라도 맞지 않으면 설치하지 않습니다."
-            . "`n`n설치하는 동안 이 프로그램은 닫혔다가, 끝나면 저절로 다시 켜집니다."
-            . " 설정 폴더(UserSetting)는 그대로 보존됩니다."
-            , "업데이트 설치", "YesNo Icon? Default2") != "Yes")
+        if (MsgBox(this._lang.Tr("msg.confirmInstall", state.LatestVersion)
+            , this._lang.Tr("msg.installTitle"), "YesNo Icon? Default2") != "Yes")
             return
 
         this._busy := true
         path := ""
         try {
-            this._statusTxt.Text := "내려받는 중..."
+            this._statusTxt.Text := this._lang.Tr("busy.downloading")
             path := this._mgr.PrepareInstall()
         } catch as err {
             this._busy := false
             this._FillStatus()
-            MsgBox("설치를 준비하지 못했습니다.`n`n" . err.Message, "업데이트", "Icon!")
+            MsgBox(this._lang.Tr("msg.prepareFailed", this._ErrText(err)), this._lang.Tr("msg.title"), "Icon!")
             return
         }
         this._busy := false
@@ -349,8 +414,7 @@ class UpdateWindow {
         try {
             this._mgr.HandOffTo(path)
         } catch as err {
-            MsgBox("설치 프로그램을 띄우지 못했습니다.`n`n" . err.Message
-                . "`n`n받아 둔 파일: " . path, "업데이트", "Icon!")
+            MsgBox(this._lang.Tr("msg.handoffFailed", this._ErrText(err), path), this._lang.Tr("msg.title"), "Icon!")
             return
         }
 
@@ -363,16 +427,16 @@ class UpdateWindow {
         try {
             url := UpdatePlan.ReleasesUrl(this._mgr.Repository)
             if (url = "")
-                throw Error("저장소 이름이 소유자/이름 모양이 아닙니다.")
+                throw Error(this._lang.Tr("msg.repoBad"))
             if !IsObject(this._shell)
-                throw Error("브라우저를 열 수 없습니다.")
+                throw Error(this._lang.Tr("msg.noBrowser"))
             this._shell.OpenUrl(url)
         } catch as err {
-            this._Note("릴리즈 페이지를 열지 못했습니다.`n`n" . err.Message)
+            this._Note(this._lang.Tr("msg.openReleaseFailed", this._ErrText(err)))
         }
     }
 
     _Note(text) {
-        MsgBox(text, "업데이트", "Iconi")
+        MsgBox(text, this._lang.Tr("msg.title"), "Iconi")
     }
 }

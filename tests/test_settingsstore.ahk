@@ -17,6 +17,8 @@
 #Include ..\src\infra\WindowDriver.ahk
 ; SettingsStore 의 Channel 스키마가 UpdatePlan 의 정의를 읽는다 (먼저 포함해야 한다).
 #Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\domain\Models.ahk
@@ -73,8 +75,10 @@ CaseStaleEngineLineIsKeptAndIgnored() {
     T.Equal(st.Warnings.Length, 0, "모르는 키를 경고로 올렸습니다")
     text := st.ToIniText()
     T.Contains(text, "Engine=Legacy", "예전 Engine 줄을 지워 버렸습니다")
-    ; ★ 1.4.2 에서 스키마에서 빠진 키도 옛 줄은 저장해도 남는다
-    T.False(st.Has("Language"), "Language 가 아직 스키마에 남아 있습니다")
+    ; ★ 1.4.2 에서 스키마에서 빠진 키도 옛 줄은 저장해도 남는다.
+    ;   Language 는 화면 언어 기반(P0)에서 다시 스키마에 들어왔다 - 옛 Language=ko 는 이제 읽힌다.
+    T.True(st.Has("Language"), "Language 가 스키마에 없습니다")
+    T.Equal(st.Get("Language"), "ko", "옛 Language=ko 를 읽지 못했습니다")
     T.False(st.Has("OutlookProfile"), "OutlookProfile 이 아직 스키마에 남아 있습니다")
     T.Contains(text, "Language=ko", "예전 Language 줄을 지워 버렸습니다")
     T.Contains(text, "OutlookProfile=NewOutlook", "예전 OutlookProfile 줄을 지워 버렸습니다")

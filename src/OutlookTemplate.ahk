@@ -26,6 +26,8 @@
 #Include infra\FileHasher.ahk
 #Include infra\SignatureVerifier.ahk
 ; --- L1 도메인 -----------------------------------------------------------------
+#Include domain\I18n.ahk
+#Include domain\StringsCore.ahk
 #Include domain\Models.ahk
 #Include domain\WorkbookSchema.ahk
 #Include domain\Catalog.ahk
@@ -66,7 +68,11 @@ global PreviewWin := 0       ; 전달 미리보기 창 (처음 열 때 만든다
 global Updater := 0          ; UpdateManager. **엔진과 따로 산다** (아래 StartUpdater 참고)
 global UpdateWin := 0        ; 업데이트 창 (처음 열 때 만든다)
 global UpdateCheckPeriodMs := 3600000    ; 확인 일정의 주기. 네트워크 간격은 따로다 (RunUpdateCheck)
-global LastUpdateTrayLabel := UpdatePlan.TrayLabelDefault   ; 트레이에 지금 그려진 글자
+; 화면 언어. 시작하자마자 ResolveAppLang 이 settings.ini 와 Windows 화면 언어로 다시 정한다
+; (복구 창이 뜨기 전). 그 전에 쓰이는 값이 한국어이고, --self-test 는 이 값 그대로 돈다 -
+; 사용자 ini 와 무관하다.
+global AppLang := Lang("ko")
+global LastUpdateTrayLabel := UpdatePlan.DefaultTrayLabel(AppLang)   ; 트레이에 지금 그려진 글자
 ; 설정 화면은 Engine.Manager 가 들고 있다. 전역을 따로 두지 않는다.
 
 ; ★ 설치본에는 VERSION 파일이 **없다.** installer/setup.iss 는 exe · data · assets
@@ -132,6 +138,15 @@ for _, arg in A_Args {
 ; ==============================================================================
 ; 2. 단일 인스턴스 뮤텍스
 ; ==============================================================================
+; ★ 화면 언어는 **어떤 창보다 먼저** 정한다 - 아래 "이미 실행 중" 알림, 설정 복구 창
+;   (EnsureDataDir), --manager 길이 모두 창을 띄울 수 있다. settings.ini 의 Language 만 읽는
+;   읽기 전용 확인이라 단일 인스턴스 규칙과 부딪히지 않는다. (--self-test 는 이 앞에서 끝난다)
+;   복구 · 시작 실패 창은 아직 한국어다 - 이후 단계에서 옮긴다.
+;   이 값은 **임시**다: 설정을 읽은 뒤(LoadSettings)에 최종 설정으로 다시 정한다 -
+;   첫 실행에서 시드가 복사되면 settings.ini 가 그때 생기기 때문이다.
+AppLang := ResolveAppLang()
+LastUpdateTrayLabel := UpdatePlan.DefaultTrayLabel(AppLang)
+
 global AppMutex := DllCall("CreateMutexW", "Ptr", 0, "Int", 0, "Str", "Local\App08_OutlookTemplate", "Ptr")
 if !AppMutex {
     throw OSError()
@@ -145,11 +160,9 @@ if (A_LastError = 183) { ; ERROR_ALREADY_EXISTS
     ;    그대로 두면 **눌렀는데 아무 일도 안 일어난다.** 그러면 사람은 같은 것을
     ;    또 누른다. 실제로 이 자리에서 그렇게 됐다.
     if WantStandaloneManager {
-        MsgBox(AppName . " 이(가) 이미 실행 중입니다." . "`n`n"
-            . "설정 창은 트레이 아이콘을 오른쪽 클릭해 [설정 열기] 로 여십시오."
-            . "`n`n"
-            . "설정 폴더를 덮어쓰는 주인을 하나로 두기 위해, 두 번째 설정 창은"
-            . " 열지 않습니다.", AppName, "Iconi")
+        ; ★ 메뉴 항목 이름을 적지 않는다: 이미 떠 있는 앱의 트레이는 다른 언어일 수 있다
+        ;   (ini 를 바꾼 뒤 다시 실행한 경우). "트레이 메뉴에서 여십시오" 까지만 말한다.
+        MsgBox(AppLang.Tr("root.alreadyRunning", AppName), AppName, "Iconi")
     }
     ExitApp 0
 }
@@ -172,6 +185,9 @@ InstallKeybdHook()
 ; ==============================================================================
 AppDataDir := EnsureDataDir()
 AppSettings := LoadSettings(AppDataDir)
+; 최종 설정으로 화면 언어를 다시 정한다 (위의 값은 복구 창용 임시값이다).
+AppLang := ResolveAppLang(AppSettings, AppDataDir)
+LastUpdateTrayLabel := UpdatePlan.DefaultTrayLabel(AppLang)
 OfferLegacyTidy()
 StartUpdater()
 StartEngine()
@@ -239,6 +255,23 @@ EnsureDataDir() {
         }
     }
     return AppPaths.Resolve()
+}
+
+; 화면 언어: settings.ini 의 Language(auto|ko|en|pl)만 먼저 본다. 파일이 없거나 깨졌거나
+; 못 읽으면 auto 다. auto 는 Windows 화면 언어(LANGID)를 따른다 - 판단은 L1(I18n.Resolve)이 한다.
+; 읽기만 한다: 폴더도 파일도 만들지 않으므로 복구 순서(EnsureDataDir)는 그대로다.
+ResolveAppLang(settings := 0, dataDir := "") {
+    setting := I18n.DefaultSetting
+    if IsObject(settings) {
+        ; 최종 설정(LoadSettings 의 결과)
+        try setting := settings.Get("Language")
+    } else {
+        ; 아직 설정을 읽기 전이거나 읽지 못했다: 파일에서 Language 만 본다
+        try setting := SettingsStore.PeekLanguage((dataDir != "" ? dataDir : AppPaths.UserSettingDir()) . "\settings.ini")
+    }
+    langId := 0
+    try langId := DllCall("GetUserDefaultUILanguage", "UShort")
+    return Lang(I18n.Resolve(setting, langId))
 }
 
 ; settings.ini 를 읽는다. 없는 것은 정상이고, 그때는 전부 기본값이다.
@@ -404,10 +437,10 @@ RunUpdateCheck() {
 
 ; 트레이의 업데이트 항목 글자. 판단은 L1(UpdatePlan.TrayLabel)이 한다.
 UpdateTrayLabel() {
-    global Updater
+    global Updater, AppLang
     if (Updater = 0)
-        return UpdatePlan.TrayLabelDefault
-    return UpdatePlan.TrayLabel(Updater.State)
+        return UpdatePlan.DefaultTrayLabel(AppLang)
+    return UpdatePlan.TrayLabel(Updater.State, AppLang)
 }
 
 ; 글자가 달라졌을 때만 트레이를 다시 그린다. 한 시간마다 메뉴를 새로 짓다가
@@ -478,7 +511,7 @@ BuildEngine() {
         OnUpdate: (*) => ShowUpdateWindow(),
         UpdateLabel: (*) => UpdateTrayLabel(),
         OnExit: (*) => QuitApp()
-    })
+    }, AppLang)
 
     ; 설정 화면. 창을 만들어 두기만 하고, 열어도 [저장] 을 누를 때까지는
     ; 돌고 있는 설정을 건드리지 않는다 (Repository.OpenDraft 가 사본을 준다).
@@ -524,9 +557,11 @@ ShowStartupFailure(err) {
 
 ; --manager: 설정 화면만 띄운다. 단축키도 트레이도 잡지 않는다.
 ShowStandaloneManager() {
+    global AppLang
     try {
         dataDir := EnsureDataDir()
         settings := LoadSettings(dataDir)
+        AppLang := ResolveAppLang(settings, dataDir)
         repo := Repository(dataDir)
         repo.Load()
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
@@ -676,7 +711,7 @@ OpenDataDir() {
 OpenReleasesPage() {
     url := UpdatePlan.ReleasesUrl(DefaultRepository)
     if (url = "") {
-        MsgBox("릴리즈 주소를 만들지 못했습니다.", AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.noReleaseUrl"), AppName, "Icon!")
         return
     }
 
@@ -684,7 +719,7 @@ OpenReleasesPage() {
         shell := (Engine != 0) ? Engine.Shell : ShellRunner(ConfirmRunCommand)
         shell.OpenUrl(url)
     } catch as err {
-        MsgBox("페이지를 열지 못했습니다.`n`n" . err.Message . "`n`n" . url,
+        MsgBox(AppLang.Tr("root.openPageFailed", err.Message, url),
             AppName, "Icon!")
     }
 }
@@ -708,6 +743,7 @@ ShowUpdateWindow() {
         if (UpdateWin = 0) {
             UpdateWin := UpdateWindow({
                 Manager: Updater,
+                Lang: AppLang,
                 AppName: AppName,
                 DataDir: AppDataDir,
                 LevelNames: (*) => CurrentLevelNames(),
@@ -719,7 +755,7 @@ ShowUpdateWindow() {
         }
         UpdateWin.Show()
     } catch as err {
-        MsgBox("정보 · 업데이트 창을 열지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.updateWinFailed", err.Message), AppName, "Icon!")
     }
 }
 
@@ -745,9 +781,7 @@ CurrentLevelNames() {
 InstallBlocker() {
     global Engine
     if (Engine != 0 && Engine.Manager.IsOpen)
-        return "설정 화면이 열려 있습니다."
-            . "`n`n설치하는 동안 프로그램이 닫히므로, 고치던 것이 있으면 저장하고"
-            . " 설정 화면을 닫은 뒤 다시 [내려받아 설치] 를 눌러 주세요."
+        return AppLang.Tr("root.settingsOpen")
     return ""
 }
 
@@ -804,11 +838,10 @@ ToggleAutoStart() {
         nowOn := StartupManager.Toggle()
         if (Engine != 0)
             Engine.Presenter.RefreshTray()    ; 체크 표시를 실제 상태로 다시 그린다
-        ToolTip(nowOn ? "✔ 윈도우 시작 시 자동 실행이 등록되었습니다."
-                      : "✔ 윈도우 시작 시 자동 실행이 해제되었습니다.")
+        ToolTip(nowOn ? AppLang.Tr("root.autostartOn") : AppLang.Tr("root.autostartOff"))
         SetTimer(() => ToolTip(), -2000)
     } catch as err {
-        MsgBox("자동 실행 설정을 바꾸지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.autostartFailed", err.Message), AppName, "Icon!")
     }
 }
 

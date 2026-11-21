@@ -816,4 +816,85 @@ CaseRootStampsCompiledVersion() {
 }
 T.Case("★ 컴파일 버전 지시가 네 자리로 박혀 있다", "F-190", CaseRootStampsCompiledVersion)
 
+; ==============================================================================
+; 화면 언어 배선 (P0). 소스 구조 검사다 - 루트는 #Include 할 수 없어서 실제로 돌려 볼 수 없다.
+; 주석 줄을 걷어 낸 코드만 본다 (주석에 적힌 호출 이름이 통과시키지 않게).
+; ==============================================================================
+
+StripCommentLines(text) {
+    out := ""
+    for line in StrSplit(text, "`n", "`r") {
+        if (SubStr(Trim(line), 1, 1) = ";")
+            continue
+        out .= line . "`n"
+    }
+    return out
+}
+
+CaseLanguageIsResolvedBeforeAnyWindow() {
+    code := StripCommentLines(RootSource)
+    iSelf := InStr(code, "ExitApp RunSelfTest()")
+    iEarly := RegExMatch(code, "m)^AppLang := ResolveAppLang\(\)\s*$")
+    iMutex := InStr(code, "CreateMutexW")
+    iNotice := InStr(code, 'AppLang.Tr("root.alreadyRunning"')
+    iManager := RegExMatch(code, "m)^\s+ShowStandaloneManager\(\)\s*$")
+    iEnsure := InStr(code, "AppDataDir := EnsureDataDir()")
+    iLoad := InStr(code, "AppSettings := LoadSettings(AppDataDir)")
+    iFinal := InStr(code, "AppLang := ResolveAppLang(AppSettings")
+    iUpdater := RegExMatch(code, "m)^StartUpdater\(\)\s*$")
+    iEngine := RegExMatch(code, "m)^StartEngine\(\)\s*$")
+    for name, pos in Map("self-test", iSelf, "이른 언어 결정", iEarly, "뮤텍스", iMutex
+        , "이미 실행 중 알림", iNotice, "단독 설정 화면", iManager, "EnsureDataDir", iEnsure
+        , "LoadSettings", iLoad, "최종 언어 결정", iFinal, "StartUpdater", iUpdater, "StartEngine", iEngine)
+        T.True(pos > 0, "루트에서 못 찾았습니다: " . name)
+
+    ; --self-test 는 사용자 ini 와 무관하다: 언어 결정보다 앞에서 끝난다
+    T.True(iSelf < iEarly, "★ --self-test 가 언어 결정 뒤에 있습니다 (사용자 ini 를 읽게 됩니다)")
+    ; 뮤텍스를 만들기 전, 곧 "이미 실행 중" 알림보다도 앞이다 (위치를 직접 비교한다)
+    T.True(iSelf < iEarly && iEarly < iMutex, "★ 언어 결정이 self-test 뒤, 뮤텍스 앞에 있지 않습니다")
+    ; 어떤 창보다 앞: 이미 실행 중 알림 · 단독 설정 화면 · 복구 창이 있는 EnsureDataDir
+    T.True(iEarly < iNotice, "★ 이미 실행 중 알림이 언어를 정하기 전에 뜹니다")
+    T.True(iEarly < iManager, "★ 단독 설정 화면이 언어를 정하기 전에 열립니다")
+    T.True(iEarly < iEnsure, "★ 복구 창이 뜰 수 있는 EnsureDataDir 가 언어를 정하기 전에 돕니다")
+    ; 설정을 읽은 뒤 최종 설정으로 다시 정하고, 그 값으로 트레이 · 창을 만든다
+    T.True(iLoad < iFinal, "★ 최종 설정으로 언어를 다시 정하지 않습니다 (시드 복사 뒤 값이 다를 수 있습니다)")
+    T.True(iFinal < iUpdater && iFinal < iEngine, "★ 트레이 · 창을 만든 뒤에야 언어를 다시 정합니다")
+    ; 알림은 특정 메뉴 항목 이름을 적지 않는다 (떠 있는 앱의 트레이는 다른 언어일 수 있다)
+    notice := SubStr(code, iNotice, InStr(code, '"Iconi")', , iNotice) - iNotice)
+    T.False(InStr(notice, "tray.") > 0, "★ 알림이 트레이 항목 이름을 끼워 넣습니다")
+    T.False(InStr(notice, "AppLang.Tr(", , 1, 2) > 0, "★ 알림이 번역 호출을 하나 더 끼워 넣습니다")
+    T.False(InStr(code, "[설정 열기]") > 0, "★ 한국어 메뉴 이름이 알림에 박혀 있습니다")
+    T.Contains(StripCommentLines(FuncBody("ShowStandaloneManager")), "ResolveAppLang(settings",
+        "단독 설정 화면이 최종 설정으로 언어를 다시 정하지 않습니다")
+}
+T.Case("★ 언어는 어떤 창보다 먼저 정하고, 설정을 읽은 뒤 다시 정한다", "F-235", CaseLanguageIsResolvedBeforeAnyWindow)
+
+CaseResolveAppLangUsesPeekAndResolve() {
+    body := StripCommentLines(FuncBody("ResolveAppLang"))
+    T.Contains(body, "SettingsStore.PeekLanguage", "★ 설정을 읽기 전의 언어를 ini 에서 먼저 보지 않습니다")
+    T.Contains(body, "I18n.Resolve", "★ auto 를 OS 언어로 푸는 판단을 L1 에 맡기지 않습니다")
+    T.Contains(body, "GetUserDefaultUILanguage", "OS 화면 언어를 읽지 않습니다")
+    T.Contains(body, 'settings.Get("Language")', "★ 최종 설정의 Language 를 쓰지 않습니다")
+    ; 읽기 전용이다: 폴더 · 파일을 만들거나 쓰지 않는다
+    for forbidden in ["DirCreate", "FileAppend", "FileOpen", ".Save(", ".Set("]
+        T.False(InStr(body, forbidden) > 0, "★ 언어 결정이 쓰기를 합니다: " . forbidden)
+}
+T.Case("★ ResolveAppLang 은 PeekLanguage 와 I18n.Resolve 를 쓴다 (읽기 전용)", "F-235", CaseResolveAppLangUsesPeekAndResolve)
+
+CaseAppLangReachesTrayAndWindow() {
+    build := StripCommentLines(FuncBody("BuildEngine"))
+    iPresenter := InStr(build, "MenuPresenter(cat")
+    iManager := InStr(build, "eng.Manager :=")
+    T.True(iPresenter > 0 && iManager > iPresenter, "BuildEngine 에서 프레젠터 생성부를 찾지 못했습니다")
+    T.Contains(SubStr(build, iPresenter, iManager - iPresenter), "}, AppLang)"
+        , "★ MenuPresenter 에 화면 언어를 넘기지 않습니다 (트레이가 한국어로 고정됩니다)")
+    T.Contains(StripCommentLines(FuncBody("ShowUpdateWindow")), "Lang: AppLang"
+        , "★ 정보 · 업데이트 창에 화면 언어를 넘기지 않습니다")
+    T.Contains(StripCommentLines(FuncBody("UpdateTrayLabel")), "AppLang"
+        , "★ 트레이 업데이트 글자가 화면 언어를 쓰지 않습니다")
+    T.Contains(StripCommentLines(FuncBody("InstallBlocker")), "AppLang.Tr("
+        , "설치 막힘 알림이 화면 언어를 쓰지 않습니다")
+}
+T.Case("★ AppLang 이 트레이와 정보 · 업데이트 창에 전달된다", "F-235", CaseAppLangReachesTrayAndWindow)
+
 ExitApp T.Summary()

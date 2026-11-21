@@ -21,6 +21,10 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\ReleaseJson.ahk
+#Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\ui\MenuPresenter.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -340,12 +344,17 @@ CaseUpdateLabelFailureFallsBack() {
 T.Case("★ 글자 콜백이 실패해도 트레이가 그려진다", "F-179", CaseUpdateLabelFailureFallsBack)
 
 ; 프레젠터의 고정 글자와 L1 의 기본 글자가 같다. 둘이 다르면 업데이터가 뜬 PC 와
-; 못 뜬 PC 의 트레이가 다르게 보인다. (프레젠터가 UpdatePlan 을 몰라야 하므로
-; 글자를 두 곳에 둘 수밖에 없다 - 대신 여기서 묶는다)
+; 못 뜬 PC 의 트레이가 다르게 보인다. 이제 둘 다 같은 화면 언어 표(tray.update)에서 오므로
+; 세 언어 모두에서 같은지 값으로 묶는다.
 CaseUpdateLabelDefaultsAgree() {
-    plan := FileRead(A_ScriptDir . "\..\src\domain\UpdatePlan.ahk", "UTF-8")
-    T.True(InStr(plan, 'TrayLabelDefault := "' . MenuPresenter.UpdateLabelDefault . '"') > 0,
+    T.Equal(MenuPresenter.UpdateLabelDefault, "ℹ 정보 · 업데이트", "한국어 기본 글자가 바뀌었습니다")
+    T.Equal(UpdatePlan.DefaultTrayLabel(Lang("ko")), MenuPresenter.UpdateLabelDefault,
         "★ 트레이 기본 글자가 UpdatePlan 과 다릅니다")
+    for code in ["ko", "en", "pl"] {
+        lg := Lang(code)
+        T.Equal(UpdatePlan.DefaultTrayLabel(lg), lg.Tr("tray.update"),
+            "★ " . code . " 트레이 기본 글자가 UpdatePlan 과 다릅니다")
+    }
 }
 T.Case("트레이 기본 글자가 UpdatePlan 과 같다", "F-179", CaseUpdateLabelDefaultsAgree)
 
@@ -530,14 +539,19 @@ T.Case("★ 1단 구분선이 팝업 입력에 들어 있다", "F-140", CasePopu
 CaseSettingsItemsReadAsOneGroup() {
     ; 설정을 다루는 세 항목은 같은 말투여야 한다 — 다 "설정" 으로 시작하고
     ; 동사만 다르다. 무엇이 다른지 읽는 순간 알 수 있어야 한다.
+    ; (화면 언어 기반(P0)부터 글자는 화면 언어 표에 있다. 소스에는 키가 있고, 한국어 글자는 표에서 읽는다)
     src := FileRead(PresenterSrc, "UTF-8")
-    for label in ["설정 고치기", "설정 파일 폴더 열기", "설정 다시 읽기"]
-        T.True(InStr(src, label) > 0, "트레이에 [" . label . "] 이 없습니다")
+    ko := Lang("ko")
+    for pair in [["tray.settings", "설정 고치기"], ["tray.openDataDir", "설정 파일 폴더 열기"]
+        , ["tray.reload", "설정 다시 읽기"]] {
+        T.True(InStr(src, '"' . pair[1] . '"') > 0, "트레이에 [" . pair[1] . "] 키가 없습니다")
+        T.Contains(ko.Tr(pair[1]), pair[2], "한국어 글자가 바뀌었습니다: " . pair[1])
+    }
 
     ; 세 항목이 붙어 있어야 한다 (사이에 구분선이 끼면 묶음이 아니다)
-    a := InStr(src, "설정 고치기")
-    b := InStr(src, "설정 파일 폴더 열기")
-    c := InStr(src, "설정 다시 읽기")
+    a := InStr(src, '"tray.settings"')
+    b := InStr(src, '"tray.openDataDir"')
+    c := InStr(src, '"tray.reload"')
     T.True(a < b && b < c, "★ 설정 세 항목의 차례가 흐트러졌습니다")
     T.False(InStr(SubStr(src, a, c - a), "A_TrayMenu.Add()") > 0,
         "★ 설정 세 항목 사이에 구분선이 끼어 묶음이 깨졌습니다")
