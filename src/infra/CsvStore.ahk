@@ -31,11 +31,11 @@ class CsvStore {
     ; 파일 전체를 바이트로 읽는다.
     static ReadBytes(path) {
         if !FileExist(path)
-            throw Error("파일이 없습니다: " . path)
+            throw I18n.Err("data.csvNoFile", path)
 
         f := FileOpen(path, "r")
         if !f
-            throw Error("파일을 열 수 없습니다: " . path)
+            throw I18n.Err("data.csvCantOpen", path)
         try {
             size := f.Length
             if (size = 0)
@@ -46,7 +46,7 @@ class CsvStore {
             buf := Buffer(size, 0)
             read := f.RawRead(buf, size)
             if (read != size)
-                throw Error("파일을 끝까지 읽지 못했습니다: " . path)
+                throw I18n.Err("data.csvReadShort", path)
             return buf
         } finally {
             f.Close()
@@ -172,31 +172,27 @@ class CsvStore {
     ;
     ; ★ 그래서 **실제로 할 수 있는 것만** 적는다. 둘 다 앱 밖에서 끝난다 -
     ;   이 글이 뜰 때는 설정 화면이 아예 못 열릴 수도 있기 때문이다.
-    static EncodingRefusalText(path, candidates := "") {
-        msg := "인코딩을 확정할 수 없어 읽기를 중단했습니다." . "`n`n"
-            . "    " . String(path) . "`n`n"
-            . "BOM 이 없고 UTF-8 로도 유효하지 않습니다. 엑셀이 ANSI(cp1250 · cp949)로"
-            . " 저장한 것 같습니다. 추측해서 바꾸면 내용이 깨진 채 영구 저장되므로"
-            . " 아무것도 바꾸지 않았습니다. 설정 파일은 그대로입니다." . "`n"
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다. ReadText 는 I18n.Err 로 던지므로
+    ;   화면은 Lang.ErrText 로 그 사람의 언어 글을 얻는다 (같은 열쇠 · 같은 인자).
+    static EncodingRefusalText(path, candidates := "", useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
+        return ui.Tr(CsvStore._EncodingRefusalKey(candidates), String(path)
+            , CsvStore._CandidateLines(candidates))
+    }
 
-        if (candidates is Array && candidates.Length > 0) {
-            msg .= "`n" . "이렇게 읽으면 이런 글이 됩니다. 어느 것이 맞는지 보세요." . "`n`n"
+    ; 후보가 있으면 후보를 보여 주는 글, 없으면 그것이 빠진 글.
+    static _EncodingRefusalKey(candidates) {
+        return (candidates is Array && candidates.Length > 0) ? "data.encRefusalCands" : "data.encRefusal"
+    }
+
+    ; 후보 해석 줄들 ("    CP949   글자...`n"). 언어와 무관하다.
+    static _CandidateLines(candidates) {
+        lines := ""
+        if (candidates is Array) {
             for c in candidates
-                msg .= "    CP" . c.CodePage . "   " . c.Preview . "`n"
+                lines .= "    CP" . c.CodePage . "   " . c.Preview . "`n"
         }
-
-        msg .= "`n" . "----" . "`n"
-            . "둘 중 하나를 하시면 됩니다." . "`n`n"
-            . "    1. 그 파일을 엑셀에서 열어 [다른 이름으로 저장] 에서 형식을"
-            . " CSV UTF-8 로 골라 저장하세요." . "`n"
-            . "       ★ 그러면 엑셀이 이름 끝을 .csv 로 바꿉니다. 저장한 뒤"
-            . " **이름을 다시 .tsv 로 바꿔 주세요.**" . "`n"
-            . "          설정 폴더의 .csv 는 앱이 읽지 않습니다. 고쳐도 아무 일도"
-            . " 일어나지 않고, 나중에 치울 파일로 보여 드립니다." . "`n"
-            . "       쉼표로 저장돼도 앱이 알아서 읽고, 다음 [엑셀에서 읽어오기] 때 탭으로 다시 씁니다." . "`n"
-            . "    2. 또는 설정 폴더의 presets\_snapshots 에서 가장 최근 한 벌을"
-            . " 설정 폴더로 옮겨 되돌리세요."
-        return msg
+        return lines
     }
 
     ; 보통 파일인가 (폴더는 아니다). 본문 HTML 을 고르는 모든 자리가 이것을 쓴다 -
@@ -214,8 +210,11 @@ class CsvStore {
         if (buf.Size = 0)
             return ""
 
-        if (!info.IsSafeToRead)
-            throw Error(this.EncodingRefusalText(path, this.EncodingCandidates(path)))
+        if (!info.IsSafeToRead) {
+            cands := this.EncodingCandidates(path)
+            throw I18n.Err(CsvStore._EncodingRefusalKey(cands)
+                , String(path), CsvStore._CandidateLines(cands))
+        }
 
         offset := info.HasBom ? 3 : 0
         if (buf.Size - offset <= 0)
@@ -294,7 +293,7 @@ class CsvStore {
 
     static CommitTemp(temp, target) {
         if !FileExist(temp)
-            throw Error("커밋할 임시 파일이 없습니다: " . temp)
+            throw Error("The temporary file to commit does not exist: " . temp)
 
         ; 디스크 플러시
         try {
@@ -311,11 +310,11 @@ class CsvStore {
                 lastErr := A_LastError
                 ; 폴백: MoveFileEx + REPLACE_EXISTING | WRITE_THROUGH
                 if !DllCall("MoveFileExW", "Str", temp, "Str", target, "UInt", 0x1 | 0x8)
-                    throw Error("파일 교체에 실패했습니다 (ReplaceFile=" . lastErr . ", MoveFileEx=" . A_LastError . "): " . target)
+                    throw I18n.Err("data.csvReplaceFail", lastErr, A_LastError, target)
             }
         } else {
             if !DllCall("MoveFileExW", "Str", temp, "Str", target, "UInt", 0x8)
-                throw Error("파일 이동에 실패했습니다 (" . A_LastError . "): " . target)
+                throw I18n.Err("data.csvMoveFail", A_LastError, target)
         }
 
         if FileExist(temp)
@@ -375,20 +374,22 @@ class CsvStore {
     }
 
     ; RFC 4180 식 따옴표 처리. 여러 줄 필드도 지원한다.
-    static ParseTable(text, delimiter := "") {
+    ; path: 오류 글 앞에 "경로: " 를 붙이고 싶을 때 (ReadTable 이 준다). 안 주면 붙이지 않는다.
+    static ParseTable(text, delimiter := "", path := "") {
+        pre := (path = "") ? "" : path . ": "
         if (Trim(text) = "")
-            throw Error("표가 비어 있습니다.")
+            throw I18n.Err("data.csvTableEmpty", pre)
 
         if (SubStr(text, 1, 1) = Chr(0xFEFF))
             text := SubStr(text, 2)
 
         delim := (delimiter != "") ? delimiter : this.DetectDelimiter(text)
-        records := this.Tokenize(text, delim)
+        records := this.Tokenize(text, delim, path)
 
         if (records.Length = 0)
-            throw Error("표에 행이 없습니다.")
+            throw I18n.Err("data.csvNoRows", pre)
 
-        got := this.TableFromRecords(records)
+        got := this.TableFromRecords(records, path)
         return { Headers: got.Headers, Rows: got.Rows, Delimiter: delim }
     }
 
@@ -397,9 +398,11 @@ class CsvStore {
     ; ★ ParseTable 에서 떼어냈다. **엑셀 통합문서도 이 함수를 쓴다** - 통합문서에서
     ;   읽은 셀을 레코드 모양으로 만들어 여기에 넣는다. 아래 규칙들은 전부 실제
     ;   사고에서 나온 것이고, 규칙이 두 군데 있으면 반드시 어긋난다. 한 군데만 둔다.
-    static TableFromRecords(records) {
+    ; path: 오류 글 앞에 붙일 "경로: " (ParseTable 이 넘긴다). 통합문서는 안 준다.
+    static TableFromRecords(records, path := "") {
+        pre := (path = "") ? "" : path . ": "
         if !(records is Array) || records.Length = 0
-            throw Error("표에 행이 없습니다.")
+            throw I18n.Err("data.csvNoRows", pre)
 
         ; ★★ 헤더 가운데가 비어 있으면 **막는다.** 아래 자료는 열 번호로 읽으므로
         ;    (headers[2] = fields[2]), 헤더 2번 칸만 비면 headers 는 [A, C] 가 되고
@@ -415,7 +418,7 @@ class CsvStore {
                 lastNamed := hIdx
         }
         if (lastNamed = 0)
-            throw Error("헤더 행에 열 이름이 없습니다.")
+            throw I18n.Err("data.csvNoHeaderNames", pre)
 
         headers := []
         seen := Map()
@@ -425,19 +428,15 @@ class CsvStore {
                 break
             name := Trim(raw, " `t`r`n")
             if (name = "")
-                throw Error("헤더의 " . hIdx . "번째 칸이 비어 있습니다."
-                    . " 열 이름이 빠지면 그 뒤의 자료가 한 칸씩 밀려 다른 열로 읽힙니다.`n"
-                    . "그 칸에 열 이름을 적거나, 그 열을 통째로 지워 주세요.")
+                throw I18n.Err("data.csvHeaderBlank", pre, hIdx)
             if seen.Has(name)
-                throw Error("헤더에 중복된 열 이름이 있습니다: '" . name . "'")
+                throw I18n.Err("data.csvHeaderDup", pre, name)
             ; ★ '__' 로 시작하는 이름은 이 파일이 **내부 표시**로 쓴다 (__line ·
             ;   __overflow). 사람이 그 이름을 열 제목으로 쓰면 아래에서 row["__line"]
             ;   이 물리 줄 번호로 덮여, **그 열의 값이 조용히 사라진다.**
             ;   RowMapper.Hydrate 도 '__' 로 시작하는 열은 보존하지 않는다.
             if (SubStr(name, 1, 2) = "__")
-                throw Error("열 이름을 '__' 로 시작할 수 없습니다: '" . name . "'`n"
-                    . "이 이름은 프로그램이 내부 표시로 쓰므로, 그대로 두면 그 열의"
-                    . " 값이 조용히 사라집니다. 다른 이름으로 바꿔 주세요.")
+                throw I18n.Err("data.csvHeaderUnderscore", pre, name)
             seen[name] := true
             headers.Push(name)
         }
@@ -478,17 +477,13 @@ class CsvStore {
 
     static ReadTable(path, delimiter := "") {
         text := this.ReadText(path)
-        try {
-            result := this.ParseTable(text, delimiter)
-        } catch as err {
-            throw Error(path . ": " . err.Message)
-        }
+        result := this.ParseTable(text, delimiter, path)
         result.Path := path
         return result
     }
 
     ; 문자 단위 상태 기계. 따옴표 안의 구분자·줄바꿈을 보존한다.
-    static Tokenize(text, delim) {
+    static Tokenize(text, delim, path := "") {
         records := []
         fields := []
         field := ""
@@ -547,7 +542,7 @@ class CsvStore {
         }
 
         if (inQuotes)
-            throw Error("닫히지 않은 따옴표가 있습니다.")
+            throw I18n.Err("data.csvOpenQuote", (path = "") ? "" : path . ": ")
 
         if (field != "" || fields.Length > 0) {
             fields.Push(field)
@@ -596,7 +591,7 @@ class CsvStore {
     ; 원자적 쓰기. 항상 탭 + UTF-8 BOM.
     static WriteTable(path, headers, rows) {
         if (headers.Length = 0)
-            throw Error("헤더 없이 표를 저장할 수 없습니다: " . path)
+            throw Error("A table cannot be saved without headers: " . path)
         this.WriteTextAtomic(path, this.BuildTableText(headers, rows))
     }
 

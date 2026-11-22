@@ -82,6 +82,8 @@ class SettingsPublisher {
         this._hasher := (IsObject(opts) && opts.HasProp("Hasher")) ? opts.Hasher : FileHasher
         this._version := (IsObject(opts) && opts.HasProp("AppVersion"))
             ? String(opts.AppVersion) : ""
+        ; 화면 언어 (Lang). 안 주면 한국어다 - Problem 글이 이 언어로 나온다.
+        this._lang := (IsObject(opts) && opts.HasProp("Lang")) ? opts.Lang : Lang("ko")
     }
 
     ; ------------------------------------------------------------------------------
@@ -207,7 +209,7 @@ class SettingsPublisher {
             out[k] := row.Has("value") ? String(row["value"]) : ""
         }
         if (out.Count = 0)
-            throw Error("기록이 비어 있습니다: " . path)
+            throw I18n.Err("data.recEmpty", path)
         return out
     }
 
@@ -229,17 +231,16 @@ class SettingsPublisher {
     Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "workbook-import") {
         base := RTrim(String(dataDir), " `t\/")
         if (base = "" || !DirExist(base))
-            return { Ok: false, Problem: "설정 폴더를 찾을 수 없습니다." }
+            return { Ok: false, Problem: this._lang.Tr("data.pubNoDir") }
         if !(tableNames is Array) || tableNames.Length = 0
-            return { Ok: false, Problem: "갈아 끼울 표가 없습니다." }
+            return { Ok: false, Problem: this._lang.Tr("data.pubNoTables") }
 
         ; 이미 끝나지 않은 일이 있으면 새 일을 시작하지 않는다.
         try {
             if IsObject(this.ReadPending(base))
-                return { Ok: false, Problem: SettingsPublisher.PendingMessage(base) }
+                return { Ok: false, Problem: SettingsPublisher.PendingMessage(base, this._lang) }
         } catch as err {
-            return { Ok: false, Problem: "하던 일의 기록을 읽을 수 없습니다."
-                . "`n`n" . err.Message }
+            return { Ok: false, Problem: this._lang.Tr("data.pubReadPending", this._lang.ErrText(err)) }
         }
 
         opId := SettingsPublisher.NewOperationId()
@@ -251,8 +252,7 @@ class SettingsPublisher {
                 DirCreate(stagingDir)
             stage.Call(stagingDir)
         } catch as err {
-            return { Ok: false, Problem: "새 설정을 준비하지 못했습니다. 설정은 그대로입니다."
-                . "`n`n" . err.Message }
+            return { Ok: false, Problem: this._lang.Tr("data.pubStageFail", this._lang.ErrText(err)) }
         }
 
         staged := Map()
@@ -260,14 +260,12 @@ class SettingsPublisher {
         for name in tableNames {
             p := stagingDir . "\" . name
             if (FileExist(p) = "") {
-                return { Ok: false, Problem: "준비한 설정에 " . name . " 이 없습니다."
-                    . " 설정은 그대로입니다." }
+                return { Ok: false, Problem: this._lang.Tr("data.pubStageMissing", name) }
             }
             try {
                 staged[name] := this._hasher.Sha256(p)
             } catch as err {
-                return { Ok: false, Problem: name . " 의 지문을 구하지 못했습니다."
-                    . " 설정은 그대로입니다.`n`n" . err.Message }
+                return { Ok: false, Problem: this._lang.Tr("data.pubHashFail", name, this._lang.ErrText(err)) }
             }
         }
 
@@ -280,12 +278,10 @@ class SettingsPublisher {
             if (IsObject(snap) && snap.HasProp("Ok") && snap.Ok && snap.HasProp("Dir"))
                 snapDir := snap.Dir
         } catch as err {
-            return { Ok: false, Problem: "직전 설정을 남기지 못해 멈췄습니다."
-                . " 설정은 그대로입니다.`n`n" . err.Message }
+            return { Ok: false, Problem: this._lang.Tr("data.pubSnapFail", this._lang.ErrText(err)) }
         }
         if (snapDir = "" || !DirExist(snapDir)) {
-            return { Ok: false, Problem: "직전 설정을 남기지 못해 멈췄습니다."
-                . " 되돌릴 자리가 없는 채로 덮어쓰지 않습니다. 설정은 그대로입니다." }
+            return { Ok: false, Problem: this._lang.Tr("data.pubSnapNone") }
         }
 
         ; --- 3. pending 발행 ------------------------------------------------------
@@ -310,8 +306,7 @@ class SettingsPublisher {
         try {
             this._WriteRecord(SettingsPublisher.PendingPathFor(base), rec)
         } catch as err {
-            return { Ok: false, Problem: "하던 일을 적어 두지 못해 멈췄습니다."
-                . " 설정은 그대로입니다.`n`n" . err.Message }
+            return { Ok: false, Problem: this._lang.Tr("data.pubPendingWriteFail", this._lang.ErrText(err)) }
         }
 
         ; --- 4~7 ------------------------------------------------------------------
@@ -326,7 +321,7 @@ class SettingsPublisher {
         snapDir := SettingsPublisher.Absolute(base, rec.Has("snapshotDir") ? rec["snapshotDir"] : "")
         count := rec.Has("tableCount") ? Integer(rec["tableCount"]) : 0
         if (count <= 0)
-            return { Ok: false, Problem: this._Stuck(base, snapDir, "기록이 비어 있습니다.") }
+            return { Ok: false, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.whyEmpty")) }
 
         ; ★★ **첫 교체를 하기 전에 준비물을 전부 확인한다.**
         ;
@@ -344,19 +339,19 @@ class SettingsPublisher {
             name := rec.Has("table." . i . ".name") ? rec["table." . i . ".name"] : ""
             if (name = "") {
                 return { Ok: false, Pending: true
-                    , Problem: this._Stuck(base, snapDir, "기록에 이름 없는 표가 있습니다.") }
+                    , Problem: this._Stuck(base, snapDir, this._lang.Tr("data.whyNoName")) }
             }
             ; ★ 설정 폴더 밖을 가리키는 이름은 받지 않는다. 기록이 망가졌거나
             ;   남이 손댄 경우, 들여놓기가 폴더 밖 파일을 덮어쓸 수 있다.
             if !SettingsPublisher.IsSafeRelative(name) {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , "들여놓을 수 없는 이름입니다: " . name) }
+                        , this._lang.Tr("data.whyUnsafe", name)) }
             }
             if seen.Has(name) {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , "기록에 같은 이름이 두 번 있습니다: " . name) }
+                        , this._lang.Tr("data.whyDup", name)) }
             }
             seen[name] := true
 
@@ -364,22 +359,21 @@ class SettingsPublisher {
             if (FileExist(src) = "") {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , "준비해 둔 " . name . " 가 없습니다.") }
+                        , this._lang.Tr("data.whyNoStaged", name)) }
             }
 
             want := rec.Has("table." . i . ".sha256") ? Trim(rec["table." . i . ".sha256"]) : ""
             if (want = "") {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , name . " 의 지문이 기록에 없습니다.") }
+                        , this._lang.Tr("data.whyNoHash", name)) }
             }
             got := ""
             try got := this._hasher.Sha256(src)
             if (StrCompare(got, want, false) != 0) {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , "준비해 둔 " . name . " 가 그 사이에 바뀌었습니다."
-                        . " 아직 아무것도 들여놓지 않았습니다.") }
+                        , this._lang.Tr("data.whyChanged", name)) }
             }
             i++
         }
@@ -418,7 +412,7 @@ class SettingsPublisher {
             } catch as err {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , name . " 을 들여놓지 못했습니다: " . err.Message) }
+                        , this._lang.Tr("data.whyMoveFail", name, this._lang.ErrText(err))) }
             }
             i++
         }
@@ -433,7 +427,7 @@ class SettingsPublisher {
             if (want != "" && StrCompare(got, want, false) != 0) {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
-                        , name . " 이 준비한 것과 다릅니다.") }
+                        , this._lang.Tr("data.whyMismatch", name)) }
             }
             i++
         }
@@ -454,7 +448,7 @@ class SettingsPublisher {
             ; 다시 마무리한다 (옮기기는 같은 내용이라 여러 번 해도 같다).
             return { Ok: false, Pending: true
                 , Problem: this._Stuck(base, snapDir
-                    , "적용 기록을 쓰지 못했습니다: " . err.Message) }
+                    , this._lang.Tr("data.whyAppliedFail", this._lang.ErrText(err))) }
         }
 
         ; --- 7. pending 지우기 (마지막) -------------------------------------------
@@ -469,11 +463,7 @@ class SettingsPublisher {
         try FileDelete(pendingPath)
         if (FileExist(pendingPath) != "") {
             return { Ok: false, Pending: true
-                , Problem: "설정은 다 들여놓았습니다. 그런데 하던 일의 기록을 지우지"
-                    . " 못했습니다." . "`n`n" . "    " . pendingPath . "`n`n"
-                    . "준비해 둔 파일은 그대로 두었습니다. 앱을 다시 켜면 같은 내용으로"
-                    . " 한 번 더 마무리하고 기록을 지웁니다 (여러 번 해도 결과는"
-                    . " 같습니다). 계속 안 되면 그 파일을 손으로 지워 주세요." }
+                , Problem: this._lang.Tr("data.pubPendingKept", pendingPath) }
         }
         try DirDelete(stagingDir, true)
         try DirDelete(commitDir, true)
@@ -499,11 +489,8 @@ class SettingsPublisher {
         } catch as err {
             ; ★★ 읽을 수 없는 pending 은 "할 일 없음" 이 **아니다.**
             return { Ok: false, Recovered: false
-                , Problem: "하던 일의 기록이 깨져 있습니다. 설정을 건드리지 않았습니다."
-                    . "`n`n" . SettingsPublisher.PendingPathFor(base)
-                    . "`n`n" . err.Message
-                    . "`n`n" . "presets\_snapshots 에서 가장 최근 한 벌을 설정 폴더로"
-                    . " 옮겨 되돌리신 뒤, 그 기록 파일을 지워 주세요." }
+                , Problem: this._lang.Tr("data.recoverBroken"
+                    , SettingsPublisher.PendingPathFor(base), this._lang.ErrText(err)) }
         }
         if !IsObject(rec)
             return { Ok: true, Recovered: false }
@@ -525,16 +512,16 @@ class SettingsPublisher {
     ; ------------------------------------------------------------------------------
     ; 사람에게 보여 줄 글
     ; ------------------------------------------------------------------------------
-    static PendingMessage(dataDir) {
-        return "앞서 하던 설정 적용이 끝나지 않았습니다." . "`n`n"
-            . "앱을 다시 켜면 이어서 마무리합니다. 그 전에는 새로 적용하지 않습니다."
-            . "`n`n" . SettingsPublisher.PendingPathFor(dataDir)
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    static PendingMessage(dataDir, useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
+        return ui.Tr("data.pendingMsg", SettingsPublisher.PendingPathFor(dataDir))
     }
     ; * _Install 안에서만 쓴다. 모든 멈춤에
     ;   **하던 일의 기록 자리**를 같이 달아 준다.
     _Stuck(base, snapshotDir, why) {
         return SettingsPublisher.StuckMessage(snapshotDir, why
-            , SettingsPublisher.PendingPathFor(base))
+            , SettingsPublisher.PendingPathFor(base), this._lang)
     }
 
 
@@ -550,29 +537,21 @@ class SettingsPublisher {
     ;    그래서 두 길을 다 적는다. 이어서 마무리하는 길(다시 켜기)과 그만두는
     ;    길(되돌리고 **기록을 지우기**). 순서도 적는다 - 기록을 먼저 지우고 되돌리기
     ;    전에 죽으면, 섞인 표를 붙잡아 줄 것이 아무것도 없다.
-    static StuckMessage(snapshotDir, why, pendingPath := "") {
-        msg := "설정을 바꾸는 중에 멈췄습니다." . "`n`n" . "    " . String(why) . "`n`n"
-            . "표 네 장이 섞여 있을 수 있으므로 **아무것도 더 건드리지 않았습니다.**"
-            . " 자동으로 되돌리지도 않았습니다 - 되돌리다 실패하면 수습할 자리가"
-            . " 없어지기 때문입니다." . "`n`n"
-            . "**앱을 다시 켜면 하던 일을 이어서 마무리합니다.** 먼저 그렇게 해"
-            . " 보십시오." . "`n`n" . "그만두고 직전 설정으로 돌아가시려면:" . "`n`n"
-        if (Trim(String(snapshotDir)) != "") {
-            msg .= "    1. 이 폴더의 파일을 설정 폴더로 옮기십시오." . "`n`n"
-                . "    " . String(snapshotDir)
-        } else {
-            msg .= "    1. presets\_snapshots 에서 가장 최근 한 벌을 설정 폴더로"
-                . " 옮기십시오."
-        }
-        msg .= "`n`n" . "    2. 그다음 이 파일을 지우십시오."
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다. why 는 이미 그 언어로 만든 글이다.
+    static StuckMessage(snapshotDir, why, pendingPath := "", useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
+        msg := ui.Tr("data.stuckHead", String(why))
+        if (Trim(String(snapshotDir)) != "")
+            msg .= ui.Tr("data.stuckStep1Snap", String(snapshotDir))
+        else
+            msg .= ui.Tr("data.stuckStep1Generic")
+        msg .= "`n`n" . ui.Tr("data.stuckStep2")
         if (Trim(String(pendingPath)) != "")
             msg .= "`n`n" . "    " . String(pendingPath)
         else
-            msg .= "`n`n" . "    설정 폴더\" . SettingsPublisher.StateFolderName . "\"
-                . SettingsPublisher.PendingName
-        msg .= "`n`n" . "★ 2번을 하지 않으면, 다시 켤 때 앱이 하던 일을 이어서"
-            . " **방금 되돌리신 것을 다시 덮습니다.** 1번보다 먼저 지우지도"
-            . " 마십시오 - 그 사이에 멈추면 섞인 표를 붙잡아 줄 것이 없습니다."
+            msg .= "`n`n" . ui.Tr("data.stuckStateFile", SettingsPublisher.StateFolderName
+                , SettingsPublisher.PendingName)
+        msg .= "`n`n" . ui.Tr("data.stuckTail")
         return msg
     }
 }

@@ -239,7 +239,7 @@ EnsureDataDir() {
     try raw := AppPaths.UserSettingDir()
 
     if (raw != "" && DirExist(raw) && SettingsPublisher.HasPending(raw)) {
-        res := SettingsPublisher({ AppVersion: AppVersion }).Recover(raw)
+        res := SettingsPublisher({ AppVersion: AppVersion, Lang: AppLang }).Recover(raw)
         if !res.Ok {
             MsgBox(res.Problem, AppName . " - 설정을 수습하지 못했습니다", "Icon!")
             ; ★ 던진다. **여기서 Resolve 로 넘어가면 시드가 섞은 설정 위에 기본값을
@@ -482,7 +482,7 @@ StartEngine() {
 }
 
 BuildEngine() {
-    repo := Repository(AppDataDir)
+    repo := Repository(AppDataDir, "", AppLang)
     cat := repo.Load()
 
     res := cat.Validate()
@@ -569,7 +569,7 @@ ShowStandaloneManager() {
         dataDir := EnsureDataDir()
         settings := LoadSettings(dataDir)
         AppLang := ResolveAppLang(settings, dataDir)
-        repo := Repository(dataDir)
+        repo := Repository(dataDir, "", AppLang)
         repo.Load()
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()

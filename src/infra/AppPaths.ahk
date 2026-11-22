@@ -161,21 +161,23 @@ class AppPaths {
     ;
     ; ★ 참/거짓이 아니라 이유를 돌려준다. "쓸 수 없는 이름입니다" 만 보여주면
     ;   사용자는 무엇을 고쳐야 할지 모른 채 같은 이름을 다시 적는다.
-    static PresetNameProblem(name) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    static PresetNameProblem(name, useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
         n := Trim(String(name), " `t")
         if (n = "")
-            return "이름을 적어 주세요."
+            return ui.Tr("data.nameEmpty")
         if (StrLen(n) > 40)
-            return "이름이 너무 깁니다. 40자 안으로 적어 주세요."
+            return ui.Tr("data.nameLong")
         loop parse this.BadNameChars {
             if InStr(n, A_LoopField)
-                return "파일 이름에 쓸 수 없는 글자입니다: " . A_LoopField
+                return ui.Tr("data.nameChar", A_LoopField)
         }
         if (SubStr(n, 1, 1) = "." || SubStr(n, StrLen(n)) = ".")
-            return "이름 앞이나 뒤에 점을 둘 수 없습니다. 윈도우가 조용히 지웁니다."
+            return ui.Tr("data.nameDot")
         for word in this.ReservedPresetNames {
             if (StrCompare(n, word, false) = 0)
-                return "그 이름은 앱이 씁니다. 다른 이름을 적어 주세요."
+                return ui.Tr("data.nameReserved")
         }
         return ""
     }
@@ -317,8 +319,8 @@ class AppPaths {
             if (!FileExist(src) || FileExist(dst))
                 continue
             if claimed.Has(fresh) {
-                failures.Push(old . " -> " . fresh . ": 더 새로운 "
-                    . claimed[fresh] . " 를 옮기지 못해 이 파일은 건드리지 않았습니다.")
+                failures.Push(old . " -> " . fresh . ": the newer "
+                    . claimed[fresh] . " could not be moved, so this file was left alone.")
                 continue
             }
             claimed[fresh] := old
@@ -327,7 +329,7 @@ class AppPaths {
                 if FileExist(dst)
                     moved += 1
                 else
-                    failures.Push(old . " -> " . fresh . ": 옮겼다는데 새 이름의 파일이 없습니다.")
+                    failures.Push(old . " -> " . fresh . ": the move reported success but the file with the new name is missing.")
             } catch as err {
                 failures.Push(old . " -> " . fresh . ": " . err.Message)
             }
@@ -639,7 +641,7 @@ _asinstalled 폴더는 무엇인가요
         ;   실제 UserSetting 폴더에 csv · sv · nts.csv · es\ 가 그렇게 남아 있었다.
         root := this.Canon(sourceDir)
         if (root = "" || !DirExist(root))
-            throw Error("시드 폴더를 찾을 수 없습니다: " . sourceDir)
+            throw I18n.Err("data.seedMissing", sourceDir)
         root := RTrim(root, "\")
 
         if !DirExist(destDir)

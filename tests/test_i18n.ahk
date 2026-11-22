@@ -131,6 +131,19 @@ KeysUsedIn(src) {
     return found
 }
 
+; P2 표(root. wb. data. dom.)의 키: I18n.Err("data.x") · 변수에 담아 넘기는 "data.x" 도 큰따옴표 글자 그대로 찾는다.
+; (Tr · Fail · Keys 규칙은 P0/P1 화면 파일용이라, P2 파일은 이 함수로만 본다)
+P2KeysUsedIn(src) {
+    code := StripComments(src)
+    found := Map()
+    pos := 1
+    while RegExMatch(code, '"((?:root|wb|data|dom)\.[A-Za-z0-9]+)"', &m, pos) {
+        found[m[1]] := true
+        pos := m.Pos + m.Len
+    }
+    return found
+}
+
 ; ------------------------------------------------------------------------------
 ; 1. 글자 표
 ; ------------------------------------------------------------------------------
@@ -220,6 +233,10 @@ CaseKeysMatchUsage() {
     used := Map()
     for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))
+            used[key] := rel
+    }
+    for rel in ["app\SettingsPublisher.ahk", "app\SettingsStore.ahk", "infra\CsvStore.ahk", "app\CandidateCheck.ahk", "app\Repository.ahk", "infra\AppPaths.ahk"] {
+        for key, _ in P2KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }
     T.True(used.Count > 0, "소스에서 쓰는 키를 하나도 찾지 못했습니다")

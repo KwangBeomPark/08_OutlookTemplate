@@ -42,13 +42,15 @@ class CandidateCheck {
     ;   있는데, 그것을 "없다" 로 읽으면 멀쩡한 복원을 막는다. 반대로 지금 폴더만
     ;   보고 통과시키면, 복원이 끝난 뒤의 모습이 아니라 **지금 모습**을 검사하는
     ;   꼴이 된다. 끝난 뒤의 모습으로 봐야 한다.
-    static Refusal(dataDir, parts, willExist := "") {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    static Refusal(dataDir, parts, willExist := "", useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
         if !IsObject(parts)
-            return "들여놓을 설정이 없습니다."
+            return ui.Tr("data.candNone")
 
         ; 1) 도메인 규칙. 참조 검사보다 **먼저** 본다 - 이름 자체가 잘못됐으면
         ;    참조가 맞아도 쓸 수 없다.
-        problem := CandidateCheck.NamingProblem(parts)
+        problem := CandidateCheck.NamingProblem(parts, ui)
         if (problem != "")
             return problem
 
@@ -62,33 +64,19 @@ class CandidateCheck {
             ; ★ 검증이 **터지는 것**도 "쓸 수 없다" 다. 값이 그 칸에 맞지 않으면
             ;   (enabled 에 글자가 들어간 경우 ParseBool 이 던진다) 여기로 온다.
             ;   삼키면 쓸 수 없는 설정이 그대로 들어간다.
-            return "설정을 검사하다 막혔습니다. 들여놓지 않았습니다." . "`n`n"
-                . err.Message . "`n`n"
-                . "값이 그 칸에 맞지 않을 때 이렇게 됩니다 - 예를 들어 enabled 칸에"
-                . " 0/1 이 아닌 글자가 들어간 경우입니다."
+            return ui.Tr("data.candCheckStuck", ui.ErrText(err))
         }
-        if (!res.IsValid) {
-            return "표끼리 참조가 맞지 않아 들여놓지 않았습니다." . "`n`n"
-                . res.Report() . "`n"
-                . "----" . "`n"
-                . "메뉴가 가리키는 그룹과 본문이 다른 시트에 있어야 합니다."
-        }
+        if (!res.IsValid)
+            return ui.Tr("data.candRefs", res.Report())
 
         ; 3) 본문 HTML 이 실제로 있는가. 이것을 안 보면 들여놓기까지 조용히 지나가고
         ;    단축키를 처음 누를 때 실패한다 (Wiring 이 그때 던진다).
         missing := CandidateCheck.MissingBodyFiles(dataDir, parts.Bodies, willExist)
         if (missing.Length > 0) {
-            body := "본문 HTML 파일이 없어 들여놓지 않았습니다." . "`n`n"
+            body := ui.Tr("data.candNoBody")
             for m in missing
                 body .= "    " . m.BodyId . "   ->   " . m.FileName . "`n"
-            body .= "`n" . "----" . "`n"
-                . "둘 중 하나를 하시면 됩니다." . "`n"
-                . "    1. 그 HTML 파일을 설정 폴더의 bodies 안에 넣으세요." . "`n"
-                . "    2. bodies 시트의 file_name 을 가지고 있는 HTML 이름으로 고치세요." . "`n`n"
-                . "지금 들여놓으면 단축키를 누를 때 본문을 찾지 못해 실패합니다." . "`n`n"
-                . "★ 새 본문을 더하시는 길은 이렇습니다 - 먼저 그 줄을 enabled 0 으로"
-                . " 두고 읽어오신 뒤, 설정 창의 [HTML 직접 수정] 으로 글을 만들고,"
-                . " 그다음 통합문서에서 1 로 바꿔 다시 읽어오세요."
+            body .= ui.Tr("data.candNoBodyTail")
             return body
         }
 
@@ -98,16 +86,17 @@ class CandidateCheck {
     ; ------------------------------------------------------------------------------
     ; 도메인 규칙 - 옛 EditSession 의 편집 메서드에만 있던 것들
     ; ------------------------------------------------------------------------------
-    static NamingProblem(parts) {
+    static NamingProblem(parts, useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
         ; 그룹 ID
         if (parts.HasProp("Groups") && parts.Groups is Array) {
             for row in parts.Groups {
                 gid := Trim(String(row.GroupId))
                 if (gid = "")
                     continue
-                p := CandidateCheck.GroupIdProblem(gid)
+                p := CandidateCheck.GroupIdProblem(gid, ui)
                 if (p != "")
-                    return "emailGroup 시트의 그룹 ID 를 쓸 수 없습니다: " . gid . "`n`n" . p
+                    return ui.Tr("data.candGroupBad", gid, p)
             }
         }
         ; 본문 ID
@@ -116,9 +105,9 @@ class CandidateCheck {
                 bid := Trim(String(row.BodyId))
                 if (bid = "")
                     continue
-                p := CandidateCheck.BodyIdProblem(bid)
+                p := CandidateCheck.BodyIdProblem(bid, ui)
                 if (p != "")
-                    return "bodies 시트의 본문 ID 를 쓸 수 없습니다: " . bid . "`n`n" . p
+                    return ui.Tr("data.candBodyBad", bid, p)
             }
         }
         return ""
@@ -128,24 +117,23 @@ class CandidateCheck {
     ;   그 글자가 있으면 **나눌 때 두 개로 쪼개진다.**
     ; ★ 이메일 모양: 같은 칸에 그룹 이름과 실제 주소를 섞어 쓸 수 있으므로,
     ;   ID 가 주소 모양이면 **어느 쪽인지 구별할 수 없다.**
-    static GroupIdProblem(id) {
+    static GroupIdProblem(id, useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
         gid := Trim(String(id))
         if (InStr(gid, Chr(59)) || InStr(gid, "`t"))
-            return "그룹 ID 에는 세미콜론과 탭을 쓸 수 없습니다."
-                . " 받는 사람 칸이 그 글자로 여러 값을 나누기 때문입니다."
+            return ui.Tr("data.gidSemi")
         if (InStr(gid, ","))
-            return "그룹 ID 에는 쉼표를 쓸 수 없습니다."
-                . " 받는 사람 칸이 그 글자로도 여러 값을 나눕니다."
+            return ui.Tr("data.gidComma")
         if ModelUtil.IsBareEmail(gid)
-            return "그룹 ID 를 이메일 주소 모양으로 지을 수 없습니다."
-                . " 받는 사람 칸에서 주소와 구별되지 않습니다."
+            return ui.Tr("data.gidEmail")
         return ""
     }
 
-    static BodyIdProblem(id) {
+    static BodyIdProblem(id, useLang := 0) {
+        ui := IsObject(useLang) ? useLang : Lang("ko")
         bid := Trim(String(id))
         if (StrCompare(bid, "NONE", false) = 0)
-            return "NONE 은 '본문 없음' 을 뜻하는 예약어입니다. 다른 ID 를 쓰세요."
+            return ui.Tr("data.bidNone")
         return ""
     }
 

@@ -1598,7 +1598,7 @@ class SettingsWindow {
             try {
                 probe.Set(key, val)
             } catch as err {
-                bad.Push(err.Message)
+                bad.Push(this._lang.ErrText(err))
             }
         }
         if (bad.Length > 0) {
@@ -1624,7 +1624,7 @@ class SettingsWindow {
             for key, old in previous {
                 try this._settings.Set(key, old)
             }
-            this._Note(this._lang.Tr("settings.saveFailed", err.Message))
+            this._Note(this._lang.Tr("settings.saveFailed", this._lang.ErrText(err)))
             return
         }
 
@@ -1734,7 +1734,7 @@ class SettingsWindow {
             return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapNoName") }
         res := ""
         try {
-            res := this._repo.CopyLiveSet(dir, mustInclude)
+            res := this._repo.CopyLiveSet(dir, mustInclude, this._lang)
         } catch as err {
             return { Ok: false, Dir: "", Reason: err.Message }
         }
@@ -2108,7 +2108,7 @@ class SettingsWindow {
             willExist := []
             for p in toCreate
                 willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
-            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist)
+            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist, this._lang)
         } catch as err {
             this._Note(this._lang.Tr("settings.checkCrashed", err.Message))
             return
@@ -2336,7 +2336,7 @@ class SettingsWindow {
         ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
         ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
         ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
-        pub := SettingsPublisher({ AppVersion: this._version })
+        pub := SettingsPublisher({ AppVersion: this._version, Lang: this._lang })
         res := pub.Publish(this._dataDir, files, stage
             , () => this._SnapshotLiveWithout(files, justCreated), source, operation)
         if !res.Ok {

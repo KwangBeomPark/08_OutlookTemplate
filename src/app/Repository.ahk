@@ -34,7 +34,9 @@ class Repository {
     ;   매개변수 csvStore 가 전역 클래스 CsvStore 를 가려버린다. 그러면 아래 삼항식의
     ;   CsvStore 가 클래스가 아니라 빈 매개변수로 해석되어 this._csv 가 "" 가 된다.
     ;   (docs/ARCHITECTURE.md §5 의 2번)
-    __New(dataDir, storeImpl := "") {
+    ; useLang: 화면 언어(Lang). 경고 · 불완전 목록 글이 이 언어로 나온다. 안 주면 한국어다.
+    __New(dataDir, storeImpl := "", useLang := 0) {
+        this._lang := IsObject(useLang) ? useLang : Lang("ko")
         this._dataDir := RTrim(dataDir, "\/")
         ; 생략하면 CsvStore 정적 클래스를 그대로 쓴다 (테스트에서는 가짜를 주입할 수 있다)
         this._csv := IsObject(storeImpl) ? storeImpl : CsvStore
@@ -91,7 +93,7 @@ class Repository {
         st := this._ReadAuto()          ; 여기서 던져도 아직 아무것도 바꾸지 않았다
         res := st.Catalog.Validate()
         if (!res.IsValid) {
-            err := Error("설정 검증에 실패해 기존 설정을 유지합니다.`n" . res.Report())
+            err := I18n.Err("data.repReloadInvalid", res.Report())
             err.Validation := res
             throw err
         }
@@ -119,7 +121,7 @@ class Repository {
     ; 고치기 시작한다. EditSession 이 사본을 들고 가므로 저장 전까지 Current 는 그대로다.
     OpenDraft() {
         if (this._current = "")
-            throw Error("아직 설정을 읽지 않았습니다. 먼저 Load() 를 부르십시오.")
+            throw Error("Settings have not been loaded yet. Call Load() first.")
         return EditSession(this._levels, this._menuRows, this._recipients, this._bodies)
     }
 
@@ -154,9 +156,9 @@ class Repository {
     WriteParts(parts, targetDir) {
         dir := RTrim(String(targetDir), " `t\/")
         if (dir = "")
-            throw Error("쓸 폴더가 지정되지 않았습니다.")
+            throw Error("No target folder was given.")
         if !IsObject(parts)
-            throw Error("쓸 설정이 없습니다.")
+            throw Error("There are no settings to write.")
         return this._WriteTables(dir, parts.Levels, parts.Menus, parts.Groups, parts.Bodies)
     }
 
@@ -191,12 +193,14 @@ class Repository {
     ;   **Incomplete 가 비어 있지 않으면 온전한 한 벌이 아니다.** 부르는 쪽이
     ;   그것을 사람에게 말해야 한다 - 조용히 넘어가면 사람은 남았다고 믿고 덮어쓴다.
     ; ==========================================================================
-    CopyLiveSet(targetDir, mustInclude := "") {
+    ; useLang: 화면 언어(Lang). Failed · Incomplete 글이 이 언어로 나온다. 안 주면 생성자의 언어다.
+    CopyLiveSet(targetDir, mustInclude := "", useLang := 0) {
+        ui := IsObject(useLang) ? useLang : this._lang
         dir := RTrim(String(targetDir), " `t\/")
         if (dir = "")
-            throw Error("남길 폴더가 지정되지 않았습니다.")
+            throw Error("No folder to keep the copy in was given.")
         if (this._dataDir = "")
-            throw Error("설정 폴더를 알 수 없습니다.")
+            throw Error("The settings folder is unknown.")
 
         ; 폴더를 못 만들면 던진다. 그물을 아예 못 친다는 뜻이므로 삼키지 않는다.
         if !DirExist(dir)
@@ -212,14 +216,14 @@ class Repository {
         for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate] {
             src := this._dataDir . "\" . cls.TableName
             if (!FileExist(src) || InStr(FileExist(src), "D")) {
-                incomplete.Push(cls.TableName . ": 설정 폴더에 없습니다.")
+                incomplete.Push(ui.Tr("data.repTableMissing", cls.TableName))
                 continue
             }
             try {
                 FileCopy(src, dir . "\" . cls.TableName, true)
                 copied.Push(cls.TableName)
             } catch as err {
-                failed.Push(cls.TableName . ": " . err.Message)
+                failed.Push(cls.TableName . ": " . ui.ErrText(err))
             }
         }
 
@@ -230,7 +234,7 @@ class Repository {
                 DirCopy(src, dir . "\bodies", true)
                 copied.Push("bodies\")
             } catch as err {
-                failed.Push("bodies\: " . err.Message)
+                failed.Push("bodies\: " . ui.ErrText(err))
             }
             seen["bodies\"] := true
         }
@@ -239,7 +243,7 @@ class Repository {
         ; "templates\emailBody01.html" 같은 이름이 아직 남아 있다.
         names := this._LiveBodyFileNames(&listFromDisk)
         if !listFromDisk
-            incomplete.Push("bodies 표를 읽을 수 없어 bodies\ 밖의 본문은 확인하지 못했습니다.")
+            incomplete.Push(ui.Tr("data.repBodiesUnreadable"))
         ; ★★ mustInclude 는 **하나든 여럿이든** 받는다.
         ;
         ;    전에는 글자 하나만 받았다. 그런데 스냅샷 복원은 본문 **여럿**을 한꺼번에
@@ -279,7 +283,7 @@ class Repository {
                 FileCopy(src, dir . "\" . rel, true)
                 copied.Push(rel)
             } catch as err {
-                failed.Push(rel . ": " . err.Message)
+                failed.Push(rel . ": " . ui.ErrText(err))
             }
         }
 
@@ -344,7 +348,7 @@ class Repository {
     _WriteTables(targetDir, lvls, menus, grps, bods) {
         dir := RTrim(targetDir, "\/")
         if (dir = "")
-            throw Error("저장할 폴더가 지정되지 않았습니다.")
+            throw Error("No folder to save into was given.")
 
         jobs := [
             [ApprovalLevel, lvls],
@@ -380,7 +384,7 @@ class Repository {
             try {
                 this._csv.WriteTable(job.Path, job.Headers, job.Maps)
             } catch as err {
-                e := Error("설정 파일을 쓰는 중에 막혔습니다.`n`n" . job.Path . "`n" . err.Message)
+                e := I18n.Err("data.repWriteBlocked", job.Path, this._lang.ErrText(err))
                 e.Written := written.Clone()
                 e.Pending := prepared.Length - written.Length
                 throw e
@@ -405,14 +409,7 @@ class Repository {
         missing := ""
         for name in this.MissingTables()
             missing .= "`n    " . name
-        throw Error("설정 파일을 찾지 못했습니다.`n`n"
-            . "표 네 장이 다 있어야 합니다. 없는 것:" . missing . "`n`n"
-            . "폴더: " . this._dataDir . "`n`n"
-            . "옛 쉼표 형식(.csv)은 더 이상 읽지 않습니다. 탭으로 나눈 .tsv 로 바꿔 주세요.`n`n"
-            . "★ 폴더에 menus.tsv · emailGroup_default.tsv 처럼 **옛 이름**의 표가 보이면,"
-            . " 앱이 이름을 바꾸려다 막힌 것입니다. 엑셀에서 그 파일을 열어 두셨다면"
-            . " 닫고 앱을 다시 실행해 주세요. 그 파일이 지금 쓰시는 설정입니다 -"
-            . " **지우지 마십시오.**")
+        throw I18n.Err("data.repNoSettings", missing, this._dataDir)
     }
 
     ; 후보 상태를 한꺼번에 반영한다. 반드시 후보가 완성된 뒤에만 부른다.
@@ -455,17 +452,17 @@ class Repository {
         SplitPath(path, &fileName)
         if !FileExist(path) {
             if mustExist
-                throw Error("필수 파일이 없습니다: " . path)
-            warnings.Push(fileName . " 이(가) 없어 빈 목록으로 읽었습니다.")
+                throw I18n.Err("data.repMissingRequired", path)
+            warnings.Push(this._lang.Tr("data.repEmptyList", fileName))
             return []
         }
         table := this._csv.ReadTable(path)
         res := RowMapper.HydrateAll(cls, table)
         if (res.Errors.Length > 0) {
-            text := fileName . " 을(를) 읽지 못했습니다:"
+            lines := ""
             for msg in res.Errors
-                text .= "`n  " . msg
-            throw Error(text)
+                lines .= "`n  " . msg
+            throw I18n.Err("data.repReadFail", fileName, lines)
         }
         return res.Rows
     }

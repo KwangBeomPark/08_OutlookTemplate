@@ -14,6 +14,14 @@
 
 #Include TestHarness.ahk
 #Include ..\src\infra\CsvStore.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\infra\FileHasher.ahk
 ; ★ 여기서 쓰지는 않지만 포함해야 한다. WorkbookService.__New 의 기본값이
 ;   ExcelBridge() 라서, 없으면 불러 보지도 않은 채 "할당되지 않은 변수" 경고가 난다.
