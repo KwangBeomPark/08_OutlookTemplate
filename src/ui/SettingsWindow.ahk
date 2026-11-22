@@ -282,6 +282,7 @@ class SettingsWindow {
     ; 예/아니요 질문에 대신 답하는 자리. 테스트만 채운다 (MGR-22).
     ; (text, title) -> true(예) / false(아니요)
     _confirm := ""
+    _choose := ""
 
     _gui := ""
     _tab := ""
@@ -323,12 +324,14 @@ class SettingsWindow {
         return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose }
+    ;   Confirm · Choose: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
         this._lang := (deps.HasProp("Lang") && IsObject(deps.Lang)) ? deps.Lang : SettingsWindow.PickLang()
         this._notify := deps.HasProp("Notify") ? deps.Notify : ""
         this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
+        this._choose := deps.HasProp("Choose") ? deps.Choose : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
         this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
@@ -1885,14 +1888,29 @@ class SettingsWindow {
     ; 번역한 단추를 가진 질문 창 (모달). 돌려주는 값은 누른 단추의 번호(1부터).
     ;   defaultIdx : 처음 초점 · Enter 가 누르는 단추
     ;   cancelIdx  : Esc · X 로 닫으면 돌려줄 번호
+    ;   테스트는 _choose 를 주입해 창 없이 번호를 고른다 (Esc · X 를 흉내 내려면 cancelIdx 를 돌려준다).
+    ;
+    ; ★ 주인 창은 **지금 앞에 있는 이 앱의 창**이다 (HTML 편집 창에서 물으면 편집 창).
+    ;   설정 창으로 고정하면 편집 창은 질문이 떠 있는 동안에도 고치거나 닫을 수 있었다.
+    ; ★ 주인 창 잠금은 finally 에서 푼다 - 질문 창이 뜨는 순간 닫혀 예외가 나도 잠긴 채 남지 않는다.
     _AskButtons(text, title, labels, defaultIdx := 1, cancelIdx := 0) {
+        if IsObject(this._choose)
+            return this._choose.Call(text, title, labels, defaultIdx, cancelIdx)
         res := { v: cancelIdx }
-        hasOwner := IsObject(this._gui)
-        g := Gui((hasOwner ? "+Owner" . this._gui.Hwnd . " " : "") . "-MinimizeBox -MaximizeBox", title)
+        ownerHwnd := this._DialogOwner()
+        g := Gui((ownerHwnd ? "+Owner" . ownerHwnd . " " : "") . "-MinimizeBox -MaximizeBox", title)
         g.SetFont("s9", "Segoe UI")
         tc := g.Add("Text", "x20 y16 w460", text)       ; 높이를 주지 않으면 줄바꿈만큼 자란다
         px := 0, py := 0, pw := 0, ph := 0
         tc.GetPos(&px, &py, &pw, &ph)
+        ; ★ 글이 화면의 절반을 넘으면 (빠진 본문 파일 120개 등) 단추가 화면 밖으로 밀린다 -
+        ;   그때는 높이를 정한 읽기 전용 칸에 넣고 스크롤하게 한다.
+        maxH := Floor(A_ScreenHeight / 2)
+        if (ph > maxH) {
+            tc.Visible := false
+            g.Add("Edit", "x20 y16 w460 h" . maxH . " ReadOnly VScroll -WantReturn", text)
+            ph := maxH
+        }
         by := 16 + ph + 20
         bw := 100
         total := labels.Length * bw + (labels.Length - 1) * 8
@@ -1907,16 +1925,33 @@ class SettingsWindow {
         }
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
-        if hasOwner
-            this._gui.Opt("+Disabled")
-        g.Show("w500 h" . (by + 50))
-        try btns[defaultIdx].Focus()
-        WinWaitClose("ahk_id " . g.Hwnd)
-        if hasOwner {
-            this._gui.Opt("-Disabled")
-            try WinActivate("ahk_id " . this._gui.Hwnd)
+        dlgHwnd := g.Hwnd                     ; 보이기 전에 받아 둔다 (뜨자마자 닫히면 g.Hwnd 가 예외다)
+        if ownerHwnd
+            try WinSetEnabled(0, "ahk_id " . ownerHwnd)
+        try {
+            g.Show("w500 h" . (by + 50))
+            try btns[defaultIdx].Focus()
+            WinWaitClose("ahk_id " . dlgHwnd)
+        } finally {
+            if ownerHwnd {
+                try WinSetEnabled(1, "ahk_id " . ownerHwnd)
+                try WinActivate("ahk_id " . ownerHwnd)
+            }
         }
         return res.v
+    }
+
+    ; 질문 창의 주인: 앞에 있는 창이 이 앱의 창이면 그 창, 아니면 설정 창 (없으면 0).
+    _DialogOwner() {
+        activeHwnd := 0
+        try activeHwnd := WinExist("A")
+        if activeHwnd {
+            try {
+                if (WinGetPID("ahk_id " . activeHwnd) = DllCall("GetCurrentProcessId", "UInt"))
+                    return activeHwnd
+            }
+        }
+        return IsObject(this._gui) ? this._gui.Hwnd : 0
     }
 
     _Picker(res, dlg, n) {

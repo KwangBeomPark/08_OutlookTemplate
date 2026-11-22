@@ -611,6 +611,39 @@ CaseSummaryFitsAtMinWidth() {
 }
 T.Case("★ 최소 창 폭에서 요약 두 줄이 다 보인다 (글 높이를 재서 칸을 키운다)", "F-235", CaseSummaryFitsAtMinWidth)
 
+; ★ 위 시험의 실제 요약은 최소 폭에서 30px 이라 칸을 40px 로 고정해도 통과했다 (P1 2라운드 리뷰).
+;   여기서는 40px 을 넘는 글을 넣어 칸이 글 높이를 따라가는지, 표가 그 아래로 내려가는지 본다.
+CaseSummaryGrowsWithTallText() {
+    win := MakePreview("pl")
+    try {
+        tall := ""
+        loop 6
+            tall .= (tall = "" ? "" : "`n") . "Poziomy zatwierdzania: 3 · Menu 1. poziomu: 24 · Kontakty: 13 · " . A_Index
+        win._summary := { Text: tall, Line2: "" }
+        win._Layout(820, 480)
+        sx := 0, sy := 0, sw := 0, sh := 0
+        lx := 0, ly := 0, lw := 0, lh := 0
+        win._summaryTxt.GetPos(&sx, &sy, &sw, &sh)
+        win._lv.GetPos(&lx, &ly, &lw, &lh)
+        need := PreviewWindow._TextHeight(tall, sw)
+        T.True(need > 40, "시험 글이 40px 을 넘지 않아 시험이 되지 않습니다: " . need)
+        T.True(sh >= need, "★ 요약 칸(" . sh . "px)이 글 높이(" . need . "px)를 따라가지 않습니다")
+        T.True(ly >= sy + sh, "★ 표(y=" . ly . ")가 요약 칸(끝 " . (sy + sh) . ")을 가립니다")
+    } finally {
+        win.Close()
+    }
+}
+T.Case("★ 요약 글이 길면 칸이 커지고 표가 내려간다", "F-235", CaseSummaryGrowsWithTallText)
+
+; 글 높이 캐시는 창 크기를 끌어도 한없이 자라지 않는다
+CaseHeightCacheIsBounded() {
+    loop PreviewWindow.HeightCacheMax + 20
+        PreviewWindow._TextHeight("x", 200 + A_Index)
+    T.True(PreviewWindow._heightCache.Count <= PreviewWindow.HeightCacheMax
+        , "★ 글 높이 캐시가 " . PreviewWindow._heightCache.Count . "칸으로 자랐습니다")
+}
+T.Case("글 높이 캐시는 정한 수를 넘지 않는다", "F-235", CaseHeightCacheIsBounded)
+
 ; 검증 오류 · 경고 건수는 0 이어도 요약에 있다 (예전에는 버튼에 늘 "오류 0 / 경고 0" 으로 보였다)
 CaseZeroValidationCountsShown() {
     for code in I18n.Codes {

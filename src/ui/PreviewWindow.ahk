@@ -285,6 +285,7 @@ class PreviewWindow {
 
     ; 글 높이(px): 숨긴 창에 같은 글꼴로 놓고 폭에 맞춰 줄바꿈된 높이를 잰다. 같은 (글, 폭)은 한 번만 잰다.
     static _heightCache := Map()
+    static HeightCacheMax := 64
     static _TextHeight(text, width) {
         cacheKey := width . "|" . text
         if PreviewWindow._heightCache.Has(cacheKey)
@@ -295,6 +296,9 @@ class PreviewWindow {
         mx := 0, my := 0, mw := 0, mh := 0
         mc.GetPos(&mx, &my, &mw, &mh)
         mg.Destroy()
+        ; 창 크기를 끌어 바꾸면 폭마다 한 칸씩 쌓인다 - 일정 수를 넘으면 비우고 다시 잰다
+        if (PreviewWindow._heightCache.Count >= PreviewWindow.HeightCacheMax)
+            PreviewWindow._heightCache := Map()
         PreviewWindow._heightCache[cacheKey] := mh
         return mh
     }

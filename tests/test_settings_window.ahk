@@ -839,6 +839,51 @@ CaseCloseAsksWhenSettingsUnsaved() {
 }
 T.Case("★ 저장하지 않은 설정이 있으면 닫기 전에 묻는다", "MGR-32", CaseCloseAsksWhenSettingsUnsaved)
 
+; ★ 닫기 질문의 답이 실제로 하는 일: 예 = 저장하고 닫기, 아니요 = 버리고 닫기, Esc · X = 닫지 않기.
+;   소스 글자만 보면 취소 번호를 3 -> 2 로 바꿔 Esc 가 "버림" 이 되어도 통과했다 (P1 2라운드 리뷰).
+;   pick = 0 이면 질문 창이 Esc · X 로 닫힌 것처럼 cancelIdx 를 돌려준다.
+CaseCloseAnswersDoWhatTheySay() {
+    for pick in [0, 1, 2] {
+        choice := pick
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        st := SettingsStore(dir . "\settings.ini")
+        st.Load()
+        before := st.Get("CcToBodyTabs")
+        asked := []
+        mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, Composer: "", OnApplied: ""
+            , Choose: (text, title, labels, defIdx, cancelIdx) => (asked.Push({ Labels: labels, Cancel: cancelIdx })
+                , choice = 0 ? cancelIdx : choice) })
+        try {
+            mw.Show(false)
+            mw._setCtrls["CcToBodyTabs"].Value := (before = 5) ? "6" : "5"
+            mw._UpdateSaveButton()
+            T.True(mw.SettingsDirty, "준비가 잘못됐습니다")
+            edited := mw._setCtrls["CcToBodyTabs"].Value
+            kept := mw._OnClose()
+            T.Equal(asked.Length, 1, "닫기 전에 한 번 묻지 않았습니다")
+            q := asked[1]
+            T.Equal(q.Labels.Length, 3, "저장 · 버림 · 취소 세 단추가 아닙니다")
+            T.Equal(q.Labels[q.Cancel], mw._lang.Tr("settings.btnCancel"), "★ Esc · X 가 [취소] 가 아닌 단추로 처리됩니다")
+            if (choice = 0) {
+                T.True(kept = true, "★ Esc · X 로 닫았는데 창이 닫혔습니다")
+                T.True(mw.IsOpen && mw.SettingsDirty, "★ Esc · X 로 닫았는데 고친 값이 사라졌습니다")
+                T.Equal(st.Get("CcToBodyTabs"), before, "★ Esc · X 로 닫았는데 저장했습니다")
+            } else if (choice = 1) {
+                T.False(mw.IsOpen, "[예] 인데 창이 남았습니다")
+                T.Equal(String(st.Get("CcToBodyTabs")), edited, "★ [예] 인데 저장하지 않았습니다")
+            } else {
+                T.False(mw.IsOpen, "[아니요] 인데 창이 남았습니다")
+                T.Equal(st.Get("CcToBodyTabs"), before, "★ [아니요] 인데 저장했습니다")
+            }
+        } finally {
+            mw.Destroy()
+        }
+    }
+}
+T.Case("★ 닫기 질문: 예 = 저장, 아니요 = 버림, Esc · X = 닫지 않음", "MGR-32", CaseCloseAnswersDoWhatTheySay)
+
 CaseExcelReloadShowsDiff() {
     ; 엑셀이 한 일을 사용자가 보기 전에 TableDiff 가 정확히 짚어야 한다.
     dir := NewDataDir()
