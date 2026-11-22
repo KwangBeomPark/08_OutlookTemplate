@@ -834,7 +834,8 @@ T.Case("★ 발행 뒤에도 저장하지 않은 이 PC 설정은 남는다", "M
 CaseCloseAsksWhenSettingsUnsaved() {
     body := FuncBody(MgrCode(), "_OnClose(")
     T.Contains(body, "SettingsDirty", "★ 저장하지 않은 설정이 있어도 묻지 않고 닫습니다")
-    T.Contains(body, "YesNoCancel", "저장 · 버림 · 취소를 고를 수 없습니다")
+    T.Contains(body, "settings.btnCancel", "저장 · 버림 · 취소를 고를 수 없습니다")
+    T.False(InStr(body, "MsgBox(") > 0, "★ 닫기 질문이 Windows 언어 단추의 MsgBox 로 돌아갔습니다")
 }
 T.Case("★ 저장하지 않은 설정이 있으면 닫기 전에 묻는다", "MGR-32", CaseCloseAsksWhenSettingsUnsaved)
 
@@ -2334,51 +2335,163 @@ CaseFixedWidthLabelsFitEveryLanguage() {
     stepW := SettingsWindow.ColAction - (SettingsWindow.ColStep + SettingsWindow.Indent) - 28
     ka := SettingsWindow.ColAction + SettingsWindow.Indent
     kw := SettingsWindow.ColRule - ka - 12
+    realPath := "C:\Users\someone\AppData\Local\Outlook Template\UserSetting\bodies\approval_body.html"
     for code in ["ko", "en", "pl"] {
         tr := Lang(code)
-        ; [글 키, 폭, 글꼴, 여백]
-        checks := [["settings.step1", stepW, "s9", 4], ["settings.step2", stepW, "s9", 4], ["settings.step3", stepW, "s9", 4]
-            , ["settings.step4", stepW, "s9", 4], ["settings.step5", stepW, "s9", 4], ["settings.step6", stepW, "s9", 4]
-            , ["settings.step7", stepW, "s9", 4]
-            , ["settings.step1Note", kw - 160, "s8", 4], ["settings.step5Note", kw - 94, "s8", 4]
-            , ["settings.stepPasteEnter", kw, "s8", 4], ["settings.step6Note", kw, "s8", 4]
-            , ["settings.restoreClipCheck", kw, "s9", 24]
-            , ["settings.menuIntro", 900, "s8", 4], ["settings.saveHint", 910, "s8", 4]
-            , ["settings.presetHint", 520 * 2, "s8", 4]
-            , ["settings.levelPicker", 115, "s9", 4]
-            , ["settings.hdrStep", SettingsWindow.ColAction - 25, "s9 bold", 8]
-            , ["settings.hdrKeyValue", SettingsWindow.ColRule - SettingsWindow.ColAction, "s9 bold", 8]
-            , ["settings.hdrWait", 935 - SettingsWindow.ColRule, "s9 bold", 8]
-            , ["settings.grpMembers", 590, "s9 bold", 4], ["settings.backupTitle", 630, "s9 bold", 4]
-            , ["settings.sectionForward", 630, "s9 bold", 4]
-            , ["settings.editNewFile", 800, "s9", 4]]
+        ; [글 키, 폭, 글꼴, 여백, {1} 로 넣을 글]. 글꼴은 실제 컨트롤과 같게 적는다
+        ;   (SetFont: 안내 · 메모 s8, 단계 이름 · 확인란 · 라벨 s9, 머리글 · 구역 제목 s9 bold)
+        checks := [["settings.step1", stepW, "s9", 4, ""], ["settings.step2", stepW, "s9", 4, ""]
+            , ["settings.step3", stepW, "s9", 4, ""], ["settings.step4", stepW, "s9", 4, ""]
+            , ["settings.step5", stepW, "s9", 4, ""], ["settings.step6", stepW, "s9", 4, ""]
+            , ["settings.step7", stepW, "s9", 4, ""]
+            , ["settings.step1Note", kw - 160, "s8", 4, ""], ["settings.step5Note", kw - 94, "s8", 4, ""]
+            , ["settings.stepPasteEnter", kw, "s9", 4, ""], ["settings.step6Note", kw, "s9", 4, ""]
+            , ["settings.restoreClipCheck", kw, "s9", 24, ""]
+            , ["settings.menuIntro", 900, "s8", 4, ""]
+            , ["settings.saveHint", 910, "s8", 4, tr.Tr("settings.btnSaveSettings")]
+            , ["settings.levelPicker", 115, "s9", 4, ""]
+            , ["settings.hdrStep", SettingsWindow.ColAction - 25, "s9 bold", 8, ""]
+            , ["settings.hdrKeyValue", SettingsWindow.ColRule - SettingsWindow.ColAction, "s9 bold", 8, ""]
+            , ["settings.hdrWait", 935 - SettingsWindow.ColRule, "s9 bold", 8, ""]
+            , ["settings.grpMembers", 590, "s9 bold", 4, ""], ["settings.backupTitle", 630, "s9 bold", 4, ""]
+            , ["settings.sectionForward", 630, "s9 bold", 4, ""]
+            , ["settings.editNewFile", 800, "s9", 4, realPath]
+            , ["settings.fieldTimingPreset", 170, "s9", 4, ""]]
+        for key in ["ForwardOpenMs", "ToPasteMs", "ToCommitMs", "CcTabMs", "CcPasteMs", "CcCommitMs"
+            , "BodyTabMs", "BodyReadyMs", "BodyPasteMs", "ClipboardRestoreMs"]
+            checks.Push(["settings.field" . key, 190, "s9", 4, ""])
         for c in checks {
-            txt := tr.Tr(c[1], "C:\Users\someone\AppData\Local\Outlook Template\UserSetting\bodies\body.html")
-            if (c[1] = "settings.editNewFile")
-                txt := tr.Tr(c[1], "")
-            need := MeasureTextWidth(txt, c[3]) + c[4]
+            need := MeasureTextWidth(tr.Tr(c[1], c[5]), c[3]) + c[4]
             if (need > c[2])
                 tooWide.Push(code . ": " . c[1] . " " . need . "px > " . c[2] . "px")
         }
-        ; ListView 머리글 (열 폭은 소스의 값)
-        for c in [["settings.colNo", 46], ["settings.colGroupId", 170], ["settings.colCount", 60], ["settings.colUsed", 60]
-            , ["settings.colEmail", 250], ["settings.colName", 130], ["settings.colNote", 140], ["settings.colState", 55]
-            , ["settings.colBodyId", 80], ["settings.colFile", 140], ["settings.colFileState", 85]] {
-            need := MeasureTextWidth(tr.Tr(c[1])) + 16
-            if (need > c[2])
-                tooWide.Push(code . ": 머리글 " . c[1] . " " . need . "px > " . c[2] . "px")
+        ; 두 줄까지 허용하는 안내: 높이가 자리 안에 들어가는가 (자리 = 다음 컨트롤까지)
+        ;   프리셋 안내 w520 y88 -> 머리줄 y118 (30px), 메뉴 · 그룹 · 본문 탭 하단 안내는 아래에 컨트롤이 없다
+        for c in [["settings.presetHint", 520, 30, ""]] {
+            hh := MeasureTextHeight(tr.Tr(c[1]), "s8", c[2])
+            if (hh > c[3])
+                tooWide.Push(code . ": " . c[1] . " 높이 " . hh . "px > " . c[3] . "px")
         }
-        ; 본문 목록 '파일' 칸의 글 (✔ 3.2KB · ⚠ 없음 · ⚠ 비어 있음)
-        for kind in [[false, 0, false], [true, 0, false], [true, 3277, false]] {
-            txt := SettingsWindow.FileStateText(kind[1], kind[2], kind[3], tr)
-            need := MeasureTextWidth(txt) + 16
-            if (need > 85)
-                tooWide.Push(code . ": 파일 칸 [" . txt . "] " . need . "px > 85px")
+        ; 질문 창(복원 고르기)의 안내문: 전체 폭 580 에서 5줄 이하
+        ph := MeasureTextHeight(tr.Tr("settings.restorePick"), "s9", 580)
+        if (ph > 5 * 20)
+            tooWide.Push(code . ": settings.restorePick 높이 " . ph . "px 가 너무 큽니다")
+
+        ; ListView 머리글: 진짜 컨트롤의 열 폭(LVM_GETCOLUMNWIDTH)을 읽어 가장 좁은 열까지 본다.
+        ;   (메뉴 목록의 2번째 이후 열은 AutoHdr 라 머리글에 맞게 자란다)
+        mw := OpenLangWindow(code)
+        try {
+            for pair in [[mw._lvGroup, "group", 3], [mw._lvMember, "member", 4], [mw._lvBody, "body", 6], [mw._lvMenu, "menu", 1]] {
+                lvc := pair[1]
+                loop pair[3] {
+                    hdr := lvc.GetText(0, A_Index)
+                    colW := SendMessage(0x101D, A_Index - 1, 0, lvc.Hwnd)
+                    if (MeasureTextWidth(hdr) + 16 > colW)
+                        tooWide.Push(code . ": " . pair[2] . " 목록 머리글 [" . hdr . "] " . (MeasureTextWidth(hdr) + 16) . "px > 열 " . colW . "px")
+                }
+            }
+            ; 본문 목록 '파일' 칸 (4번째 열)의 글: 없음 · 비어 있음 · 크기
+            colW := SendMessage(0x101D, 3, 0, mw._lvBody.Hwnd)
+            for kind in [[false, 0, false], [true, 0, false], [true, 3277, false]] {
+                txt := SettingsWindow.FileStateText(kind[1], kind[2], kind[3], tr)
+                if (MeasureTextWidth(txt) + 16 > colW)
+                    tooWide.Push(code . ": 파일 칸 [" . txt . "] > 열 " . colW . "px")
+            }
+        } finally {
+            mw.Destroy()
         }
     }
     T.Equal(tooWide.Length, 0, "★ 글자가 칸보다 넓습니다:`n" . T.Join(tooWide, "`n"))
 }
 T.Case("★ 고정 폭 머리글 · 단계 이름 · 한 줄 안내에 ko · en · pl 글자가 들어간다", "I18N-P1", CaseFixedWidthLabelsFitEveryLanguage)
+
+; 글 높이(px): 폭에 맞춰 줄바꿈된 높이 (Text 는 h 를 안 주면 자란다)
+MeasureTextHeight(text, font, width) {
+    g := Gui("-Caption")
+    g.SetFont(font, "Segoe UI")
+    ctl := g.Add("Text", "x0 y0 w" . width, text)
+    px := 0, py := 0, pw := 0, ph := 0
+    ctl.GetPos(&px, &py, &pw, &ph)
+    g.Destroy()
+    return ph
+}
+
+; 글자 표 · 화면에 한글이 없다 (사용자 자료 제외): 동작 이름 · 칸 이름
+CaseActionAndFieldNamesTranslated() {
+    pl := Lang("pl"), en := Lang("en")
+    T.Equal(ActionRegistry.DisplayName("forward", pl), "Przekaż")
+    T.Equal(ActionRegistry.DisplayName("", en), "Forward")
+    T.Equal(ActionRegistry.DisplayName("OpenUrl", pl), "Otwórz URL")
+    T.Equal(ActionRegistry.DisplayName("pastesnippet", en), "Insert snippet")
+    T.Equal(ActionRegistry.DisplayName("runcommand", pl), "Uruchom polecenie")
+    T.Equal(ActionRegistry.DisplayName("forward"), "전달", "언어를 안 주면 한국어입니다")
+    T.Equal(ActionRegistry.DisplayName("forward", Lang("ko")), "전달")
+    T.Equal(ActionRegistry.DisplayName("무언가새로운것", pl), "무언가새로운것", "모르는 동작은 이름 그대로")
+
+    ; 메뉴 표의 동작 칸
+    ps := Fx.StandardParts()
+    ps.Menus.Push(Fx.Act("1", "Tools", "Insert Template", "pastesnippet", "", "BODY1"))
+    rows := SettingsWindow.BuildMenuTable(EditSession(ps.Levels, ps.Menus, ps.Groups, ps.Bodies), "1", pl)
+    tool := FindRow(rows, "Tools", "Insert Template")
+    T.Equal(tool.Action, "Wstaw fragment")
+
+    ; [일반] 탭: 칸 이름 · 단계 대기 이름이 글자 표에서 온다
+    for code in ["en", "pl"] {
+        mw := OpenLangWindow(code)
+        try {
+            allText := ""
+            for hwnd, ctl in mw._gui {
+                if (ctl.Type = "Text")
+                    allText .= ctl.Text . "|"
+            }
+            T.False(HangulIn(allText), "★ " . code . " 창의 Text 컨트롤에 한글이 남았습니다: " . allText)
+            T.Contains(allText, Lang(code).Tr("settings.fieldTimingPreset"))
+            T.Contains(allText, Lang(code).Tr("settings.fieldBodyReadyMs"))
+        } finally {
+            mw.Destroy()
+        }
+    }
+    ko := OpenLangWindow("ko")
+    try {
+        allText := ""
+        for hwnd, ctl in ko._gui {
+            if (ctl.Type = "Text")
+                allText .= ctl.Text . "|"
+        }
+        ; ko 는 스키마의 글자와 같다
+        for key in ["ForwardOpenMs", "ToPasteMs", "ToCommitMs", "CcTabMs", "BodyReadyMs", "ClipboardRestoreMs"]
+            T.Contains(allText, SettingsStore.Describe(key).short, "★ ko 칸 이름이 스키마와 다릅니다: " . key)
+        T.Contains(allText, SettingsStore.Describe("TimingPreset").label)
+    } finally {
+        ko.Destroy()
+    }
+}
+T.Case("★ 동작 이름 · [일반] 탭 칸 이름이 화면 언어로 나온다 (한글이 남지 않는다)", "I18N-P1", CaseActionAndFieldNamesTranslated)
+
+; 예/아니요 질문은 MsgBox(Windows 언어 단추)가 아니라 번역한 단추의 창이다
+CaseYesNoUsesTranslatedButtons() {
+    code := MgrCode()
+    T.False(InStr(code, "YesNo") > 0, "★ Windows 언어 단추의 MsgBox YesNo 가 남아 있습니다")
+    T.Contains(FuncBody(code, "_Ask(text, title"), "_AskButtons(")
+    T.Contains(FuncBody(code, "_Ask(text, title"), "this._confirm.Call(", "시험이 답을 끼워 넣는 자리가 없어졌습니다")
+    T.Contains(FuncBody(code, "_AskChoice("), "Prompt:", "복원 안내문을 전체 폭 Prompt 로 놓지 않습니다")
+    T.False(InStr(FuncBody(code, "_AskChoice("), "Label: prompt") > 0, "★ 안내문을 80px 라벨에 넣었습니다")
+    for c in ["ko", "en", "pl"] {
+        yes := Lang(c).Tr("settings.btnYes"), no := Lang(c).Tr("settings.btnNo")
+        T.True(yes != no && yes != "" && no != "")
+    }
+    ; 질문 안내문에 적은 단추 이름 = 창의 단추 글자 (영어 · 폴란드어)
+    T.Contains(Lang("pl").Tr("settings.snapFailed", "x"), "[" . Lang("pl").Tr("settings.btnYes") . "]")
+    T.Contains(Lang("pl").Tr("settings.snapFailed", "x"), "[" . Lang("pl").Tr("settings.btnNo") . "]")
+    T.Contains(Lang("en").Tr("settings.legacyAsk", "a", "b"), "[" . Lang("en").Tr("settings.btnYes") . "]")
+    T.Contains(Lang("ko").Tr("settings.legacyAsk", "a", "b"), "[" . Lang("ko").Tr("settings.btnYes") . "]")
+    ; 질문 단추는 100px 안
+    for c in ["ko", "en", "pl"] {
+        for key in ["settings.btnYes", "settings.btnNo", "settings.btnCancel"]
+            T.True(MeasureTextWidth(Lang(c).Tr(key)) + 20 <= 100, c . ": " . key . " 이 질문 단추에 안 들어갑니다")
+    }
+}
+T.Case("★ 예/아니요 질문은 번역한 단추의 창이다", "I18N-P1", CaseYesNoUsesTranslatedButtons)
 
 CloseOpenWindows()
 ExitApp T.Summary()

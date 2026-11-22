@@ -1,4 +1,4 @@
-﻿#Requires AutoHotkey v2.0
+#Requires AutoHotkey v2.0
 
 ; ==============================================================================
 ; test_entrypoint.ahk - 조립 루트(src/OutlookTemplate.ahk)의 배선 계약 검증
@@ -890,6 +890,20 @@ CaseAppLangReachesTrayAndWindow() {
         , "★ MenuPresenter 에 화면 언어를 넘기지 않습니다 (트레이가 한국어로 고정됩니다)")
     T.Contains(StripCommentLines(FuncBody("ShowUpdateWindow")), "Lang: AppLang"
         , "★ 정보 · 업데이트 창에 화면 언어를 넘기지 않습니다")
+    ; 설정 창(세 곳: 엔진 조립 · 시작 실패 때 · --manager)과 미리보기 창도 같은 화면 언어를 받는다
+    mgrCalls := 0, withLang := 0
+    srcAll := StripCommentLines(RootSource)
+    pos := 1
+    while RegExMatch(srcAll, "s)SettingsWindow\(\{(.*?)\}\)", &mm, pos) {
+        mgrCalls += 1
+        if InStr(mm[1], "Lang: AppLang")
+            withLang += 1
+        pos := mm.Pos + mm.Len
+    }
+    T.Equal(mgrCalls, 3, "SettingsWindow 생성이 세 곳이 아닙니다")
+    T.Equal(withLang, mgrCalls, "★ 설정 창에 화면 언어를 넘기지 않는 생성이 있습니다")
+    T.Contains(StripCommentLines(FuncBody("ShowPreviewWindow")), "PreviewWindow(cat, AppSettings, AppLang)"
+        , "★ 미리보기 창에 화면 언어를 넘기지 않습니다")
     T.Contains(StripCommentLines(FuncBody("UpdateTrayLabel")), "AppLang"
         , "★ 트레이 업데이트 글자가 화면 언어를 쓰지 않습니다")
     T.Contains(StripCommentLines(FuncBody("InstallBlocker")), "AppLang.Tr("

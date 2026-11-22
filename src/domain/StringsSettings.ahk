@@ -759,7 +759,79 @@ class StringsSettings {
         ["settings.closeTitle"
             , "설정"
             , "Settings"
-            , "Ustawienia"]
+            , "Ustawienia"],
+        ["settings.btnYes"
+            , "예"
+            , "Yes"
+            , "Tak"],
+        ["settings.btnNo"
+            , "아니요"
+            , "No"
+            , "Nie"],
+
+        ; --- 동작 이름 (ActionRegistry.DisplayName 이 화면 언어로 쓴다. 저장되는 이름 forward 등은 그대로다) ---
+        ["action.forward"
+            , "전달"
+            , "Forward"
+            , "Przekaż"],
+        ["action.pastesnippet"
+            , "상용구 삽입"
+            , "Insert snippet"
+            , "Wstaw fragment"],
+        ["action.openurl"
+            , "URL 열기"
+            , "Open URL"
+            , "Otwórz URL"],
+        ["action.runcommand"
+            , "명령 실행"
+            , "Run command"
+            , "Uruchom polecenie"],
+
+        ; --- [일반] 탭 칸 이름 (SettingsStore 스키마의 label/short 를 화면에서 바꿔 쓴다. 스키마는 언어를 모른다) ---
+        ["settings.fieldTimingPreset"
+            , "입력 속도"
+            , "Input speed"
+            , "Szybkość wprowadzania"],
+        ["settings.fieldForwardOpenMs"
+            , "창 열림"
+            , "Window open"
+            , "Otwarcie okna"],
+        ["settings.fieldToPasteMs"
+            , "붙여넣기 전"
+            , "Before paste"
+            , "Przed wklejeniem"],
+        ["settings.fieldToCommitMs"
+            , "붙여넣기 · Enter 뒤"
+            , "After paste · Enter"
+            , "Po wklejeniu · Enter"],
+        ["settings.fieldCcTabMs"
+            , "이동 후"
+            , "After move"
+            , "Po przejściu"],
+        ["settings.fieldCcPasteMs"
+            , "붙여넣기 전"
+            , "Before paste"
+            , "Przed wklejeniem"],
+        ["settings.fieldCcCommitMs"
+            , "붙여넣기 · Enter 뒤"
+            , "After paste · Enter"
+            , "Po wklejeniu · Enter"],
+        ["settings.fieldBodyTabMs"
+            , "Tab 한 번마다"
+            , "Per Tab press"
+            , "Na każdy Tab"],
+        ["settings.fieldBodyReadyMs"
+            , "본문 칸 준비"
+            , "Body field ready"
+            , "Gotowość pola treści"],
+        ["settings.fieldBodyPasteMs"
+            , "붙여넣기 전"
+            , "Before paste"
+            , "Przed wklejeniem"],
+        ["settings.fieldClipboardRestoreMs"
+            , "되돌리기 전"
+            , "Before restore"
+            , "Przed przywróceniem"]
     ]
 
     ; 한 줄(선언)이 너무 길면 AutoHotkey 가 받지 않는다 ("Declaration too long").

@@ -19,7 +19,7 @@ class PreviewWindow {
     ; 경고 표시. ★ 번역하지 않는다: 비고 칸이 이 글자로 시작하는지로 행을 노랗게 칠한다.
     static IssueMark := Chr(0x26A0)
     ; 고정 폭 버튼 (px). 글자를 늘릴 때 이 폭 안에 들어가는지 tests\test_previewwindow.ahk 가 잰다.
-    static BtnIssuesW := 220
+    static BtnIssuesW := 140
     static BtnRefreshW := 100
     static BtnCsvW := 150
     static BtnCloseW := 90
@@ -152,7 +152,7 @@ class PreviewWindow {
                     Level1: mr.Level1,
                     Level2: mr.Level2,
                     Action: action,
-                    ActionText: ActionRegistry.DisplayName(action),
+                    ActionText: ActionRegistry.DisplayName(action, ui),
                     Target: PreviewWindow._TargetOf(mr),
                     ToList: toList,
                     CcList: ccList,
@@ -198,7 +198,8 @@ class PreviewWindow {
         line2 := (issueCount > 0)
             ? PreviewWindow.IssueMark . " " . ui.Tr("prev.issues", issueCount)
             : ui.Tr("prev.noIssues")
-        if (errs.Length > 0 || warns.Length > 0)
+        ; 오류 · 경고 건수는 0 이어도 보여 준다 (예전에는 버튼에 "오류 0 / 경고 0" 으로 늘 보였다)
+        if (IsObject(cat))
             line2 .= " · " . ui.Tr("prev.validation", errs.Length, warns.Length)
 
         return {
@@ -280,6 +281,22 @@ class PreviewWindow {
         if (total > shown.Length)
             text .= ui.Tr("prev.moreAddresses", total - shown.Length)
         return text
+    }
+
+    ; 글 높이(px): 숨긴 창에 같은 글꼴로 놓고 폭에 맞춰 줄바꿈된 높이를 잰다. 같은 (글, 폭)은 한 번만 잰다.
+    static _heightCache := Map()
+    static _TextHeight(text, width) {
+        cacheKey := width . "|" . text
+        if PreviewWindow._heightCache.Has(cacheKey)
+            return PreviewWindow._heightCache[cacheKey]
+        mg := Gui("-Caption")
+        mg.SetFont("s9", "Segoe UI")
+        mc := mg.Add("Text", "x0 y0 w" . width, text)
+        mx := 0, my := 0, mw := 0, mh := 0
+        mc.GetPos(&mx, &my, &mw, &mh)
+        mg.Destroy()
+        PreviewWindow._heightCache[cacheKey] := mh
+        return mh
     }
 
     static _Key(levelCell, l1, l2) {
@@ -372,7 +389,9 @@ class PreviewWindow {
         this._btnCsv.OnEvent("Click", (*) => this._ExportCsv())
         this._btnClose.OnEvent("Click", (*) => this.Close())
 
-        this._Refill()
+        ; ★ 처음 채우기는 창이 보이는지(_IsOpen)와 무관하다. 띄우기 전에는 WinExist 가 거짓이라
+        ;   _Refill 로 채우면 처음 열 때 표와 요약이 비었다. 그래서 _Fill 을 직접 부른다.
+        this._Fill()
         if (display)
             guiObj.Show("w1000 h640")
 
@@ -384,6 +403,13 @@ class PreviewWindow {
     ; 표와 요약을 다시 계산해서 채운다.
     _Refill() {
         if (!this._IsOpen())
+            return
+        this._Fill()
+    }
+
+    ; 창 컨트롤이 만들어져 있으면(보이든 아니든) 표와 요약을 채운다.
+    _Fill() {
+        if (!IsObject(this._gui) || !IsObject(this._lv))
             return
         this._rows := PreviewWindow.BuildRows(this._cat, this._lang)
         this._summary := PreviewWindow.BuildSummary(this._cat, this._rows, this._lang)
@@ -428,12 +454,15 @@ class PreviewWindow {
         csvW := PreviewWindow.BtnCsvW
         refW := PreviewWindow.BtnRefreshW
 
-        this._summaryTxt.Move(m, m, Max(100, w - 3 * m - valW), 40)
+        ; 요약 글은 en · pl 에서 줄바꿈되어 길어진다 - 글 높이를 재서 칸을 키우고, 표는 그 아래에서 시작한다.
+        sumW := Max(100, w - 3 * m - valW)
+        sumH := Max(40, PreviewWindow._TextHeight(IsObject(this._summary) ? this._summary.Text : "", sumW))
+        this._summaryTxt.Move(m, m, sumW, sumH)
         this._btnIssues.Move(w - m - valW, m + 4, valW, btnH)
 
         btnY := h - m - btnH
         detY := btnY - 8 - detailH
-        lvY := 60
+        lvY := m + sumH + 8
         lvH := Max(80, detY - 8 - lvY)
         lvW := Max(200, w - 2 * m)
 

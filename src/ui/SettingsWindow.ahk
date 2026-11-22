@@ -119,7 +119,7 @@ class SettingsWindow {
                 Index: e.Index, No: no,
                 Level1: mrow.Level1,
                 Level2: mrow.Level2,
-                Action: ActionRegistry.DisplayName(act),
+                Action: ActionRegistry.DisplayName(act, tr),
                 To: usesTo ? mrow.ToGroups : notUsed,
                 Cc: usesTo ? mrow.CcGroups : notUsed,
                 Body: bodyText,
@@ -641,7 +641,8 @@ class SettingsWindow {
         ddp := g.Add("DropDownList", "x" . ca . " y90 w150", SettingsStore.Describe("TimingPreset").options)
         ddp.OnEvent("Change", (*) => this._OnPresetChange())
         this._setCtrls["TimingPreset"] := ddp
-        this._Hint(g, ca + 160, 94, 520, this._lang.Tr("settings.presetHint"))
+        ; en · pl 은 두 줄이 된다. 머리줄(y118)에 닿지 않도록 y88 에서 시작한다 (두 줄 = 약 28px).
+        this._Hint(g, ca + 160, 88, 520, this._lang.Tr("settings.presetHint"))
 
         ; 머리줄 - 옅은 바탕에 굵은 글씨, 열마다 가운데. 아래 줄은 단계 사이 줄보다 진하다.
         ; (색은 Progress 가 칠한다 - Tab3 안에서는 Text 배경색이 칠해지지 않는다)
@@ -779,7 +780,23 @@ class SettingsWindow {
             spec := SettingsStore.Describe(key)
             label := spec.HasProp("short") ? spec.short : spec.label
         }
-        g.Add("Text", "x" . (cw + 130) . " y" . (y + 3) . " w190 h20", label)
+        g.Add("Text", "x" . (cw + 130) . " y" . (y + 3) . " w190 h20", this._FieldText(key, label))
+    }
+
+    ; 이 PC 설정 칸 이름의 글자 표 키 (settings.field + 스키마 키). 스키마(SettingsStore)는 언어를 모르므로
+    ; 화면에서 키로 바꿔 쓴다. 표에 없는 칸은 스키마의 글자 그대로다 (fallback).
+    static FieldKeys := ["settings.fieldTimingPreset", "settings.fieldForwardOpenMs", "settings.fieldToPasteMs"
+        , "settings.fieldToCommitMs", "settings.fieldCcTabMs", "settings.fieldCcPasteMs", "settings.fieldCcCommitMs"
+        , "settings.fieldBodyTabMs", "settings.fieldBodyReadyMs", "settings.fieldBodyPasteMs"
+        , "settings.fieldClipboardRestoreMs"]
+
+    _FieldText(key, fallback) {
+        wantKey := "settings.field" . key
+        for one in SettingsWindow.FieldKeys {
+            if (one = wantKey)
+                return this._lang.Tr(wantKey)
+        }
+        return fallback
     }
 
     ; [설정 저장] - 누를 수 있는 색 칸. 바뀐 값이 있으면 파랗게, 없으면 회색이다.
@@ -871,7 +888,7 @@ class SettingsWindow {
     _SetLabel(g, x, y, key, width := 185) {
         text := key
         try text := SettingsStore.Describe(key).label
-        g.Add("Text", "x" . x . " y" . (y + 3) . " w" . width . " h20", text)
+        g.Add("Text", "x" . x . " y" . (y + 3) . " w" . width . " h20", this._FieldText(key, text))
     }
 
     _Hint(g, x, y, width, text) {
@@ -1075,10 +1092,10 @@ class SettingsWindow {
                 r.Enabled ? onMark : offMark)
         }
         this._lvBody.ModifyCol(1, 80)
-        this._lvBody.ModifyCol(2, 125)
+        this._lvBody.ModifyCol(2, 115)
         this._lvBody.ModifyCol(3, 140)
         this._lvBody.ModifyCol(4, 85)
-        this._lvBody.ModifyCol(5, "50 Integer")
+        this._lvBody.ModifyCol(5, "60 Integer")
         this._lvBody.ModifyCol(6, 55)
         this._lvBody.Opt("+Redraw")
 
@@ -1370,7 +1387,7 @@ class SettingsWindow {
         if this._BlockedByPending(title)
             return false
         if (Trim(text) = "") {
-            if (MsgBox(this._lang.Tr("settings.emptyConfirm"), title, "YesNo Icon! Default2") != "Yes")
+            if !this._Ask(this._lang.Tr("settings.emptyConfirm"), title, true)
                 return false
         }
         try {
@@ -1615,8 +1632,8 @@ class SettingsWindow {
     _ResetSettings() {
         if !IsObject(this._settings)
             return
-        if (MsgBox(this._lang.Tr("settings.resetConfirm", this._lang.Tr("settings.btnSaveSettings")),
-            this._lang.Tr("settings.btnReset"), "YesNo Icon? Default2") != "Yes")
+        if !this._Ask(this._lang.Tr("settings.resetConfirm", this._lang.Tr("settings.btnSaveSettings")),
+            this._lang.Tr("settings.btnReset"), true)
             return
 
         for item in SettingsStore.Schema {
@@ -1859,14 +1876,59 @@ class SettingsWindow {
     _Ask(text, title, defaultNo := false) {
         if IsObject(this._confirm)
             return this._confirm.Call(text, title) ? true : false
-        return (MsgBox(text, title, defaultNo ? "YesNo Icon! Default2" : "YesNo Icon? Default1") = "Yes")
+        ; ★ MsgBox 의 예/아니요 는 Windows 언어를 따라 글(안내문)의 [예]/[아니요] 와 어긋난다 (Language=pl 인데
+        ;   영어 Windows 인 경우). 그래서 번역한 단추를 가진 창을 쓴다. 기본 단추는 defaultNo 로 정한다.
+        return (this._AskButtons(text, title, [this._lang.Tr("settings.btnYes"), this._lang.Tr("settings.btnNo")]
+            , defaultNo ? 2 : 1, 2) = 1)
+    }
+
+    ; 번역한 단추를 가진 질문 창 (모달). 돌려주는 값은 누른 단추의 번호(1부터).
+    ;   defaultIdx : 처음 초점 · Enter 가 누르는 단추
+    ;   cancelIdx  : Esc · X 로 닫으면 돌려줄 번호
+    _AskButtons(text, title, labels, defaultIdx := 1, cancelIdx := 0) {
+        res := { v: cancelIdx }
+        hasOwner := IsObject(this._gui)
+        g := Gui((hasOwner ? "+Owner" . this._gui.Hwnd . " " : "") . "-MinimizeBox -MaximizeBox", title)
+        g.SetFont("s9", "Segoe UI")
+        tc := g.Add("Text", "x20 y16 w460", text)       ; 높이를 주지 않으면 줄바꿈만큼 자란다
+        px := 0, py := 0, pw := 0, ph := 0
+        tc.GetPos(&px, &py, &pw, &ph)
+        by := 16 + ph + 20
+        bw := 100
+        total := labels.Length * bw + (labels.Length - 1) * 8
+        btns := []
+        for n, lab in labels {
+            opt := "x" . (480 - total + (n - 1) * (bw + 8)) . " y" . by . " w" . bw . " h30"
+            if (n = defaultIdx)
+                opt .= " +Default"
+            btn := g.Add("Button", opt, lab)
+            btn.OnEvent("Click", this._Picker(res, g, n))
+            btns.Push(btn)
+        }
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+        if hasOwner
+            this._gui.Opt("+Disabled")
+        g.Show("w500 h" . (by + 50))
+        try btns[defaultIdx].Focus()
+        WinWaitClose("ahk_id " . g.Hwnd)
+        if hasOwner {
+            this._gui.Opt("-Disabled")
+            try WinActivate("ahk_id " . this._gui.Hwnd)
+        }
+        return res.v
+    }
+
+    _Picker(res, dlg, n) {
+        return (*) => (res.v := n, dlg.Destroy())
     }
 
 
     ; 목록에서 하나 고르게 한다. 고른 번호(1부터) 또는 취소면 0.
     ; ★ [Tab 이동 테스트] 가 쓴다. 표 편집은 사라졌지만 이 물음은 남는다.
     _AskChoice(title, prompt, items, preselect := 1) {
-        got := this._Form(title, [{ Key: "pick", Label: prompt, Type: "choice"
+        ; ★ 안내문(prompt)은 드롭다운 위에 전체 폭으로 놓는다 (왼쪽 라벨 칸은 80px 라 긴 글이 잘렸다)
+        got := this._Form(title, [{ Key: "pick", Prompt: prompt, Type: "choice"
             , Items: items, Value: (items.Has(preselect) ? items[preselect] : "") }], 620)
         if !IsObject(got)
             return 0
@@ -2284,11 +2346,13 @@ class SettingsWindow {
     ;   돌려주는 true 는 "닫지 않는다" 다 (Gui Close 의 기본 동작을 막는다).
     _OnClose(*) {
         if this.SettingsDirty {
-            ans := MsgBox(this._lang.Tr("settings.closeUnsaved")
-                , this._lang.Tr("settings.closeTitle"), "YesNoCancel Icon? Default1")
-            if (ans = "Cancel")
+            ; 저장(예) · 버림(아니요) · 취소 - 번역한 단추를 가진 창. X · Esc 는 취소다.
+            ans := this._AskButtons(this._lang.Tr("settings.closeUnsaved"), this._lang.Tr("settings.closeTitle")
+                , [this._lang.Tr("settings.btnYes"), this._lang.Tr("settings.btnNo"), this._lang.Tr("settings.btnCancel")]
+                , 1, 3)
+            if (ans = 3)
                 return true
-            if (ans = "Yes") {
+            if (ans = 1) {
                 this._SaveSettings()
                 if this.SettingsDirty
                     return true       ; 저장하지 못했다 - 창을 그대로 둔다
@@ -2323,6 +2387,13 @@ class SettingsWindow {
             val := item.HasProp("Value") ? item.Value : ""
             hint := item.HasProp("Hint") ? item.Hint : ""
 
+            ; Prompt: 입력칸 위에 전체 폭으로 놓는 안내문. 높이는 글이 줄바꿈된 만큼 잰다 (h 를 주지 않으면 자란다).
+            if (item.HasProp("Prompt") && item.Prompt != "") {
+                pc := g.Add("Text", "x20 y" . y . " w" . (width - 40), item.Prompt)
+                px := 0, py := 0, pw := 0, ph := 0
+                pc.GetPos(&px, &py, &pw, &ph)
+                y += ph + 10
+            }
             if (lbl != "")
                 g.Add("Text", "x20 y" . (y + 4) . " w" . labelW . " h20", lbl)
             fx := (lbl != "") ? fieldX : 20

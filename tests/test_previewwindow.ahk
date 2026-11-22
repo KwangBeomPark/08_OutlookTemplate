@@ -587,4 +587,77 @@ CaseHintFitsAtMinWidth() {
 }
 T.Case("힌트 글자가 최소 창 폭에서 한 줄에 들어간다", "F-235", CaseHintFitsAtMinWidth)
 
+; ★ 최소 창 폭(820)에서도 요약 두 줄(세는 줄 + 확인 필요/검증 줄)이 다 보인다.
+;   en · pl 은 첫 줄이 줄바꿈되어 길어진다 - 요약 칸이 글 높이만큼 크고, 표는 그 아래에서 시작한다.
+CaseSummaryFitsAtMinWidth() {
+    for code in I18n.Codes {
+        win := MakePreview(code)
+        try {
+            win._Layout(820, 480)
+            sx := 0, sy := 0, sw := 0, sh := 0
+            lx := 0, ly := 0, lw := 0, lh := 0
+            win._summaryTxt.GetPos(&sx, &sy, &sw, &sh)
+            win._lv.GetPos(&lx, &ly, &lw, &lh)
+            need := PreviewWindow._TextHeight(win._summary.Text, sw)
+            T.True(sh >= need, code . ": 요약 칸 높이 " . sh . "px 가 글 높이 " . need . "px 보다 작아 잘립니다")
+            T.True(ly >= sy + sh, code . ": 표(y=" . ly . ")가 요약 칸(끝 " . (sy + sh) . ")을 가립니다")
+            T.True(InStr(win._summary.Text, win._summary.Line2) > 0, "두 번째 줄이 요약에 없습니다")
+            ; 첫 줄이 한 줄이 못 되더라도 위 폭에서 두 번째 줄 전체가 같은 칸에 들어간다
+            T.True(sw >= 820 - 3 * 12 - PreviewWindow.BtnIssuesW, code . ": 요약 칸이 좁아졌습니다")
+        } finally {
+            win.Close()
+        }
+    }
+}
+T.Case("★ 최소 창 폭에서 요약 두 줄이 다 보인다 (글 높이를 재서 칸을 키운다)", "F-235", CaseSummaryFitsAtMinWidth)
+
+; 검증 오류 · 경고 건수는 0 이어도 요약에 있다 (예전에는 버튼에 늘 "오류 0 / 경고 0" 으로 보였다)
+CaseZeroValidationCountsShown() {
+    for code in I18n.Codes {
+        useLang := Lang(code)
+        cat := Fx.Standard()
+        rows := PreviewWindow.BuildRows(cat, useLang)
+        sm := PreviewWindow.BuildSummary(cat, rows, useLang)
+        T.Contains(sm.Line2, useLang.Tr("prev.validation", sm.ErrorCount, sm.WarningCount), code . ": 검증 건수가 요약에 없습니다: " . sm.Line2)
+    }
+    ; 오류도 경고도 0 인 설정
+    clean := Catalog([Fx.Level("1", "L")], [Fx.Item("1", "G", "OK", "EmailTo1")], [Fx.Rcpt("EmailTo1", "approver1@corp.example")], [])
+    sm0 := PreviewWindow.BuildSummary(clean, PreviewWindow.BuildRows(clean, Lang("ko")), Lang("ko"))
+    if (sm0.ErrorCount = 0 && sm0.WarningCount = 0)
+        T.Contains(sm0.Line2, "검증 오류 0건 · 경고 0건", "0 건이 요약에서 사라졌습니다")
+    ; 설정이 없으면(cat 이 객체가 아니면) 건수를 지어내지 않는다
+    smNone := PreviewWindow.BuildSummary("", [], Lang("ko"))
+    T.False(InStr(smNone.Line2, "검증 오류") > 0)
+}
+T.Case("★ 오류 · 경고 0건도 요약에 보인다", "F-235", CaseZeroValidationCountsShown)
+
+; ★ 처음 열 때(Show 를 그냥 부를 때) 표와 요약이 채워진다. Show(false) 는 _IsOpen() 을 건너뛰어
+;   이 길을 못 봤다: 띄우기 전에는 WinExist 가 거짓이라 _Refill 이 빈 채로 돌아갔다.
+CaseFirstRealOpenFillsTable() {
+    win := PreviewWindow(Fx.Standard(), "", Lang("en"))
+    try {
+        win.Show()
+        T.True(win._lv.GetCount() > 0, "★ 처음 열었는데 표가 비어 있습니다")
+        T.True(StrLen(win._summaryTxt.Text) > 10, "★ 처음 열었는데 요약이 비어 있습니다")
+        T.Equal(win._lv.GetCount(), win._rows.Length)
+        T.False(InStr(win._detail.Value, "{") > 0)
+    } finally {
+        win.Close()
+    }
+}
+T.Case("★ 처음 열면(Show) 표와 요약이 채워진다", "F-235", CaseFirstRealOpenFillsTable)
+
+; 동작 이름: 표의 동작 칸이 화면 언어로 나온다 (저장된 이름 forward 등은 그대로)
+CaseActionTextFollowsLang() {
+    cat := Fx.Standard()
+    ko := PreviewWindow.BuildRows(cat, Lang("ko"))
+    pl := PreviewWindow.BuildRows(cat, Lang("pl"))
+    T.Equal(pl.Length, ko.Length)
+    T.Equal(pl[1].Action, ko[1].Action, "저장된 동작 이름은 언어와 무관합니다")
+    for r in pl
+        T.False(RegExMatch(r.ActionText, HangulRe) > 0, "★ 폴란드어 표의 동작 칸에 한글이 있습니다: " . r.ActionText)
+    T.Equal(ko[1].ActionText, ActionRegistry.DisplayName(ko[1].Action))
+}
+T.Case("★ 표의 동작 이름이 화면 언어를 따른다", "F-235", CaseActionTextFollowsLang)
+
 ExitApp T.Summary()

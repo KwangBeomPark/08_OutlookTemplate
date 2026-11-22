@@ -166,11 +166,21 @@ class ActionRegistry {
 
     ; 화면에 보여줄 동작 이름. 빈 값은 전달, 등록된 동작은 Label, 모르는 동작은 이름 그대로.
     ; ★ 설정 창과 미리보기가 같은 이름을 보이도록 여기 한 곳에서 정한다.
-    static DisplayName(action) {
+    ; useLang: 화면 언어(Lang). 안 주면 등록된 Label(한국어). 저장되는 이름(forward 등)은 바뀌지 않는다.
+    ;   표에 없는(나중에 등록한) 동작은 Label 그대로다.
+    static DisplayName(action, useLang := 0) {
         this._EnsureInitialized()
         norm := this.NormalizeName(action)
         if (norm == "")
             norm := "forward"
+        if (IsObject(useLang) && HasMethod(useLang, "Tr")) {
+            switch norm {
+                case "forward": return useLang.Tr("action.forward")
+                case "pastesnippet": return useLang.Tr("action.pastesnippet")
+                case "openurl": return useLang.Tr("action.openurl")
+                case "runcommand": return useLang.Tr("action.runcommand")
+            }
+        }
         if this._actions.Has(norm) && HasProp(this._actions[norm], "Label")
             return this._actions[norm].Label
         return norm

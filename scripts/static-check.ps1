@@ -190,7 +190,7 @@ foreach ($scope in $localisedScopes) {
     $hits = @(Get-HangulLiterals -Text $region)
     Assert-Project ($hits.Count -eq 0) ("Hangul string literal in $($scope.Name) - move it to src\domain\Strings*.ahk: " + ($hits | Select-Object -First 1))
 }
-foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'tests\test_i18n.ahk')) {
+foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'src\domain\StringsSettings.ahk', 'src\domain\StringsPreview.ahk', 'tests\test_i18n.ahk')) {
     Assert-Project (Test-Path -LiteralPath (Join-Path $repoRoot $f)) "Required localisation file missing: $f"
 }
 
