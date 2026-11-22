@@ -117,8 +117,8 @@ KeysUsedIn(src) {
         pos := m.Pos + m.Len
     }
     pos := 1
-    while RegExMatch(code, '\bFail\(\s*"([^"]+)"', &m, pos) {
-        found[m[1]] := true
+    while RegExMatch(code, '\bFail\(\s*"([^"]+)"|\bI18n\.Err\(\s*"([^"]+)"', &m, pos) {
+        found[m[1] != "" ? m[1] : m[2]] := true
         pos := m.Pos + m.Len
     }
     if RegExMatch(code, 's)Keys\s*:=\s*\[(.*?)\]', &arr) {
@@ -218,7 +218,7 @@ T.Case("★ 키가 겹치지 않는다", "F-231", CaseNoDuplicateKeys)
 ; 쓰는 키는 표에 있고, 표의 키는 어딘가에서 쓰인다. 오타와 죽은 글자를 같이 잡는다.
 CaseKeysMatchUsage() {
     used := Map()
-    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"] {
+    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk", "app\ComposeAdapter.ahk", "app\Wiring.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }

@@ -241,7 +241,7 @@ EnsureDataDir() {
     if (raw != "" && DirExist(raw) && SettingsPublisher.HasPending(raw)) {
         res := SettingsPublisher({ AppVersion: AppVersion }).Recover(raw)
         if !res.Ok {
-            MsgBox(res.Problem, AppName . " - 설정을 수습하지 못했습니다", "Icon!")
+            MsgBox(res.Problem, AppLang.Tr("root.recoverTitle", AppName), "Icon!")
             ; ★ 던진다. **여기서 Resolve 로 넘어가면 시드가 섞은 설정 위에 기본값을
             ;   얹는다.** 그것만은 막아야 한다.
             ;
@@ -252,11 +252,10 @@ EnsureDataDir() {
             ;                   AHK 기본 오류 창이 뜨고 앱이 선다.
             ;   어느 쪽이든 사용자는 **무엇을 하면 되는지 위에서 이미 읽었다.**
             ;   그 안내가 pending 파일 자리와 순서까지 말한다.
-            throw Error("끊긴 설정 적용을 수습하지 못해 시작하지 않았습니다.")
+            throw I18n.Err("root.recoverFailed")
         }
         if res.Recovered {
-            MsgBox("앞서 끝나지 않았던 설정 적용을 마무리했습니다."
-                . "`n`n표 " . res.Written.Length . "장을 들여놓았습니다.",
+            MsgBox(AppLang.Tr("root.recovered", res.Written.Length),
                 AppName, "Iconi")
         }
     }
@@ -289,8 +288,7 @@ LoadSettings(dataDir) {
         store.Load()
         return store
     } catch as err {
-        MsgBox("개인 설정(settings.ini)을 읽지 못해 기본값으로 시작합니다.`n`n" . err.Message
-            . "`n`n설정 화면의 [이 PC 설정] 탭에서 [설정 저장] 을 누르면 다시 만들어집니다.",
+        MsgBox(AppLang.Tr("root.settingsReadFailed", AppLang.ErrText(err)),
             AppName, "Icon!")
         return 0
     }
@@ -329,12 +327,7 @@ OfferLegacyTidy() {
             SplitPath(p, &n)
             names .= "  · " . n . "`n"
         }
-        ans := MsgBox("설정 폴더에 **이제 읽지 않는** 옛 형식 파일이 남아 있습니다.`n`n"
-            . names . "`n"
-            . "지금은 .tsv 네 장만 읽고 있어서 위 파일은 고쳐도 아무 일이 일어나지 않습니다.`n"
-            . "폴더가 헷갈리지 않게 치울까요?`n`n"
-            . "**휴지통으로** 옮깁니다. 지우는 것이 아니므로 언제든 꺼낼 수 있습니다.`n`n"
-            . "(이 질문은 다시 뜨지 않습니다)",
+        ans := MsgBox(AppLang.Tr("root.tidyAsk", names),
             AppName, "YesNo Icon? Default1")
 
         if (AppSettings != 0) {
@@ -346,8 +339,7 @@ OfferLegacyTidy() {
 
         moved := CsvStore.RecycleFiles(leftovers)
         if (moved.Length > 0)
-            MsgBox("파일 " . moved.Length . "개를 휴지통으로 옮겼습니다.`n`n"
-                . "설정 폴더에는 .tsv 네 장과 본문 폴더만 남습니다.",
+            MsgBox(AppLang.Tr("root.tidyDone", moved.Length),
                 AppName, "Iconi")
     } catch {
         ; 정리는 편의 기능이다. 실패해도 앱을 세우지 않는다.
@@ -388,13 +380,7 @@ OfferUpdateCheck() {
         if AppSettings.Get("UpdateAsked")
             return
 
-        ans := MsgBox("새 버전이 나왔는지 하루에 한 번 깃허브에서 확인할까요?"
-            . "`n`n새 버전이 있으면 트레이 메뉴의 글자만 바뀝니다. 창을 띄우지 않고,"
-            . " **설치는 언제나 직접 고르십니다.**"
-            . "`n`n확인할 때 보내는 것은 '최신 버전이 무엇인가' 하는 요청뿐입니다."
-            . " 설정 · 주소록 · 메일은 어디에도 보내지 않습니다."
-            . "`n`n나중에 트레이의 [정보 · 업데이트] 에서 언제든 바꿀 수 있습니다."
-            . "`n(이 질문은 다시 뜨지 않습니다)",
+        ans := MsgBox(AppLang.Tr("root.updateAsk"),
             AppName, "YesNo Icon? Default1")
 
         try AppSettings.Set("UpdateAsked", true)
@@ -487,14 +473,14 @@ BuildEngine() {
 
     res := cat.Validate()
     if !res.IsValid {
-        failure := Error("설정 검증에 실패했습니다.`n`n" . res.Report())
+        failure := I18n.Err("root.validationFailed", res.Report())
         failure.Repo := repo          ; 고칠 수 있도록 설정 화면에 넘긴다
         throw failure
     }
 
     driver := WindowDriver()
     clip := ClipboardService()
-    composer := ComposerBridge(ComposeService(driver, clip, AppSettings), driver, clip, AppSettings)
+    composer := ComposerBridge(ComposeService(driver, clip, AppSettings, "", AppLang), driver, clip, AppSettings, AppLang)
     shell := ShellRunner(ConfirmRunCommand)
 
     eng := {
@@ -536,19 +522,16 @@ BuildEngine() {
 
 ; 시작하지 못했을 때. 무엇이 잘못됐는지 말하고, 고칠 화면을 열어 준다.
 ShowStartupFailure(err) {
-    msg := "설정을 읽지 못해 전달 기능을 시작하지 못했습니다.`n`n" . err.Message
+    msg := AppLang.Tr("root.startFailed", AppLang.ErrText(err))
 
     repo := (HasProp(err, "Repo") && IsObject(err.Repo)) ? err.Repo : 0
     if (repo = 0) {
-        MsgBox(msg . "`n`n설정 폴더: " . AppDataDir
-            . "`n`n이전 설정으로 되돌리려면 presets\_snapshots 안의 가장 최근 날짜 폴더에서"
-            . " 파일을 이 폴더로 복사해 덮어쓰십시오. 그 방법은 그 폴더의 README.txt 에 적혀 있습니다.",
+        MsgBox(msg . AppLang.Tr("root.startFolderHint", AppDataDir),
             AppName, "Icon!")
         return
     }
 
-    if (MsgBox(msg . "`n`n설정 화면을 열어 고치시겠습니까?"
-        . "`n`n(고치고 저장한 뒤 프로그램을 다시 시작하면 전달이 동작합니다)",
+    if (MsgBox(msg . AppLang.Tr("root.startAskFix"),
         AppName, "YesNo Icon!") != "Yes")
         return
 
@@ -557,8 +540,7 @@ ShowStartupFailure(err) {
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as inner {
-        MsgBox("설정 화면도 열지 못했습니다.`n`n" . inner.Message
-            . "`n`n설정 폴더를 직접 여세요: " . AppDataDir, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.settingsWinFailed", AppLang.ErrText(inner), AppDataDir), AppName, "Icon!")
     }
 }
 
@@ -575,7 +557,7 @@ ShowStandaloneManager() {
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as err {
-        MsgBox("설정 관리자 실행 실패:`n" . err.Message, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.managerFailed", AppLang.ErrText(err)), AppName, "Icon!")
         ExitApp 1
     }
 }
@@ -602,28 +584,27 @@ EngineSelect(level, menuRow) {
 
 ; 실패를 사람 말로 보여준다. 초안이 남았을 수 있으면 그 사실을 분명히 말한다.
 ShowActionFailure(err) {
-    msg := err.Message
+    msg := AppLang.ErrText(err)
     leftOpen := false
     try {
         if (HasProp(err, "Result") && IsObject(err.Result) && err.Result.DraftLeftOpen)
             leftOpen := true
     }
     if leftOpen
-        msg .= "`n`nOutlook 에 작성 중이던 초안이 남아 있습니다. 직접 확인하고 필요하면 닫으세요."
+        msg .= AppLang.Tr("root.draftLeftOpen")
     MsgBox(msg, AppName, "Icon!")
 }
 
 ShowSettingsWindow(tabIndex := 0) {
     global Engine
     if (Engine = 0) {
-        MsgBox("설정을 읽지 못한 상태라 설정 화면을 열 수 없습니다."
-            . "`n`n설정 폴더: " . AppDataDir, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.noEngineSettings", AppDataDir), AppName, "Icon!")
         return
     }
     try {
         Engine.Manager.Show(true, tabIndex)
     } catch as err {
-        MsgBox("설정 화면을 열지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.settingsWinOpenFailed", AppLang.ErrText(err)), AppName, "Icon!")
     }
 }
 
@@ -651,7 +632,7 @@ ShowPreviewWindow() {
             PreviewWin.UpdateCatalog(cat)
         PreviewWin.Show()
     } catch as err {
-        MsgBox("미리보기를 열지 못했습니다.`n`n" . err.Message, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.previewFailed", AppLang.ErrText(err)), AppName, "Icon!")
     }
 }
 
@@ -659,7 +640,7 @@ ShowPreviewWindow() {
 ReloadEngine() {
     global Engine, PreviewWin, AppDataDir
     if (Engine = 0) {
-        MsgBox("설정을 읽지 못한 상태입니다. 프로그램을 다시 시작해 주세요.", AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.noEngineRestart"), AppName, "Icon!")
         return
     }
 
@@ -673,11 +654,7 @@ ReloadEngine() {
     ;    시작할 때는 EnsureDataDir 이 수습하지만, 켜 둔 채로 다시 읽는 이 길에는
     ;    그 관문이 없었다.
     if (AppDataDir != "" && SettingsPublisher.HasPending(AppDataDir)) {
-        MsgBox("앞서 하던 설정 적용이 끝나지 않아서 다시 읽지 않았습니다."
-            . "`n`n표가 서로 어긋난 상태일 수 있어, 그대로 읽으면 메뉴가 엉뚱한"
-            . " 사람에게 갈 수 있습니다. 지금은 **이전 설정을 그대로 씁니다.**"
-            . "`n`n앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다.",
-            AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.pendingNoReload"), AppName, "Icon!")
         return
     }
     try {
@@ -686,10 +663,10 @@ ReloadEngine() {
         Engine.Presenter.UpdateCatalog(Engine.Catalog)
         if (PreviewWin != 0)
             PreviewWin.UpdateCatalog(Engine.Catalog)
-        ToolTip("✔ 설정을 다시 읽었습니다.")
+        ToolTip(AppLang.Tr("root.reloaded"))
         SetTimer(() => ToolTip(), -1800)
     } catch as err {
-        MsgBox("설정을 다시 읽지 못해 이전 설정을 그대로 씁니다.`n`n" . err.Message,
+        MsgBox(AppLang.Tr("root.reloadFailed", AppLang.ErrText(err)),
             AppName, "Icon!")
     }
 }
@@ -701,8 +678,7 @@ OpenDataDir() {
         shell := (Engine != 0) ? Engine.Shell : ShellRunner(ConfirmRunCommand)
         shell.OpenPath(AppDataDir, AppDataDir)
     } catch as err {
-        MsgBox("설정 폴더를 열지 못했습니다.`n`n" . err.Message
-            . "`n`n경로: " . AppDataDir, AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.openDirFailed", AppLang.ErrText(err), AppDataDir), AppName, "Icon!")
     }
 }
 
@@ -855,8 +831,7 @@ ToggleAutoStart() {
 ; runcommand 액션의 확인 절차. 이 콜백이 없으면 ShellRunner 는 실행을 거부한다.
 ; 설정 파일만 고쳐서 임의 명령이 조용히 돌아가는 일이 없어야 한다 (SPEC NG-05).
 ConfirmRunCommand(cmd) {
-    ans := MsgBox("다음 명령을 실행할까요?`n`n" . cmd
-        . "`n`n설정 파일에 적힌 명령입니다. 의도한 것이 아니면 [아니요] 를 누르세요.",
+    ans := MsgBox(AppLang.Tr("root.confirmRun", cmd),
         AppName, "YesNo Icon! Default2")
     return (ans = "Yes")
 }
@@ -878,7 +853,7 @@ RunSelfTest() {
     try {
         seedDir := A_IsCompiled ? A_ScriptDir "\data" : A_ScriptDir "\..\templates\default_data"
         if !AppPaths.LooksPopulated(seedDir)
-            throw Error("중립 자기검사 데이터가 없습니다: " . seedDir)
+            throw Error("Neutral self-test data is missing: " . seedDir)
 
         cat := Repository(seedDir).Load()
 
@@ -901,7 +876,7 @@ RunSelfTest() {
         presenter := MenuPresenter(cat, {})
         for lvl in cat.Levels {
             if !IsObject(presenter.BuildPopup(lvl))
-                throw Error("팝업 메뉴 생성 실패: " . lvl.Name)
+                throw Error("Popup menu build failed: " . lvl.Name)
         }
 
         try FileAppend "Self-test passed. levels=" . cat.Levels.Length

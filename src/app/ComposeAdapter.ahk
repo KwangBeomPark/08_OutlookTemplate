@@ -40,11 +40,14 @@ class ComposeError extends Error {
 ; NewOutlookAdapter - New Outlook(웹 기반, 창 클래스 "Outlook Host") 전용
 ; ------------------------------------------------------------------------------
 class NewOutlookAdapter {
+    _lang := ""
     static WindowClass := "Outlook Host"
     static UnsupportedClasses := Map("rctrl_renwnd32", "Classic Outlook")
 
     ; 전부 주입받는다. 여기서 직접 만들지 않는다.
-    __New(driver, clipboard, settings) {
+    ; useLang: Lang 객체 (사용자에게 보이는 메시지 글자). 안 주면 한국어다.
+    __New(driver, clipboard, settings, useLang := 0) {
+        this._lang := IsObject(useLang) ? useLang : Lang("ko")
         this._driver := driver
         this._clipboard := clipboard
         this._settings := settings
@@ -69,15 +72,15 @@ class NewOutlookAdapter {
         res := ValidationResult()
 
         if (draft.To.Length = 0)
-            res.AddError("To", "받는 사람(To)이 비어 있어 전달을 실행하지 않습니다")
+            res.AddError("To", this._lang.Tr("root.noTo"))
         if (draft.UnknownTokens.Length > 0)
-            res.AddError("수신자", "해석할 수 없는 수신자 토큰이 있습니다: " . this._JoinList(draft.UnknownTokens, ", "))
+            res.AddError(this._lang.Tr("root.fieldRecipients"), this._lang.Tr("root.unknownTokens", this._JoinList(draft.UnknownTokens, ", ")))
         if (Trim(draft.MissingBodyId) != "")
-            res.AddError("본문", "본문 목록에 없는 본문 ID 를 참조합니다: " . draft.MissingBodyId)
+            res.AddError(this._lang.Tr("root.fieldBody"), this._lang.Tr("root.missingBodyId", draft.MissingBodyId))
 
         info := this._InspectActive()
         if (info.Problem != "")
-            res.AddError("활성 창", info.Problem)
+            res.AddError(this._lang.Tr("root.fieldActiveWindow"), info.Problem)
 
         return res
     }
@@ -106,18 +109,18 @@ class NewOutlookAdapter {
             tabCount := Integer(this._settings.Get("CcToBodyTabs"))
             t := this._settings.TimingProfile()
         } catch as cfgErr {
-            this._Fail("Precheck", "설정값을 읽을 수 없습니다: " . cfgErr.Message, 0, false, cfgErr)
+            this._Fail("Precheck", this._lang.Tr("root.cfgUnreadable", cfgErr.Message), 0, false, cfgErr)
         }
         if (Trim(forwardKey) = "")
-            this._Fail("Precheck", "전달 단축키(ForwardKey)가 비어 있습니다", 0, false, "")
+            this._Fail("Precheck", this._lang.Tr("root.noForwardKey"), 0, false, "")
         if (tabCount < 0)
-            this._Fail("Precheck", "본문까지의 Tab 횟수가 음수입니다: " . tabCount, 0, false, "")
+            this._Fail("Precheck", this._lang.Tr("root.negTabs", tabCount), 0, false, "")
         restoreOn := this._IsOn(this._settings.Get("RestoreClipboard"))
 
         try {
             ; ---- 4. 수정키가 떨어질 때까지 기다린다 ----
             if !this._driver.WaitModifiersReleased()
-                throw SafetyError("[SafetyError] INV-06 위반: 수정키(Ctrl/Alt/Shift/Win)가 눌려 있어 전달 키를 보내지 않았습니다")
+                throw SafetyError(this._lang.Tr("root.modifiersDown"))
 
             session := this._clipboard.BeginSession()
 
@@ -132,13 +135,13 @@ class NewOutlookAdapter {
             ; ---- 7. 버그 A 수정: 대상 창 재해석. 이후 전부 이 핸들 기준 ----
             active := this._driver.ActiveWindow()
             if !active
-                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 없어 입력을 중단했습니다")
+                throw FocusLostError(this._lang.Tr("root.noWindowAfter"))
             activeClass := this._driver.WindowClass(active)
             unsupportedName := this.UnsupportedName(activeClass)
             if (unsupportedName != "")
-                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 " . unsupportedName . " 입니다. " . unsupportedName . " 은(는) 지원하지 않아 입력을 중단했습니다")
+                throw FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
             if !this.Matches(activeClass)
-                throw FocusLostError("[FocusLostError] 전달 후 활성 창이 Outlook 이 아니어서 입력을 중단했습니다 (클래스: " . activeClass . ")")
+                throw FocusLostError(this._lang.Tr("root.notOutlookAfter", activeClass))
             composeHwnd := active
 
             ; ---- 8. To ----
@@ -171,9 +174,9 @@ class NewOutlookAdapter {
             if (Trim(html) = "" && Trim(plain) = "") {
                 ; 본문 HTML 을 이 파일에서 읽지 않는다. 비어 있으면 건너뛰고 사실을 알린다.
                 if (Trim(draft.BodyFileName) != "")
-                    note := "본문 내용이 비어 있어 본문 입력을 건너뛰었습니다 (본문 파일: " . draft.BodyFileName . ")."
+                    note := this._lang.Tr("root.bodyEmptyFile", draft.BodyFileName)
                 else
-                    note := "본문이 지정되지 않아 본문 입력은 건너뛰었습니다."
+                    note := this._lang.Tr("root.bodyNone")
             } else {
                 if (Trim(html) != "")
                     this._clipboard.PublishHtml(session, html, plain)
@@ -194,7 +197,7 @@ class NewOutlookAdapter {
             try {
                 this._clipboard.Restore(session)
             } catch as restoreErr {
-                note .= (note = "" ? "" : " ") . "클립보드 복원에 실패했습니다: " . restoreErr.Message
+                note .= (note = "" ? "" : " ") . this._lang.Tr("root.restoreFailed", restoreErr.Message)
             }
         }
 
@@ -204,7 +207,7 @@ class NewOutlookAdapter {
             this._Fail(stage, reason . (note = "" ? "" : " " . note), composeHwnd, draftLeftOpen, failure)
         }
 
-        msg := "초안 입력을 마쳤습니다. 수신자와 본문을 확인한 뒤 발송하세요. 입력 위치는 자동으로 확인되지 않았으므로 사람이 직접 봐야 합니다."
+        msg := this._lang.Tr("root.draftDone")
         if (note != "")
             msg .= " " . note
         return this._Result(true, "Completed", msg, composeHwnd, false)
@@ -226,13 +229,13 @@ class NewOutlookAdapter {
     _InspectActive() {
         hwnd := this._driver.ActiveWindow()
         if !hwnd
-            return { Hwnd: 0, Class: "", Problem: "활성 창이 없습니다. Outlook 창을 선택한 뒤 다시 시도하세요" }
+            return { Hwnd: 0, Class: "", Problem: this._lang.Tr("root.noActiveWindow") }
         winClass := this._driver.WindowClass(hwnd)
         unsupportedName := this.UnsupportedName(winClass)
         if (unsupportedName != "")
-            return { Hwnd: hwnd, Class: winClass, Problem: unsupportedName . " 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요" }
+            return { Hwnd: hwnd, Class: winClass, Problem: this._lang.Tr("root.unsupportedClient", unsupportedName) }
         if !this.Matches(winClass)
-            return { Hwnd: hwnd, Class: winClass, Problem: "활성 창이 New Outlook 이 아닙니다 (클래스: " . winClass . ")" }
+            return { Hwnd: hwnd, Class: winClass, Problem: this._lang.Tr("root.notNewOutlook", winClass) }
         return { Hwnd: hwnd, Class: winClass, Problem: "" }
     }
 
@@ -245,7 +248,7 @@ class NewOutlookAdapter {
     _Fail(stage, reason, composeHwnd, draftLeftOpen, cause) {
         msg := reason
         if draftLeftOpen
-            msg .= " 작성 중인 초안이 Outlook 에 남아 있을 수 있습니다. 직접 확인하고 필요하면 닫으세요."
+            msg .= this._lang.Tr("root.draftMayRemain")
         e := ComposeError(msg)
         e.Result := this._Result(false, stage, msg, composeHwnd, draftLeftOpen)
         e.Cause := cause
@@ -286,20 +289,24 @@ class NewOutlookAdapter {
 ; 새 클라이언트를 추가할 때는 이 파일의 기본 어댑터 목록만 고치면 된다.
 ; ------------------------------------------------------------------------------
 class ComposeService {
+    _lang := ""
+
     ; adapters 를 비우면 기본 목록(New Outlook 하나)을 쓴다.
-    __New(driver, clipboard, settings, adapters := "") {
+    ; useLang: Lang 객체 (메시지 글자). 안 주면 한국어다.
+    __New(driver, clipboard, settings, adapters := "", useLang := 0) {
+        this._lang := IsObject(useLang) ? useLang : Lang("ko")
         this._driver := driver
         if IsObject(adapters)
             this._adapters := adapters
         else
-            this._adapters := [NewOutlookAdapter(driver, clipboard, settings)]
+            this._adapters := [NewOutlookAdapter(driver, clipboard, settings, this._lang)]
     }
 
     ; 현재 활성 창에 맞는 어댑터. 없으면 던진다.
     ResolveAdapter() {
         hwnd := this._driver.ActiveWindow()
         if !hwnd
-            this._Refuse("활성 창이 없습니다. Outlook 창을 선택한 뒤 다시 시도하세요")
+            this._Refuse(this._lang.Tr("root.noActiveWindow"))
 
         winClass := this._driver.WindowClass(hwnd)
         for adapter in this._adapters {
@@ -309,9 +316,9 @@ class ComposeService {
         for adapter in this._adapters {
             unsupportedName := adapter.UnsupportedName(winClass)
             if (unsupportedName != "")
-                this._Refuse(unsupportedName . " 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요")
+                this._Refuse(this._lang.Tr("root.unsupportedClient", unsupportedName))
         }
-        this._Refuse("활성 창이 지원하는 Outlook 이 아닙니다 (클래스: " . winClass . ")")
+        this._Refuse(this._lang.Tr("root.notSupportedOutlook", winClass))
     }
 
     ; 어댑터를 골라 사전 검사 후 FillDraft 를 부른다. 키는 사전 검사를 통과한 뒤에만 나간다.

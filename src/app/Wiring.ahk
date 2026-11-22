@@ -56,8 +56,7 @@ class BodyLoader {
             }
         }
         if (path = "")
-            throw Error("본문 파일을 찾을 수 없습니다: " . rel
-                . "`n" . base . " 또는 " . base . "\bodies 안에 있어야 합니다.")
+            throw I18n.Err("root.bodyFileNotFound", rel, base)
 
         html := store.ReadText(path)
         draft.HtmlBody := html
@@ -70,14 +69,14 @@ class BodyLoader {
     static AssertSafeRelative(rel) {
         p := Trim(String(rel))
         if (p = "")
-            throw Error("본문 파일 이름이 비어 있습니다.")
+            throw I18n.Err("root.bodyNameEmpty")
         if InStr(p, "..")
-            throw Error("본문 파일 경로에 상위 폴더(..)를 쓸 수 없습니다: " . p)
+            throw I18n.Err("root.bodyNoParent", p)
         if InStr(p, ":")
-            throw Error("본문 파일 경로에 드라이브를 지정할 수 없습니다: " . p)
+            throw I18n.Err("root.bodyNoDrive", p)
         first := SubStr(p, 1, 1)
         if (first = "\" || first = "/")
-            throw Error("본문 파일 경로는 data 폴더 기준 상대 경로여야 합니다: " . p)
+            throw I18n.Err("root.bodyNotRelative", p)
         return true
     }
 }
@@ -93,8 +92,11 @@ class ComposerBridge {
     _driver := ""
     _clip := ""
     _settings := ""
+    _lang := ""
 
-    __New(service, driver, clipboard, settingsObj := "") {
+    ; useLang: Lang 객체 (결과 메시지 글자). 안 주면 한국어다.
+    __New(service, driver, clipboard, settingsObj := "", useLang := 0) {
+        this._lang := IsObject(useLang) ? useLang : Lang("ko")
         this._svc := service
         this._driver := driver
         this._clip := clipboard
@@ -111,13 +113,12 @@ class ComposerBridge {
     PasteSnippet(draft) {
         hwnd := this._driver.ActiveWindow()
         if !hwnd
-            throw Error("활성 창이 없습니다. 붙여넣을 입력칸을 먼저 선택하세요.")
+            throw I18n.Err("root.pasteNoWindow")
 
         html := Trim(String(draft.HtmlBody))
         plain := Trim(String(draft.PlainBody))
         if (html = "" && plain = "")
-            throw Error("붙여넣을 본문이 비어 있습니다."
-                . " 본문 파일이 비었거나 읽히지 않았습니다.")
+            throw I18n.Err("root.pasteEmpty")
 
         session := this._clip.BeginSession()
         try {
@@ -133,7 +134,7 @@ class ComposerBridge {
             this._clip.Restore(session)
         }
 
-        return { Ok: true, Stage: "Completed", Message: "본문을 붙여넣었습니다."
+        return { Ok: true, Stage: "Completed", Message: this._lang.Tr("root.pasted")
             , ComposeHwnd: hwnd, DraftLeftOpen: false, Verified: false }
     }
 

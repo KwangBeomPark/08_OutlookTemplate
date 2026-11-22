@@ -275,9 +275,13 @@ CaseStartupFailureOffersRepair() {
     ; ★ .bak1~5 는 1.1.6 에서 없어졌다. 되돌리는 길은 이제
     ;   presets\_snapshots 의 날짜 폴더다. 길을 **안내하는지**를 보는 만큼
     ;   여기에 주소가 주송하다.
-    T.Contains(body, "_snapshots",
+    ;   글자는 StringsRoot 표(root.startFolderHint)에 있고, 함수는 그 키를 부른다.
+    T.Contains(body, "root.startFolderHint",
         "이전 설정으로 되돌리는 길을 알려주지 않습니다")
-    T.Contains(body, "README",
+    table := StrReplace(FileRead(SrcDir . "\domain\StringsRoot.ahk", "UTF-8"), "`r`n", "`n")
+    T.Contains(table, "_snapshots",
+        "이전 설정으로 되돌리는 길을 알려주지 않습니다")
+    T.Contains(table, "README",
         "어떻게 되돌리는지 찾을 자리를 알려주지 않습니다")
 }
 T.Case("★ 실패하면 고칠 화면과 폴더를 알려준다", "F-162", CaseStartupFailureOffersRepair)
@@ -776,7 +780,10 @@ CaseReloadRefusesWhilePending() {
         , "★★ 끝나지 않은 적용을 보고도 그대로 읽습니다")
 
     ; 그리고 이전 설정을 그대로 쓴다고 말해야 한다
-    T.Contains(body, "이전 설정", "무엇이 돌고 있는지 말하지 않습니다")
+    ;   글자는 StringsRoot 표(root.pendingNoReload)에 있다.
+    T.Contains(body, "root.pendingNoReload", "무엇이 돌고 있는지 말하지 않습니다")
+    table := StrReplace(FileRead(SrcDir . "\domain\StringsRoot.ahk", "UTF-8"), "`r`n", "`n")
+    T.Contains(table, "이전 설정을 그대로 씁니다", "무엇이 돌고 있는지 말하지 않습니다")
 }
 T.Case("★★ 끝나지 않은 적용 중에는 엔진을 다시 읽지 않는다", "PUB-08"
     , CaseReloadRefusesWhilePending)

@@ -26,7 +26,7 @@ class MenuPresenter {
     ;   OnOpenDataDir, OnToggleAutoStart, IsAutoStart -> bool,
     ;   OnUpdate, UpdateLabel -> string, OnExit }
     ; 없는 콜백은 해당 항목이 비활성화되거나 아무 일도 하지 않는다.
-    ; useLang: Lang 객체 (트레이 메뉴 글자). 안 주면 한국어다. 팝업 · 힌트는 아직 한국어뿐이다.
+    ; useLang: Lang 객체 (트레이 · 팝업 · 힌트 글자). 안 주면 한국어다.
     ; ★ 매개변수 이름을 lang 으로 짓지 않는다 - 대소문자를 가리지 않아 Lang 클래스를 가린다.
     __New(cat, cbs, useLang := 0) {
         this._cat := cat
@@ -88,12 +88,12 @@ class MenuPresenter {
                 break
             }
         }
-        text := "결재 단계 " . idx . "/" . levels.Length . ": " . lvlObj.Name
+        text := this._lang.Tr("root.levelHint", idx, levels.Length, lvlObj.Name)
         ; 단계가 하나뿐이면 Z 를 눌러도 바뀌지 않으므로 안내하지 않는다
         if (levels.Length > 1)
-            text .= "`nZ 를 다시 누르면 바뀜 (수정키를 놓으면 메뉴가 열림)"
+            text .= this._lang.Tr("root.hintCycle")
         else
-            text .= "`n(수정키를 놓으면 메뉴가 열림)"
+            text .= this._lang.Tr("root.hintOnly")
         return text
     }
 
@@ -130,9 +130,9 @@ class MenuPresenter {
             }
         }
         root.Add()
-        this._AddUtility(root, "⚙ 설정 관리자 열기", "OnOpenManager")
-        this._AddUtility(root, "🔍 전달 미리보기", "OnPreview")
-        this._AddUtility(root, "🔄 설정 새로고침", "OnReload")
+        this._AddUtility(root, this._lang.Tr("root.popupManager"), "OnOpenManager")
+        this._AddUtility(root, this._lang.Tr("root.popupPreview"), "OnPreview")
+        this._AddUtility(root, this._lang.Tr("root.popupReload"), "OnReload")
         return root
     }
 
@@ -148,7 +148,7 @@ class MenuPresenter {
         try {
             levels := this._cat.Levels
             if (levels.Length = 0) {
-                ToolTip("활성화된 결재 단계가 없습니다.")
+                ToolTip(this._lang.Tr("root.noLevels"))
                 SetTimer(() => ToolTip(), -2000)
                 return
             }
@@ -175,7 +175,7 @@ class MenuPresenter {
                 return
             ; INV-06: 수정키가 전부 떨어질 때까지 기다린다. 시간 초과면 팝업을 열지 않는다.
             if !this._WaitAllModifiersUp(3000) {
-                ToolTip("수정키가 계속 눌려 있어 메뉴를 열지 않았습니다.")
+                ToolTip(this._lang.Tr("root.modsHeld"))
                 SetTimer(() => ToolTip(), -2000)
                 return
             }

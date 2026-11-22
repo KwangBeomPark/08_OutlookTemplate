@@ -19,6 +19,14 @@
 #Include ..\src\infra\ClipboardService.ahk
 #Include ..\src\infra\WindowDriver.ahk
 #Include ..\src\infra\ShellRunner.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\HtmlTidy.ahk
 #Include ..\src\domain\Catalog.ahk
@@ -639,5 +647,63 @@ CaseOpenSpreadsheetRejectsMissing() {
     T.Equal(log.Targets.Length, 0)
 }
 T.Case("OpenSpreadsheet 는 없는 파일을 거부한다", "SHL-05", CaseOpenSpreadsheetRejectsMissing)
+
+; ==============================================================================
+; P2 i18n - 루트 · 메뉴 · 작성 어댑터 · 본문 읽기 글자
+; ==============================================================================
+
+CaseBodyLoaderErrorsTranslate() {
+    ; 던진 오류는 한국어 Message 를 들고, 화면은 ErrText 로 자기 언어를 얻는다
+    err := ""
+    try BodyLoader.AssertSafeRelative("..\x.html")
+    catch as e
+        err := e
+    T.True(IsObject(err), "상위 폴더 경로를 거부하지 않았습니다")
+    T.Contains(err.Message, "상위 폴더")
+    T.Contains(Lang("en").ErrText(err), "parent folder")
+    T.False(RegExMatch(Lang("en").ErrText(err), "[가-힣]") > 0, "영어 글에 한글이 섞였습니다")
+}
+T.Case("★ 본문 파일 오류는 사용자 언어로 보인다", "I18N-P2", CaseBodyLoaderErrorsTranslate)
+
+CaseComposeMessagesFollowLang() {
+    drv := FakeWindowDriver()
+    st := ""
+    en :=ComposeService(drv, MemoryClipboard(), st, "", Lang("en"))
+    err := ""
+    try en.ResolveAdapter()
+    catch as e
+        err := e
+    T.True(IsObject(err), "활성 창이 없는데 거부하지 않았습니다")
+    T.Contains(err.Message, "no active window")
+    ko := ComposeService(drv, MemoryClipboard(), st)
+    try ko.ResolveAdapter()
+    catch as e2
+        err := e2
+    T.Contains(err.Message, "활성 창이 없습니다", "언어를 안 주면 한국어여야 합니다")
+
+    bridge := ComposerBridge(RecordingService(), drv, MemoryClipboard(), "", Lang("pl"))
+    T.Equal(bridge._lang.Tr("root.pasted"), "Wklejono treść.")
+}
+T.Case("★ 작성 어댑터 · 브리지 메시지는 넘겨받은 언어를 따른다", "I18N-P2", CaseComposeMessagesFollowLang)
+
+; 이 네 파일에는 한글 문자열 리터럴이 없다 (주석은 괜찮다). 글자는 StringsRoot 표에 있다.
+CaseNoHangulLiteralsInRootFiles() {
+    for rel in ["OutlookTemplate.ahk", "ui\MenuPresenter.ahk", "app\ComposeAdapter.ahk", "app\Wiring.ahk"] {
+        src := StrReplace(FileRead(A_ScriptDir . "\..\src\" . rel, "UTF-8"), "`r`n", "`n")
+        hits := []
+        for line in StrSplit(src, "`n") {
+            if (SubStr(Trim(line), 1, 1) = ";")
+                continue
+            pos := 1
+            while RegExMatch(line, '"(?:[^"``]|``.)*"', &m, pos) {
+                if RegExMatch(m[0], "[\x{1100}-\x{11FF}\x{3130}-\x{318F}\x{AC00}-\x{D7AF}]")
+                    hits.Push(m[0])
+                pos := m.Pos + m.Len
+            }
+        }
+        T.Equal(hits.Length, 0, "★ " . rel . " 에 한글 문자열이 남아 있습니다: " . (hits.Length ? hits[1] : ""))
+    }
+}
+T.Case("★ 루트 · 메뉴 · 작성 어댑터 · 본문 읽기 소스에 한글 문자열 리터럴이 없다", "I18N-P2", CaseNoHangulLiteralsInRootFiles)
 
 ExitApp T.Summary()
