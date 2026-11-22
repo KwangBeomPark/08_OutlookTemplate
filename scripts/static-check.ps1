@@ -194,6 +194,16 @@ foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'src\domai
     Assert-Project (Test-Path -LiteralPath (Join-Path $repoRoot $f)) "Required localisation file missing: $f"
 }
 
+# 5b. Every AutoHotkey source starts with its version directive. A scripted edit once dropped the
+#     first characters ("equires ...") and the test run stopped on a modal error dialog instead of failing.
+$ahkRoots = @('src', 'tests') | ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ }
+foreach ($ahk in @(Get-ChildItem -LiteralPath $ahkRoots -Recurse -Filter '*.ahk' -File) + @(Get-Item -LiteralPath (Join-Path $repoRoot 'OutlookTemplate.ahk'))) {
+    $first = (Get-Content -LiteralPath $ahk.FullName -TotalCount 1 -Encoding UTF8)
+    if ($null -eq $first) { $first = '' }
+    $first = $first.TrimStart([char]0xFEFF)
+    Assert-Project ($first.StartsWith('#' + 'Requires AutoHotkey v2')) ("First line is not the AutoHotkey v2 directive (damaged header?): " + $ahk.FullName.Substring($repoRoot.Length + 1))
+}
+
 # 6. Data availability (local data or default templates must be present)
 $dataAvailable = (Test-Path (Join-Path $repoRoot "data\menus_current.tsv")) -or (Test-Path (Join-Path $repoRoot "templates\default_data\menus_current.tsv"))
 Assert-Project $dataAvailable "Either local data or default_data templates must be present."
