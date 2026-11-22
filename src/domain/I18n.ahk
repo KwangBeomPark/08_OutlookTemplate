@@ -30,7 +30,29 @@ class I18n {
     ; 글자 표를 든 클래스들. 영역을 더하면 여기에 한 줄 더한다.
     ; (클래스 이름은 부를 때 처음 읽는다 - 포함 순서와 무관하다)
     static Sources() {
-        return [StringsCore, StringsSettings, StringsPreview]
+        return [StringsCore, StringsSettings, StringsPreview
+            , StringsRoot, StringsWorkbook, StringsData, StringsDomain]
+    }
+
+    ; 이 표는 폴란드어 칸을 비워 둘 수 있는가 (비우면 영어가 보인다 - "영어가 기본" 원칙, 2026-11-21).
+    ;   드문 · 기술적인 오류 글이 모인 P2 표만 static EnglishDefault := true 로 연다.
+    ;   한국어 · 영어는 어느 표든 반드시 있다.
+    static AllowsEmptyPl(src) {
+        return HasProp(src, "EnglishDefault") && src.EnglishDefault
+    }
+
+    ; --------------------------------------------------------------------------
+    ; 사용자 언어로 옮길 수 있는 오류
+    ;   throw I18n.Err("data.errNoFile", path)
+    ; Message 는 **한국어 글**이다 (로그 · 예전 시험 · 키를 모르는 받는 쪽은 그대로 동작한다).
+    ; MsgKey · MsgArgs 를 달아 두면 화면이 Lang.ErrText(err) 로 그 사람의 언어로 보인다.
+    ; UpdateManager.Fail 이 먼저 쓰던 약속(MsgKey/MsgArgs)과 같다.
+    ; --------------------------------------------------------------------------
+    static Err(key, args*) {
+        e := Error(I18n.Tr("ko", key, args*))
+        e.MsgKey := key
+        e.MsgArgs := args
+        return e
     }
 
     ; --------------------------------------------------------------------------
@@ -198,5 +220,15 @@ class Lang {
 
     Tr(key, args*) {
         return I18n.Translate(this._index, this.Code, key, args)
+    }
+
+    ; 오류를 이 언어의 글로. I18n.Err 가 만든 오류(MsgKey 가 있음)는 옮기고, 아니면 Message 그대로.
+    ; ★ 오류를 화면에 보이는 곳은 err.Message 대신 이것을 쓴다.
+    ErrText(err) {
+        if (IsObject(err) && HasProp(err, "MsgKey") && err.MsgKey != "") {
+            args := (HasProp(err, "MsgArgs") && IsObject(err.MsgArgs)) ? err.MsgArgs : []
+            return this.Tr(err.MsgKey, args*)
+        }
+        return (IsObject(err) && HasProp(err, "Message")) ? err.Message : String(err)
     }
 }

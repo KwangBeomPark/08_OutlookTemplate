@@ -21,6 +21,10 @@
 #Include ..\src\domain\StringsCore.ahk
 #Include ..\src\domain\StringsSettings.ahk
 #Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
@@ -131,20 +135,67 @@ KeysUsedIn(src) {
 ; 1. 글자 표
 ; ------------------------------------------------------------------------------
 
+; ko · en 은 모든 표에서 반드시 있다. pl 은 EnglishDefault 표(P2 오류 글)에서만 비워 둘 수 있다 - 비우면 영어가 보인다.
 CaseEveryKeyHasThreeLanguages() {
     rows := I18n.Rows()
     T.True(rows.Length > 0, "글자 표가 비어 있습니다")
-    for row in rows {
-        T.Equal(row.Length, 4, "★ 행이 [키, ko, en, pl] 네 칸이 아닙니다: " . (row.Length ? row[1] : "(빈 행)"))
-        if (row.Length != 4)
-            continue
-        T.True(Trim(row[1]) != "", "키가 비어 있습니다")
-        T.True(RegExMatch(row[1], "^[a-z]+\.[A-Za-z0-9]+$") > 0, "키 모양이 영역.이름 이 아닙니다: " . row[1])
-        for i, code in I18n.Codes
-            T.True(Trim(row[i + 1]) != "", "★ " . row[1] . " 에 " . code . " 글자가 비어 있습니다")
+    for src in I18n.Sources() {
+        plOptional := I18n.AllowsEmptyPl(src)
+        for row in src.Rows {
+            T.Equal(row.Length, 4, "★ 행이 [키, ko, en, pl] 네 칸이 아닙니다: " . (row.Length ? row[1] : "(빈 행)"))
+            if (row.Length != 4)
+                continue
+            T.True(Trim(row[1]) != "", "키가 비어 있습니다")
+            T.True(RegExMatch(row[1], "^[a-z]+\.[A-Za-z0-9]+$") > 0, "키 모양이 영역.이름 이 아닙니다: " . row[1])
+            for i, code in I18n.Codes {
+                if (code = "pl" && plOptional)
+                    continue
+                T.True(Trim(row[i + 1]) != "", "★ " . row[1] . " 에 " . code . " 글자가 비어 있습니다")
+            }
+            ; ★ 영어 칸에 한글이 남으면 "영어가 기본" 이 깨진다 (폴란드 사용자에게 한국어가 보인다)
+            T.False(RegExMatch(row[3], "[\x{AC00}-\x{D7A3}]") > 0, "★ " . row[1] . " 의 영어 글자에 한글이 있습니다")
+            if (row[4] != "")
+                T.False(RegExMatch(row[4], "[\x{AC00}-\x{D7A3}]") > 0, "★ " . row[1] . " 의 폴란드어 글자에 한글이 있습니다")
+        }
     }
 }
-T.Case("★ 모든 키에 ko · en · pl 이 있다", "F-231", CaseEveryKeyHasThreeLanguages)
+T.Case("★ 모든 키에 ko · en 이 있고, pl 은 영어 기본 표에서만 비울 수 있다", "F-231", CaseEveryKeyHasThreeLanguages)
+
+; P1 표(설정 창 · 미리보기 · 트레이)는 영어 기본이 아니다 - 폴란드어를 반드시 채운다
+CaseOnlyP2TablesAreEnglishDefault() {
+    for src in [StringsCore, StringsSettings, StringsPreview]
+        T.False(I18n.AllowsEmptyPl(src), "★ P1 표가 폴란드어를 비울 수 있게 열렸습니다")
+    for src in [StringsRoot, StringsWorkbook, StringsData, StringsDomain]
+        T.True(I18n.AllowsEmptyPl(src), "P2 표가 영어 기본이 아닙니다")
+}
+T.Case("영어 기본(pl 생략)은 P2 표에만 열려 있다", "F-236", CaseOnlyP2TablesAreEnglishDefault)
+
+; 표마다 자기 영역 키만 쓴다 - 네 사람이 나눠 채워도 키가 겹치지 않는다
+CaseP2TablesOwnTheirPrefix() {
+    for pair in [[StringsRoot, "root."], [StringsWorkbook, "wb."], [StringsData, "data."], [StringsDomain, "dom."]] {
+        for row in pair[1].Rows
+            T.True(SubStr(row[1], 1, StrLen(pair[2])) == pair[2], "★ " . row[1] . " 이(가) " . pair[2] . " 영역이 아닙니다")
+    }
+}
+T.Case("P2 표는 자기 영역 키(root. wb. data. dom.)만 쓴다", "F-236", CaseP2TablesOwnTheirPrefix)
+
+; I18n.Err: Message 는 한국어 (예전 받는 쪽 그대로), 화면은 ErrText 로 그 사람의 언어
+CaseErrCarriesKeyAndKoreanMessage() {
+    e := I18n.Err("tray.exit")
+    T.Equal(e.Message, Lang("ko").Tr("tray.exit"), "Message 가 한국어가 아닙니다")
+    T.Equal(e.MsgKey, "tray.exit")
+    T.Equal(Lang("pl").ErrText(e), Lang("pl").Tr("tray.exit"), "★ 화면 언어로 옮기지 않았습니다")
+    T.Equal(Lang("en").ErrText(Error("raw text")), "raw text", "키 없는 오류는 원문 그대로입니다")
+    T.Equal(Lang("en").ErrText("plain"), "plain")
+    ; 인자는 글자에 채워지고, 화면 언어에서도 같은 인자다
+    e2 := I18n.Err("settings.closeTitle", "x")
+    T.Equal(e2.MsgArgs.Length, 1)
+    T.Throws(ThrowLocalisedExit, Lang("ko").Tr("tray.exit"))
+}
+ThrowLocalisedExit() {
+    throw I18n.Err("tray.exit")
+}
+T.Case("★ I18n.Err 는 한국어 Message 와 키를 함께 싣고, ErrText 가 옮긴다", "F-236", CaseErrCarriesKeyAndKoreanMessage)
 
 CasePlaceholderSetsAgree() {
     for row in I18n.Rows() {
@@ -152,7 +203,8 @@ CasePlaceholderSetsAgree() {
             continue
         ko := I18n.Placeholders(row[2])
         T.Equal(I18n.Placeholders(row[3]), ko, "★ " . row[1] . ": en 의 {n} 가 ko 와 다릅니다")
-        T.Equal(I18n.Placeholders(row[4]), ko, "★ " . row[1] . ": pl 의 {n} 가 ko 와 다릅니다")
+        if (row[4] != "")
+            T.Equal(I18n.Placeholders(row[4]), ko, "★ " . row[1] . ": pl 의 {n} 가 ko 와 다릅니다")
     }
 }
 T.Case("★ {n} 자리 표시자 집합이 세 언어에서 같다", "F-231", CasePlaceholderSetsAgree)

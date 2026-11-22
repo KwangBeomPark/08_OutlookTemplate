@@ -30,6 +30,10 @@
 #Include domain\StringsCore.ahk
 #Include domain\StringsSettings.ahk
 #Include domain\StringsPreview.ahk
+#Include domain\StringsRoot.ahk
+#Include domain\StringsWorkbook.ahk
+#Include domain\StringsData.ahk
+#Include domain\StringsDomain.ahk
 #Include domain\Models.ahk
 #Include domain\WorkbookSchema.ahk
 #Include domain\Catalog.ahk
