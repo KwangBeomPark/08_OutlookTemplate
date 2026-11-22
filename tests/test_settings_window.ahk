@@ -884,6 +884,31 @@ CaseCloseAnswersDoWhatTheySay() {
 }
 T.Case("★ 닫기 질문: 예 = 저장, 아니요 = 버림, Esc · X = 닫지 않음", "MGR-32", CaseCloseAnswersDoWhatTheySay)
 
+; ★ 질문 창은 이 앱의 보이는 창을 모두 잠그고(자기 자신은 빼고), 잠근 창만 다시 푼다.
+;   주인 하나만 잠그면 묻는 사이 다른 창으로 옮겼을 때 HTML 편집 창이 풀린 채 남았다.
+CaseQuestionLocksEveryAppWindow() {
+    a := Gui("-Caption"), b := Gui("-Caption"), off := Gui("-Caption")
+    try {
+        a.Show("x-3000 y-3000 w50 h50 NoActivate")
+        b.Show("x-3000 y-3000 w50 h50 NoActivate")
+        off.Show("x-3000 y-3000 w50 h50 NoActivate")
+        off.Opt("+Disabled")                         ; 이미 잠긴 창은 건드리지 않는다 (풀지도 않는다)
+        locked := SettingsWindow._LockAppWindows(b.Hwnd)
+        T.True(WinGetStyle("ahk_id " . a.Hwnd) & 0x08000000, "★ 다른 창이 잠기지 않았습니다")
+        T.False(WinGetStyle("ahk_id " . b.Hwnd) & 0x08000000, "질문 창 자신을 잠갔습니다")
+        hasOff := false
+        for h in locked
+            hasOff := hasOff || (h = off.Hwnd)
+        T.False(hasOff, "★ 원래 잠긴 창을 목록에 넣어 나중에 풀어 버립니다")
+        for h in locked
+            WinSetEnabled(1, "ahk_id " . h)
+        T.False(WinGetStyle("ahk_id " . a.Hwnd) & 0x08000000, "잠근 창이 다시 풀리지 않았습니다")
+    } finally {
+        a.Destroy(), b.Destroy(), off.Destroy()
+    }
+}
+T.Case("★ 질문 창은 이 앱의 창을 모두 잠그고 잠근 것만 푼다", "MGR-32", CaseQuestionLocksEveryAppWindow)
+
 CaseExcelReloadShowsDiff() {
     ; 엑셀이 한 일을 사용자가 보기 전에 TableDiff 가 정확히 짚어야 한다.
     dir := NewDataDir()

@@ -1905,7 +1905,8 @@ class SettingsWindow {
         tc.GetPos(&px, &py, &pw, &ph)
         ; ★ 글이 화면의 절반을 넘으면 (빠진 본문 파일 120개 등) 단추가 화면 밖으로 밀린다 -
         ;   그때는 높이를 정한 읽기 전용 칸에 넣고 스크롤하게 한다.
-        maxH := Floor(A_ScreenHeight / 2)
+        ;   GetPos · 칸 크기는 GUI 단위(배율 적용 전)이고 A_ScreenHeight 는 픽셀이다 - 단위로 바꿔 비교한다.
+        maxH := Floor(A_ScreenHeight / 2 * 96 / A_ScreenDPI)
         if (ph > maxH) {
             tc.Visible := false
             g.Add("Edit", "x20 y16 w460 h" . maxH . " ReadOnly VScroll -WantReturn", text)
@@ -1926,22 +1927,40 @@ class SettingsWindow {
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
         dlgHwnd := g.Hwnd                     ; 보이기 전에 받아 둔다 (뜨자마자 닫히면 g.Hwnd 가 예외다)
-        if ownerHwnd
-            try WinSetEnabled(0, "ahk_id " . ownerHwnd)
+        ; ★ 이 앱의 보이는 창을 **모두** 잠근다 (작업 모달). 주인 하나만 잠그면, 묻는 사이 다른 창
+        ;   (미리보기 등)으로 옮긴 뒤 물음이 뜰 때 HTML 편집 창이 풀린 채 남았다 (P1 3라운드 리뷰).
+        locked := SettingsWindow._LockAppWindows(dlgHwnd)
         try {
             g.Show("w500 h" . (by + 50))
             try btns[defaultIdx].Focus()
             WinWaitClose("ahk_id " . dlgHwnd)
         } finally {
-            if ownerHwnd {
-                try WinSetEnabled(1, "ahk_id " . ownerHwnd)
+            for h in locked
+                try WinSetEnabled(1, "ahk_id " . h)
+            if (ownerHwnd && WinExist("ahk_id " . ownerHwnd))
                 try WinActivate("ahk_id " . ownerHwnd)
-            }
         }
         return res.v
     }
 
-    ; 질문 창의 주인: 앞에 있는 창이 이 앱의 창이면 그 창, 아니면 설정 창 (없으면 0).
+    ; 이 앱의 보이는 · 켜진 창을 잠그고, 잠근 창 목록을 돌려준다 (푼 쪽은 이 목록만 푼다 - 겹친 질문에도 안전).
+    static _LockAppWindows(exceptHwnd) {
+        locked := []
+        pid := DllCall("GetCurrentProcessId", "UInt")
+        for h in WinGetList("ahk_pid " . pid) {      ; 숨은 창은 목록에 없다
+            if (h = exceptHwnd)
+                continue
+            try {
+                if !(WinGetStyle("ahk_id " . h) & 0x08000000) {    ; WS_DISABLED 가 아니면
+                    WinSetEnabled(0, "ahk_id " . h)
+                    locked.Push(h)
+                }
+            }
+        }
+        return locked
+    }
+
+    ; 질문 창의 주인 (위치 · 앞뒤 순서): 앞에 있는 창이 이 앱의 창이면 그 창, 아니면 설정 창 (없으면 0).
     _DialogOwner() {
         activeHwnd := 0
         try activeHwnd := WinExist("A")
