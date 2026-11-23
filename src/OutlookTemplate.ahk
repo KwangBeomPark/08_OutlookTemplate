@@ -514,6 +514,7 @@ BuildEngine() {
         Shell: shell,
         Settings: AppSettings,
         OnApplied: ApplyManagerChanges,
+        OnRestart: (*) => RestartApp(),
         Version: AppVersion,
         Lang: AppLang
     })
@@ -538,6 +539,7 @@ ShowStartupFailure(err) {
     try {
         SettingsWindow({ Repo: repo, DataDir: AppDataDir, Settings: AppSettings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
+            , OnRestart: (*) => RestartApp()
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as inner {
         MsgBox(AppLang.Tr("root.settingsWinFailed", AppLang.ErrText(inner), AppDataDir), AppName, "Icon!")
@@ -555,6 +557,7 @@ ShowStandaloneManager() {
         repo.Load()
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
+            , OnRestart: (*) => RestartApp()
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as err {
         MsgBox(AppLang.Tr("root.managerFailed", AppLang.ErrText(err)), AppName, "Icon!")
@@ -782,6 +785,19 @@ FinishForInstall() {
 QuitApp() {
     CloseAllWindows()
     ExitApp(0)
+}
+
+; 다시 시작 (화면 언어를 바꿔 저장한 뒤). 같은 인자로 새로 띄우고 이쪽은 끝난다.
+; ★ 단일 인스턴스 뮤텍스를 **먼저 놓는다.** 쥔 채로 Reload 하면 새 인스턴스가
+;   "이미 실행 중" 으로 보고 꺼진다 - 다시 시작이 그냥 종료가 된다.
+RestartApp() {
+    global AppMutex
+    CloseAllWindows()
+    if AppMutex {
+        DllCall("CloseHandle", "Ptr", AppMutex)
+        AppMutex := 0
+    }
+    Reload()
 }
 
 ; 살아 있는 창을 닫고 단잭키를 내린다.

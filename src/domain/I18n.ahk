@@ -67,6 +67,17 @@ class I18n {
         return false
     }
 
+    ; 언어 고르기 목록에 쓰는 그 언어 자신의 이름. ★ 번역하지 않는다 - 읽지 못하는 언어로 바뀐
+    ;   사람도 자기 언어를 찾아 되돌릴 수 있어야 한다 (그래서 글자 표가 아니라 여기 있다).
+    static NativeName(code) {
+        switch code {
+            case "ko": return "한국어"
+            case "en": return "English"
+            case "pl": return "Polski"
+        }
+        return String(code)
+    }
+
     ; settings.ini 의 값 -> auto | ko | en | pl. 모르는 값은 auto 다 (옛 파일을 깨지 않는다).
     static Normalize(setting) {
         low := StrLower(Trim(String(setting)))

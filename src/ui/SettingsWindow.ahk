@@ -282,6 +282,8 @@ class SettingsWindow {
     ; 예/아니요 질문에 대신 답하는 자리. 테스트만 채운다 (MGR-22).
     ; (text, title) -> true(예) / false(아니요)
     _confirm := ""
+    _onRestart := ""          ; 화면 언어를 바꿔 저장한 뒤 [지금 다시 시작] 을 고르면 부른다 (루트가 준다)
+    _langDD := ""             ; [일반] 탭 화면 언어 고르기. _setCtrls 밖에 둔다 - [기본값으로] 가 건드리지 않게
     _choose := ""
 
     _gui := ""
@@ -337,6 +339,7 @@ class SettingsWindow {
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
         this._shell := deps.HasProp("Shell") ? deps.Shell : ""
         this._onApplied := deps.HasProp("OnApplied") ? deps.OnApplied : ""
+        this._onRestart := deps.HasProp("OnRestart") ? deps.OnRestart : ""
         this._settings := deps.HasProp("Settings") ? deps.Settings : ""
         this._version := deps.HasProp("Version") ? Trim(String(deps.Version)) : ""
         this._setCtrls := Map()
@@ -615,6 +618,7 @@ class SettingsWindow {
         y := 130
         if IsObject(this._settings) {
             y := this._BuildMacroTable(g)
+            y := this._BuildLanguageRow(g, y)
         } else {
             this._SectionTitle(g, 25, 54, this._lang.Tr("settings.sectionForward"))
             g.SetFont("s9 c707070")
@@ -851,6 +855,8 @@ class SettingsWindow {
             if this._setCtrls.Has(key)
                 out .= key . "=" . Trim(this._setCtrls[key].Text) . "|"
         }
+        if IsObject(this._langDD)
+            out .= "Language=" . this._LangValue() . "|"
         return out
     }
 
@@ -863,6 +869,44 @@ class SettingsWindow {
 
     _UpdateSaveButton() {
         this._PaintSaveButton(this.SettingsDirty)
+    }
+
+    ; 화면 언어 한 줄. [설정 저장] 으로 settings.ini 의 Language 에 쓰고, 다시 시작하면 바뀐다.
+    ;   목록: 자동(Windows 언어) · 한국어 · English · Polski - 언어 이름은 번역하지 않는다 (I18n.NativeName).
+    _BuildLanguageRow(g, y) {
+        g.Add("Text", "x" . SettingsWindow.ColStep . " y" . (y + 3) . " w210 h20", this._lang.Tr("settings.langLabel"))
+        dd := g.Add("DropDownList", "x" . SettingsWindow.ColAction . " y" . y . " w220", this.LanguageChoices())
+        dd.OnEvent("Change", (*) => this._UpdateSaveButton())
+        this._langDD := dd
+        this._Hint(g, SettingsWindow.ColAction + 230, y + 3, 460
+            , this._lang.Tr("settings.langHint", this._lang.Tr("settings.btnSaveSettings")))
+        return y + 30
+    }
+
+    ; 화면 언어 목록의 글자 (I18n.Settings 와 같은 순서: auto, ko, en, pl)
+    LanguageChoices() {
+        out := []
+        for setting in I18n.Settings
+            out.Push(setting = "auto" ? this._lang.Tr("settings.langAuto") : I18n.NativeName(setting))
+        return out
+    }
+
+    ; 고른 화면 언어의 설정값 (auto | ko | en | pl)
+    _LangValue() {
+        if !IsObject(this._langDD)
+            return ""
+        idx := this._langDD.Value
+        return (idx >= 1 && idx <= I18n.Settings.Length) ? I18n.Settings[idx] : I18n.DefaultSetting
+    }
+
+    _SetLangValue(setting) {
+        if !IsObject(this._langDD)
+            return
+        want := I18n.Normalize(setting)
+        for i, one in I18n.Settings {
+            if (one = want)
+                this._langDD.Value := i
+        }
     }
 
     ; 자동 백업 - 팀이 같이 쓰는 표 네 장과 본문을 덮어쓰기 직전마다 남긴 것
@@ -942,6 +986,7 @@ class SettingsWindow {
             this._SetCtrlValue(key, String(prof.%key%))
 
         this._ApplyPresetLock()
+        this._SetLangValue(this._settings.Get("Language"))
         ; 지금 화면이 곧 저장된 값이다 - 이것과 달라지면 [설정 저장] 이 파래진다
         this._settingsBaseline := this._SettingsView()
         this._UpdateSaveButton()
@@ -1583,6 +1628,9 @@ class SettingsWindow {
         wanted["TimingPreset"] := Trim(this._setCtrls["TimingPreset"].Text)
         wanted["CcToBodyTabs"] := Trim(this._setCtrls["CcToBodyTabs"].Text)
         wanted["RestoreClipboard"] := this._setCtrls["RestoreClipboard"].Value ? "1" : "0"
+        if IsObject(this._langDD)
+            wanted["Language"] := this._LangValue()
+        langBefore := I18n.Normalize(this._settings.Get("Language"))
 
         ; Custom 일 때만 타이밍 숫자를 받는다. 다른 프리셋에서는 화면 숫자가
         ; 프리셋 값이므로 그것을 [Timing] 에 베껴 쓰면 Custom 으로 바꿀 때 혼란스럽다.
@@ -1629,6 +1677,13 @@ class SettingsWindow {
         }
 
         this.RefreshSettingsTab()
+        ; 화면 언어가 바뀌었으면 [저장했습니다] 알림 대신 지금 다시 시작할지 묻는다 (바뀐 언어는 다시 시작해야 보인다)
+        if (wanted.Has("Language") && I18n.Normalize(wanted["Language"]) != langBefore) {
+            if (this._Ask(this._lang.Tr("settings.langRestartAsk"), this._lang.Tr("settings.btnSaveSettings"))
+                && IsObject(this._onRestart))
+                this._onRestart.Call()
+            return
+        }
         this._Note(this._lang.Tr("settings.savedSettings"))
     }
 

@@ -892,6 +892,53 @@ CaseCloseAnswersDoWhatTheySay() {
 }
 T.Case("★ 닫기 질문: 예 = 저장, 아니요 = 버림, Esc · X = 닫지 않음", "MGR-32", CaseCloseAnswersDoWhatTheySay)
 
+; ★ [일반] 탭 화면 언어: 지금 값을 보이고, 바꾸면 [설정 저장] 이 파래지고, 저장하면 Language 에 쓰고,
+;   다시 시작할지 묻는다 ([예] 일 때만 OnRestart). [기본값으로] 는 언어를 건드리지 않는다.
+CaseLanguageSelectorSavesAndAsksRestart() {
+    for answer in [true, false] {
+        yes := answer
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        st := SettingsStore(dir . "\settings.ini")
+        st.Load()
+        st.Set("Language", "ko")
+        asked := [], notes := [], restarts := []
+        mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, Composer: "", OnApplied: ""
+            , Notify: (text) => notes.Push(text)
+            , Confirm: (body, title) => (asked.Push(body), yes)
+            , OnRestart: (*) => restarts.Push(1) })
+        try {
+            mw.Show(false)
+            T.True(IsObject(mw._langDD), "★ [일반] 탭에 화면 언어 고르기가 없습니다")
+            T.Equal(mw._LangValue(), "ko", "지금 값(ko)을 보이지 않습니다")
+            T.Equal(mw.LanguageChoices().Length, I18n.Settings.Length, "목록이 auto · ko · en · pl 이 아닙니다")
+            T.Equal(mw.LanguageChoices()[4], "Polski", "★ 언어 이름은 번역하지 않습니다 (자기 언어를 찾을 수 있게)")
+            T.False(mw.SettingsDirty, "준비가 잘못됐습니다")
+            mw._langDD.Value := 4                       ; Polski
+            T.True(mw.SettingsDirty, "★ 언어를 바꿔도 [설정 저장] 이 파래지지 않습니다")
+            ; [기본값으로] 는 언어를 그대로 둔다 (입력 속도 · 대기만 되돌리는 버튼이다)
+            mw._ResetSettings()
+            T.Equal(mw._LangValue(), "pl", "★ [기본값으로] 가 화면 언어까지 되돌렸습니다")
+            asked.Length := 0
+            mw._SaveSettings()
+            T.Equal(st.Get("Language"), "pl", "★ 저장했는데 Language 가 바뀌지 않았습니다")
+            T.True(FileExist(dir . "\settings.ini") && InStr(FileRead(dir . "\settings.ini", "UTF-8"), "Language=pl")
+                , "★ settings.ini 에 Language=pl 이 없습니다")
+            T.Equal(asked.Length, 1, "★ 언어를 바꿔 저장했는데 다시 시작할지 묻지 않았습니다")
+            T.Equal(restarts.Length, yes ? 1 : 0, yes ? "★ [예] 인데 다시 시작하지 않았습니다" : "★ [아니요] 인데 다시 시작했습니다")
+            T.False(mw.SettingsDirty, "저장 뒤에도 고친 상태입니다")
+            ; 언어가 그대로면 다시 묻지 않는다
+            asked.Length := 0
+            mw._SaveSettings()
+            T.Equal(asked.Length, 0, "언어가 그대로인데 다시 시작할지 물었습니다")
+        } finally {
+            mw.Destroy()
+        }
+    }
+}
+T.Case("★ 화면 언어: 보이고 · 저장하고 · 다시 시작을 묻는다, [기본값으로] 는 건드리지 않는다", "I18N-P2", CaseLanguageSelectorSavesAndAsksRestart)
+
 ; ★ 질문 창은 이 앱의 보이는 창을 모두 잠그고(자기 자신은 빼고), 잠근 창만 다시 푼다.
 ;   주인 하나만 잠그면 묻는 사이 다른 창으로 옮겼을 때 HTML 편집 창이 풀린 채 남았다.
 CaseQuestionLocksEveryAppWindow() {

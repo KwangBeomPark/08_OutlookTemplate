@@ -909,6 +909,17 @@ CaseAppLangReachesTrayAndWindow() {
     }
     T.Equal(mgrCalls, 3, "SettingsWindow 생성이 세 곳이 아닙니다")
     T.Equal(withLang, mgrCalls, "★ 설정 창에 화면 언어를 넘기지 않는 생성이 있습니다")
+    ; 화면 언어를 바꾼 뒤 [예] = 다시 시작: 세 곳 모두 OnRestart 를 주고, RestartApp 은 뮤텍스를 놓은 **뒤** Reload 한다
+    withRestart := 0, pos := 1
+    while RegExMatch(srcAll, "s)SettingsWindow\(\{(.*?)\}\)", &mm, pos) {
+        if InStr(mm[1], "OnRestart: (*) => RestartApp()")
+            withRestart += 1
+        pos := mm.Pos + mm.Len
+    }
+    T.Equal(withRestart, mgrCalls, "★ 다시 시작 콜백을 받지 않는 설정 창 생성이 있습니다")
+    rb := StripCommentLines(FuncBody("RestartApp"))
+    T.True(InStr(rb, "CloseHandle") > 0 && InStr(rb, "Reload()") > InStr(rb, "CloseHandle")
+        , "★ RestartApp 이 뮤텍스를 놓기 전에 Reload 합니다 (새 인스턴스가 '이미 실행 중' 으로 꺼집니다)")
     T.Contains(StripCommentLines(FuncBody("ShowPreviewWindow")), "PreviewWindow(cat, AppSettings, AppLang)"
         , "★ 미리보기 창에 화면 언어를 넘기지 않습니다")
     T.Contains(StripCommentLines(FuncBody("UpdateTrayLabel")), "AppLang"

@@ -760,6 +760,24 @@ class StringsSettings {
             , "설정"
             , "Settings"
             , "Ustawienia"],
+
+        ; --- 화면 언어 ([일반] 탭). 언어 이름 자체(한국어 · English · Polski)는 I18n.NativeName 이다 ---
+        ["settings.langLabel"
+            , "화면 언어 (Language)"
+            , "Language"
+            , "Język (Language)"],
+        ["settings.langAuto"
+            , "자동 (Windows 언어)"
+            , "Automatic (Windows)"
+            , "Automatycznie (Windows)"],
+        ["settings.langHint"
+            , "[{1}] 를 누른 뒤 앱을 다시 시작하면 바뀝니다."
+            , "Takes effect after [{1}] and an app restart."
+            , "Zmiana działa po kliknięciu [{1}] i ponownym uruchomieniu aplikacji."],
+        ["settings.langRestartAsk"
+            , "화면 언어를 바꿔 저장했습니다.`n`n지금 앱을 다시 시작할까요? 다시 시작하지 않으면 다음에 켤 때 바뀝니다."
+            , "The display language was saved.`n`nRestart the app now? Otherwise it changes the next time the app starts."
+            , "Zapisano język interfejsu.`n`nUruchomić aplikację ponownie teraz? W przeciwnym razie zmiana nastąpi przy następnym uruchomieniu."],
         ["settings.btnYes"
             , "예"
             , "Yes"

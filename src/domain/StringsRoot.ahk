@@ -105,9 +105,9 @@ class StringsRoot {
             , "The settings folder could not be opened.`n`n{1}`n`nPath: {2}"
             , "Nie udało się otworzyć folderu ustawień.`n`n{1}`n`nŚcieżka: {2}"],
         ["root.confirmRun"
-            , "다음 명령을 실행할까요?`n`n{1}`n`n설정 파일에 적힌 명령입니다. 의도한 것이 아니면 [아니요] 를 누르세요."
-            , "Run the following command?`n`n{1}`n`nThis command is written in a settings file. If you did not intend it, press [No]."
-            , "Uruchomić poniższe polecenie?`n`n{1}`n`nTo polecenie zapisano w pliku ustawień. Jeśli nie jest zamierzone, naciśnij [Nie]."],
+            , "다음 명령을 실행할까요?`n`n{1}`n`n설정 파일에 적힌 명령입니다. 의도한 것이 아니면 실행하지 마세요."
+            , "Run the following command?`n`n{1}`n`nThis command is written in a settings file. If you did not intend it, do not run it."
+            , "Uruchomić poniższe polecenie?`n`n{1}`n`nTo polecenie zapisano w pliku ustawień. Jeśli nie jest zamierzone, nie uruchamiaj go."],
 
         ; --- 트레이 밖의 메뉴 (Win+Shift+Z 팝업 · 힌트) ---
         ["root.levelHint"
