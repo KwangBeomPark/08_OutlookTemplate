@@ -29,6 +29,8 @@ class SettingsStore {
     ; --------------------------------------------------------------------------
     ; 스키마. type: "enum" | "int" | "bool" | "string" | "key"
     ; --------------------------------------------------------------------------
+    ; i18n-keep-begin - 스키마의 label · short 는 스키마 자신의 설명이다. 화면은 키로 번역해 보인다
+    ;   (SettingsWindow._FieldText · settings.field*). 스키마는 언어를 모른다.
     static Schema := [
         ; Engine 키는 6단계에서 사라졌다. 엔진이 하나뿐이라 고를 것이 없다.
         ; 예전 settings.ini 에 남아 있는 Engine= 줄은 "모르는 키" 로 그대로 보존되고
@@ -93,6 +95,7 @@ class SettingsStore {
         { key: "BodyPasteMs", section: "Timing", type: "int", min: 0, max: 60000, default: 50, label: "본문 붙여넣기 전 대기", short: "붙여넣기 전" },
         { key: "ClipboardRestoreMs", section: "Timing", type: "int", min: 0, max: 60000, default: 800, label: "클립보드 복원 전 대기", short: "되돌리기 전" }
     ]
+    ; i18n-keep-end
 
     ; 옛 [Timing] 이름 -> 그 값을 이어받는 새 이름들 (1.4.1). 새 이름이 파일에 없을 때만 쓴다.
     static LegacyTimingSources := Map(
@@ -414,7 +417,7 @@ class SettingsStore {
         }
 
         if (out.Length = 0)
-            out.Push({ t: "comment", sec: "", text: Chr(59) . " Outlook Template 개인 환경설정" })
+            out.Push({ t: "comment", sec: "", text: Chr(59) . " Outlook Template 개인 환경설정" })  ; i18n-keep
 
         ; 파일에 없던 아는 키를 섹션별로 추가 (스키마 순서)
         for item in SettingsStore.Schema {

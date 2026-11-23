@@ -57,12 +57,14 @@ class WorkbookSchema {
     ; 있고 `[ ] : * ? / \` 를 못 쓴다. `menuLevel_current.tsv` 를 그대로 쓰면 점이
     ; 들어가 혼란스럽고, 사람이 보는 이름으로도 길다.
     ; ------------------------------------------------------------------------------
+    ; i18n-keep-begin - 시트 제목은 통합문서의 자료(영어 / 한국어)다. 번역하지 않는다.
     static Sheets := [
         { Sheet: "menuLevel",  Class: ApprovalLevel,  Title: "Approval levels / 결재 단계" },
         { Sheet: "menus",      Class: MenuRow,        Title: "Menu items / 메뉴 항목" },
         { Sheet: "emailGroup", Class: RecipientEntry, Title: "Recipient groups / 수신자 그룹" },
         { Sheet: "bodies",     Class: BodyTemplate,   Title: "Body template index / 본문 서식 색인" }
     ]
+    ; i18n-keep-end
 
     static SheetNames() {
         out := []

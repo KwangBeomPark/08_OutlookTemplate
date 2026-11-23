@@ -71,7 +71,7 @@ class I18n {
     ;   사람도 자기 언어를 찾아 되돌릴 수 있어야 한다 (그래서 글자 표가 아니라 여기 있다).
     static NativeName(code) {
         switch code {
-            case "ko": return "한국어"
+            case "ko": return "한국어"  ; i18n-keep
             case "en": return "English"
             case "pl": return "Polski"
         }

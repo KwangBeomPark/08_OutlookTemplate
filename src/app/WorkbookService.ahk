@@ -37,7 +37,7 @@ class WorkbookService {
     ; 앞선 판이 쓰던 이름. 새 이름이 없고 이것만 있으면 **이름을 바꿔 계속 쓰자고
     ; 묻는다** (AdoptLegacy). 조용히 새로 만들면 원본이 둘이 되고, 거기 고쳐 둔 것이
     ; 다음 [읽어오기] 에 들어가지 않는다.
-    static LegacyFileNames := ["설정.xlsx"]
+    static LegacyFileNames := ["설정.xlsx"]  ; i18n-keep
 
     static PathFor(dataDir) {
         base := RTrim(String(dataDir), " `t\/")
@@ -283,7 +283,7 @@ class WorkbookService {
         return {
             InfoSheet: WorkbookSchema.InfoSheet,
             HelperSheet: WorkbookSchema.HelperSheet,
-            Info: { Title: "Outlook Template - App Settings / 앱 설정", Lines: WorkbookService.InfoLines() },
+            Info: { Title: "Outlook Template - App Settings / 앱 설정", Lines: WorkbookService.InfoLines() },  ; i18n-keep
             Sheets: sheets,
             Lists: WorkbookSchema.Lists(),
             Dropdowns: WorkbookSchema.Dropdowns(),
@@ -318,6 +318,7 @@ class WorkbookService {
     ;
     ; ★ 앱의 버튼 이름은 한글 그대로 적는다 (화면에 그렇게 보이므로). 영어 쪽에는
     ;   괄호로 뜻을 붙인다.
+    ; i18n-keep-begin - 통합문서 ReadMe 시트의 내용(영어 · 한국어 두 열)이다. 화면 글자가 아니라 파일에 쓰는 자료다.
     static InfoLines() {
         return [
             ["English", "한국어"],
@@ -398,4 +399,5 @@ class WorkbookService {
                 . " 이름을 바꿔 두시고 [엑셀에서 편집하기] 로 새로 만드십시오."]
         ]
     }
+    ; i18n-keep-end
 }

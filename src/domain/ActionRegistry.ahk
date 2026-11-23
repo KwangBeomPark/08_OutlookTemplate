@@ -39,7 +39,7 @@ class ActionRegistry {
     ; --------------------------------------------------------------------------
     static _RegisterDefaults() {
         this.Register("forward", {
-            Label: "전달",
+            Label: "전달",  ; i18n-keep
             Validate: ActionRegistry._ValidateForward.Bind(ActionRegistry),
             Prepare: ActionRegistry._PrepareForward.Bind(ActionRegistry),
             Execute: ActionRegistry._ExecuteForward.Bind(ActionRegistry),
@@ -47,7 +47,7 @@ class ActionRegistry {
         })
 
         this.Register("pastesnippet", {
-            Label: "상용구 삽입",
+            Label: "상용구 삽입",  ; i18n-keep
             Validate: ActionRegistry._ValidatePasteSnippet.Bind(ActionRegistry),
             Prepare: ActionRegistry._PreparePasteSnippet.Bind(ActionRegistry),
             Execute: ActionRegistry._ExecutePasteSnippet.Bind(ActionRegistry),
@@ -55,7 +55,7 @@ class ActionRegistry {
         })
 
         this.Register("openurl", {
-            Label: "URL 열기",
+            Label: "URL 열기",  ; i18n-keep
             Validate: ActionRegistry._ValidateOpenUrl.Bind(ActionRegistry),
             Prepare: ActionRegistry._PrepareOpenUrl.Bind(ActionRegistry),
             Execute: ActionRegistry._ExecuteOpenUrl.Bind(ActionRegistry),
@@ -63,7 +63,7 @@ class ActionRegistry {
         })
 
         this.Register("runcommand", {
-            Label: "명령 실행",
+            Label: "명령 실행",  ; i18n-keep
             Validate: ActionRegistry._ValidateRunCommand.Bind(ActionRegistry),
             Prepare: ActionRegistry._PrepareRunCommand.Bind(ActionRegistry),
             Execute: ActionRegistry._ExecuteRunCommand.Bind(ActionRegistry),

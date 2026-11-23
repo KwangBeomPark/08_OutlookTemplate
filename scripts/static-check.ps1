@@ -152,11 +152,27 @@ foreach ($f in $requiredFiles) {
 # string tables themselves: three languages per key, matching {n} placeholders, no duplicates).
 $hangulLiteral = '[ᄀ-ᇿ㄰-㆏가-힯]'
 $stringLiteral = '"(?:[^"`]|`.)*"'
+# Cut an AHK end-of-line comment (whitespace then ';', outside a string) - quoted words inside a
+# comment are not string literals.
+function Remove-TrailingComment {
+    param([string]$Line)
+    $inString = $false
+    for ($i = 0; $i -lt $Line.Length; $i++) {
+        $c = $Line[$i]
+        if ($c -eq '`') { $i++; continue }
+        if ($c -eq '"') { $inString = -not $inString; continue }
+        if (-not $inString -and $c -eq ';' -and ($i -eq 0 -or [char]::IsWhiteSpace($Line[$i - 1]))) {
+            return $Line.Substring(0, $i)
+        }
+    }
+    return $Line
+}
 function Get-HangulLiterals {
     param([string]$Text)
     $found = [Collections.Generic.List[string]]::new()
     foreach ($line in ($Text -split "`r?`n")) {
         if ($line.TrimStart().StartsWith(';')) { continue }
+        $line = Remove-TrailingComment -Line $line
         foreach ($m in [regex]::Matches($line, $stringLiteral)) {
             if ($m.Value -match $hangulLiteral) { $found.Add($m.Value) }
         }
@@ -189,6 +205,23 @@ foreach ($scope in $localisedScopes) {
     Assert-Project ($region.Length -gt 200) "Localisation scope not found (anchor moved?): $($scope.Name)"
     $hits = @(Get-HangulLiterals -Text $region)
     Assert-Project ($hits.Count -eq 0) ("Hangul string literal in $($scope.Name) - move it to src\domain\Strings*.ahk: " + ($hits | Select-Object -First 1))
+}
+# 5c. P2: no Hangul string literal anywhere in src\ outside the string tables. A literal that must stay
+#     Korean (stored or compared values, workbook content, the schema's own labels, the Korean log text
+#     beside an error key) is marked: a trailing '; i18n-keep' on its line, or a block between
+#     '; i18n-keep-begin' and '; i18n-keep-end'. Anything else is new untranslated text - put it in a table.
+foreach ($src in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Recurse -Filter '*.ahk' -File | Where-Object { $_.Name -notlike 'Strings*.ahk' })) {
+    $keep = $false
+    $kept = [Collections.Generic.List[string]]::new()
+    foreach ($line in (Get-Content -LiteralPath $src.FullName -Encoding UTF8)) {
+        if ($line -match ';\s*i18n-keep-begin') { $keep = $true; continue }
+        if ($line -match ';\s*i18n-keep-end') { $keep = $false; continue }
+        if ($keep -or $line -match ';\s*i18n-keep\b') { continue }
+        $kept.Add($line)
+    }
+    Assert-Project (-not $keep) ("i18n-keep-begin without i18n-keep-end: " + $src.FullName.Substring($repoRoot.Length + 1))
+    $hits = @(Get-HangulLiterals -Text ($kept -join "`n"))
+    Assert-Project ($hits.Count -eq 0) ("Untranslated Hangul string literal in " + $src.FullName.Substring($repoRoot.Length + 1) + " - move it to src\domain\Strings*.ahk or mark it '; i18n-keep': " + ($hits | Select-Object -First 1))
 }
 foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'src\domain\StringsSettings.ahk', 'src\domain\StringsPreview.ahk', 'src\domain\StringsRoot.ahk', 'src\domain\StringsWorkbook.ahk', 'src\domain\StringsData.ahk', 'src\domain\StringsDomain.ahk', 'tests\test_i18n.ahk')) {
     Assert-Project (Test-Path -LiteralPath (Join-Path $repoRoot $f)) "Required localisation file missing: $f"
