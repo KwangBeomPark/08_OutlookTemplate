@@ -460,9 +460,20 @@ CaseRunCommandNeedsConfirm() {
     T.Contains(RootSource, "ShellRunner(ConfirmRunCommand)",
         "ShellRunner 에 확인 절차를 주입하지 않습니다")
     body := FuncBody("ConfirmRunCommand")
-    T.Contains(body, "YesNo", "확인 창이 예/아니오를 묻지 않습니다")
-    T.Contains(body, "Default2", "확인 창의 기본 선택이 [아니요] 가 아닙니다")
+    ; 번역한 단추 창(AskDialog)으로 묻고, 넷째 인자 true = Enter 가 [아니요] 다
+    T.True(RegExMatch(StripCommentLines(body), "AskDialog\.YesNo\(AppLang,.*,\s*AppName,\s*true\)") > 0
+        , "★ 확인 창이 번역 단추의 예/아니요가 아니거나, 기본 선택이 [아니요] 가 아닙니다")
 }
+
+; ★ 조립 루트의 질문은 MsgBox YesNo 가 아니다 - 그 단추는 Windows 언어를 따라 질문 언어와 어긋난다
+CaseRootQuestionsUseTranslatedButtons() {
+    ; MsgBox 의 선택 글은 따옴표로 시작한다: "YesNo ..." - AskDialog.YesNo 는 걸리지 않는다
+    T.False(RegExMatch(StripCommentLines(RootSource), '"YesNo') > 0
+        , "★ MsgBox YesNo 가 남아 있습니다 (단추가 Windows 언어로 나옵니다) - AskDialog.YesNo 를 쓰세요")
+    for fn in ["OfferLegacyTidy", "OfferUpdateCheck", "ShowStartupFailure"]
+        T.Contains(StripCommentLines(FuncBody(fn)), "AskDialog.YesNo(AppLang", fn . " 의 질문이 번역 단추 창이 아닙니다")
+}
+T.Case("★ 조립 루트의 예/아니요 질문은 번역한 단추 창이다", "I18N-P2", CaseRootQuestionsUseTranslatedButtons)
 T.Case("★ runcommand 는 확인 창을 거친다", "F-166", CaseRunCommandNeedsConfirm)
 
 ; ==============================================================================

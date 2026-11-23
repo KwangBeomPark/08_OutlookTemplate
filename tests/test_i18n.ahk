@@ -32,6 +32,7 @@
 #Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
 #Include ..\src\ui\MenuPresenter.ahk
+#Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\UpdateWindow.ahk
 
 T.Init("I18n")

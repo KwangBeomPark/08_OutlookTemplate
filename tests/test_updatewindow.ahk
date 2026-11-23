@@ -25,6 +25,7 @@
 #Include ..\src\domain\StringsData.ahk
 #Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\domain\UpdatePlan.ahk
+#Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\UpdateWindow.ahk
 
 T.Init("UpdateWindow")

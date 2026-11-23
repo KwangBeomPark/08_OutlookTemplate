@@ -29,9 +29,9 @@ class StringsRoot {
             , "The settings update that had not finished earlier was completed.`n`n{1} tables were put in place."
             , "Dokończono wcześniej przerwaną zmianę ustawień.`n`nLiczba wprowadzonych tabel: {1}."],
         ["root.settingsReadFailed"
-            , "개인 설정(settings.ini)을 읽지 못해 기본값으로 시작합니다.`n`n{1}`n`n설정 화면의 [이 PC 설정] 탭에서 [설정 저장] 을 누르면 다시 만들어집니다."
-            , "The personal settings (settings.ini) could not be read, so the app starts with the defaults.`n`n{1}`n`nPress [Save settings] on the [This PC] settings tab to create the file again."
-            , "Nie udało się wczytać ustawień osobistych (settings.ini), więc program startuje z wartościami domyślnymi.`n`n{1}`n`nNaciśnij [Zapisz ustawienia] na karcie ustawień tego komputera, aby utworzyć plik ponownie."],
+            , "개인 설정(settings.ini)을 읽지 못해 기본값으로 시작합니다.`n`n{1}`n`n설정 폴더의 settings.ini 를 고치거나 지운 뒤 앱을 다시 시작하세요. 지웠다면 설정 화면 [일반] 탭에서 [설정 저장] 을 누를 때 새로 만들어집니다."
+            , "The personal settings (settings.ini) could not be read, so the app starts with the defaults.`n`n{1}`n`nFix or delete settings.ini in the settings folder, then restart the app. If you delete it, it is created again when you press [Save settings] on the [General] tab."
+            , "Nie udało się wczytać ustawień osobistych (settings.ini), więc program startuje z wartościami domyślnymi.`n`n{1}`n`nPopraw lub usuń plik settings.ini w folderze ustawień i uruchom aplikację ponownie. Po usunięciu plik zostanie utworzony ponownie po kliknięciu [Zapisz ustawienia] na karcie [Ogólne]."],
         ["root.tidyAsk"
             , "설정 폴더에 **이제 읽지 않는** 옛 형식 파일이 남아 있습니다.`n`n{1}`n지금은 .tsv 네 장만 읽고 있어서 위 파일은 고쳐도 아무 일이 일어나지 않습니다.`n폴더가 헷갈리지 않게 치울까요?`n`n**휴지통으로** 옮깁니다. 지우는 것이 아니므로 언제든 꺼낼 수 있습니다.`n`n(이 질문은 다시 뜨지 않습니다)"
             , "The settings folder still holds old-format files that are **no longer read**.`n`n{1}`nOnly the four .tsv files are read now, so editing the files above changes nothing.`nMove them away so the folder is not confusing?`n`nThey go **to the Recycle Bin**. Nothing is deleted, so you can take them back at any time.`n`n(This question is not asked again)"

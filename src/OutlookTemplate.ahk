@@ -56,6 +56,7 @@
 ; --- L3 화면 -------------------------------------------------------------------
 #Include ui\MenuPresenter.ahk
 #Include ui\PreviewWindow.ahk
+#Include ui\AskDialog.ahk
 #Include ui\SettingsWindow.ahk
 #Include ui\UpdateWindow.ahk
 
@@ -331,8 +332,8 @@ OfferLegacyTidy() {
             SplitPath(p, &n)
             names .= "  · " . n . "`n"
         }
-        ans := MsgBox(AppLang.Tr("root.tidyAsk", names),
-            AppName, "YesNo Icon? Default1")
+        ; 질문은 번역한 단추 창으로 묻는다 (MsgBox 단추는 Windows 언어를 따른다)
+        ans := AskDialog.YesNo(AppLang, AppLang.Tr("root.tidyAsk", names), AppName) ? "Yes" : "No"
 
         if (AppSettings != 0) {
             try AppSettings.Set("LegacyTidyAsked", true)
@@ -384,8 +385,7 @@ OfferUpdateCheck() {
         if AppSettings.Get("UpdateAsked")
             return
 
-        ans := MsgBox(AppLang.Tr("root.updateAsk"),
-            AppName, "YesNo Icon? Default1")
+        ans := AskDialog.YesNo(AppLang, AppLang.Tr("root.updateAsk"), AppName) ? "Yes" : "No"
 
         try AppSettings.Set("UpdateAsked", true)
         if (ans = "Yes")
@@ -536,8 +536,7 @@ ShowStartupFailure(err) {
         return
     }
 
-    if (MsgBox(msg . AppLang.Tr("root.startAskFix"),
-        AppName, "YesNo Icon!") != "Yes")
+    if !AskDialog.YesNo(AppLang, msg . AppLang.Tr("root.startAskFix"), AppName)
         return
 
     try {
@@ -852,9 +851,8 @@ ToggleAutoStart() {
 ; runcommand 액션의 확인 절차. 이 콜백이 없으면 ShellRunner 는 실행을 거부한다.
 ; 설정 파일만 고쳐서 임의 명령이 조용히 돌아가는 일이 없어야 한다 (SPEC NG-05).
 ConfirmRunCommand(cmd) {
-    ans := MsgBox(AppLang.Tr("root.confirmRun", cmd),
-        AppName, "YesNo Icon! Default2")
-    return (ans = "Yes")
+    ; 기본 단추는 [아니요] - Enter 한 번에 명령이 돌면 안 된다
+    return AskDialog.YesNo(AppLang, AppLang.Tr("root.confirmRun", cmd), AppName, true)
 }
 
 ApplyAppIcon() {

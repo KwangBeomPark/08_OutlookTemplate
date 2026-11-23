@@ -52,6 +52,7 @@
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\WorkbookService.ahk
 #Include ..\src\app\SnapshotRestore.ahk
+#Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -973,7 +974,7 @@ CaseQuestionLocksEveryAppWindow() {
         b.Show("x-3000 y-3000 w50 h50 NoActivate")
         off.Show("x-3000 y-3000 w50 h50 NoActivate")
         off.Opt("+Disabled")                         ; 이미 잠긴 창은 건드리지 않는다 (풀지도 않는다)
-        locked := SettingsWindow._LockAppWindows(b.Hwnd)
+        locked := AskDialog.LockAppWindows(b.Hwnd)
         T.True(WinGetStyle("ahk_id " . a.Hwnd) & 0x08000000, "★ 다른 창이 잠기지 않았습니다")
         T.False(WinGetStyle("ahk_id " . b.Hwnd) & 0x08000000, "질문 창 자신을 잠갔습니다")
         hasOff := false
@@ -2621,7 +2622,7 @@ T.Case("★ 동작 이름 · [일반] 탭 칸 이름이 화면 언어로 나온�
 ; 예/아니요 질문은 MsgBox(Windows 언어 단추)가 아니라 번역한 단추의 창이다
 CaseYesNoUsesTranslatedButtons() {
     code := MgrCode()
-    T.False(InStr(code, "YesNo") > 0, "★ Windows 언어 단추의 MsgBox YesNo 가 남아 있습니다")
+    T.False(RegExMatch(code, '"YesNo') > 0, "★ Windows 언어 단추의 MsgBox YesNo 가 남아 있습니다")
     T.Contains(FuncBody(code, "_Ask(text, title"), "_AskButtons(")
     T.Contains(FuncBody(code, "_Ask(text, title"), "this._confirm.Call(", "시험이 답을 끼워 넣는 자리가 없어졌습니다")
     T.Contains(FuncBody(code, "_AskChoice("), "Prompt:", "복원 안내문을 전체 폭 Prompt 로 놓지 않습니다")

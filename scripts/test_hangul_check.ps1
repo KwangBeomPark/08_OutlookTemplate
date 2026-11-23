@@ -22,7 +22,14 @@ $cases = @(
     @{ Name = 'continuation inside keep';   Want = 0; Text = "; i18n-keep-begin`nt := $q`n(`n$k`n)$q`n; i18n-keep-end" },
     @{ Name = 'marker inside continuation'; Want = 1; Text = "; i18n-keep-begin`nt := $q`n(`n$k  ; i18n-keep`n)$q`n; i18n-keep-end" },
     @{ Name = 'unclosed keep block';        Want = 1; Text = "; i18n-keep-begin`nx := 1" },
-    @{ Name = 'keep block';                 Want = 0; Text = "; i18n-keep-begin`nMsgBox($q$k$q)`n; i18n-keep-end" }
+    @{ Name = 'keep block';                 Want = 0; Text = "; i18n-keep-begin`nMsgBox($q$k$q)`n; i18n-keep-end" },
+    # round 2: code after a continuation section, (Comments sections, block comment edges, markers in plain strings
+    @{ Name = 'text after section close';   Want = 1; Text = "t := $q`n(`nx`n)$q . $q$k$q" },
+    @{ Name = '(Comments section comment';  Want = 0; Text = "t := $q`n(Comments`n; $k`nx`n)$q" },
+    @{ Name = 'code after */';              Want = 1; Text = "/*`nnote`n*/ s := $q$k$q" },
+    @{ Name = '*/ mid-line does not close'; Want = 0; Text = "/*`nExample */ in the middle`nMsgBox($q$k$q)`n*/" },
+    @{ Name = 'marker in a plain string';   Want = 1; Text = "MsgBox(${q}Save; i18n-keep$q)" },
+    @{ Name = 'marker in string in keep';   Want = 1; Text = "; i18n-keep-begin`nMsgBox($q$k; i18n-keep$q)`n; i18n-keep-end" }
 )
 $bad = 0
 foreach ($c in $cases) {

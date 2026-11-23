@@ -178,28 +178,48 @@ function Remove-TrailingComment {
 function Get-HangulLiterals {
     param([string]$Text, [switch]$HonourKeep)
     $found = [Collections.Generic.List[string]]::new()
-    $inBlock = $false; $inCont = $false; $keep = $false; $prevCode = ''
+    $inBlock = $false; $inCont = $false; $contComments = $false; $keep = $false; $prevCode = ''
     foreach ($line in ($Text -split "`r?`n")) {
         $t = $line.Trim()
-        if ($inBlock) { if ($t.Contains('*/')) { $inBlock = $false }; continue }
-        if ($inCont) {
-            if ($t.StartsWith(')')) { $inCont = $false; $prevCode = $t; continue }
-            if ($line -match 'i18n-keep') { $found.Add("i18n-keep marker inside a string: $t") }
-            elseif (-not $keep -and $line -match $hangulLiteral) { $found.Add($t) }
-            continue
+        # /* ... */ : AHK ends a block comment with */ at the start of a line (code may follow it) or
+        # at the end of a line; a */ in the middle of a comment line does not end it.
+        if ($inBlock) {
+            if ($t.StartsWith('*/')) { $inBlock = $false; $line = $t.Substring(2); $t = $line.Trim() }
+            elseif ($t.EndsWith('*/')) { $inBlock = $false; continue }
+            else { continue }
+            if ($t -eq '') { continue }
         }
-        if ($t.StartsWith('/*')) { if (-not $t.Contains('*/')) { $inBlock = $true }; continue }
+        if ($inCont) {
+            if ($t.StartsWith(')')) {
+                # the closing line may carry more code after the section: )" . "..."
+                $inCont = $false; $line = $t.Substring(1); $t = $line.Trim()
+                if ($t -eq '') { continue }
+                $line = $line -replace '^\s*["'']', ''
+            } else {
+                if ($contComments -and $t.StartsWith(';')) { continue }
+                if ($line -match 'i18n-keep') { $found.Add("i18n-keep marker inside a string: $t") }
+                elseif (-not $keep -and $line -match $hangulLiteral) { $found.Add($t) }
+                continue
+            }
+        }
+        if ($t.StartsWith('/*')) { if (-not $t.EndsWith('*/') -or $t.Length -lt 4) { $inBlock = $true }; continue }
         if ($t.StartsWith(';')) {
             if ($HonourKeep -and $t -match '^;\s*i18n-keep-begin') { $keep = $true }
             elseif ($HonourKeep -and $t -match '^;\s*i18n-keep-end') { $keep = $false }
             continue
         }
-        if ($t.StartsWith('(') -and $prevCode -match '["'']\s*$') { $inCont = $true; continue }
+        if ($t.StartsWith('(') -and $prevCode -match '["'']\s*$') {
+            $inCont = $true
+            $contComments = ($t.Substring(1) -match '(?i)(^|\s)(Comments|C)(\s|$)')
+            continue
+        }
         $code = Remove-TrailingComment -Line $line
         $comment = $line.Substring($code.Length)
         if ($code.Trim() -ne '') { $prevCode = $code.TrimEnd() }
-        if ($HonourKeep -and ($keep -or $comment -match 'i18n-keep\b')) { continue }
         foreach ($m in [regex]::Matches($code, $stringLiteral)) {
+            # a marker that ended up inside a string becomes part of the text - always an error
+            if ($m.Value -match 'i18n-keep') { $found.Add("i18n-keep marker inside a string: " + $m.Value); continue }
+            if ($HonourKeep -and ($keep -or $comment -match 'i18n-keep\b')) { continue }
             if ($m.Value -match $hangulLiteral) { $found.Add($m.Value) }
         }
     }
@@ -240,6 +260,18 @@ foreach ($scope in $localisedScopes) {
 foreach ($src in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Recurse -Filter '*.ahk' -File | Where-Object { $_.Name -notlike 'Strings*.ahk' })) {
     $hits = @(Get-HangulLiterals -Text (Get-Content -Raw -Encoding UTF8 -LiteralPath $src.FullName) -HonourKeep)
     Assert-Project ($hits.Count -eq 0) ("Untranslated Hangul string literal in " + $src.FullName.Substring($repoRoot.Length + 1) + " - move it to src\domain\Strings*.ahk or mark it '; i18n-keep': " + ($hits | Select-Object -First 1))
+}
+# 5d. No MsgBox question (YesNo / OKCancel ...): its buttons follow the Windows language, not the app's.
+#     Ask with ui\AskDialog.ahk, whose buttons are translated.
+foreach ($src in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Recurse -Filter '*.ahk' -File)) {
+    $n = 0
+    foreach ($line in (Get-Content -LiteralPath $src.FullName -Encoding UTF8)) {
+        $n++
+        if ($line.TrimStart().StartsWith(';')) { continue }
+        $code = Remove-TrailingComment -Line $line
+        $isQuestion = $code -match '"(YesNo|OKCancel|YesNoCancel|RetryCancel|AbortRetryIgnore|CancelTryContinue)\b'
+        Assert-Project (-not $isQuestion) ("MsgBox question with Windows-language buttons in " + $src.FullName.Substring($repoRoot.Length + 1) + ":" + $n + " - use AskDialog")
+    }
 }
 foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'src\domain\StringsSettings.ahk', 'src\domain\StringsPreview.ahk', 'src\domain\StringsRoot.ahk', 'src\domain\StringsWorkbook.ahk', 'src\domain\StringsData.ahk', 'src\domain\StringsDomain.ahk', 'tests\test_i18n.ahk')) {
     Assert-Project (Test-Path -LiteralPath (Join-Path $repoRoot $f)) "Required localisation file missing: $f"

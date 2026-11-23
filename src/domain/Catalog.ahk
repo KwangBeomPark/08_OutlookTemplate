@@ -833,14 +833,25 @@ class Catalog {
     ; 넷으로 다시 부른다 (인자 수 오류는 본문이 돌기 전에 나므로 두 번 기록되지 않는다).
     ; ★ 예전처럼 spec.Validate(...) **메서드로** 부른다 - 함수를 꺼내 .Call 하지 않는다
     ;   (spec 이 숨은 this 로 들어가야 하고, 꺼내 부르기는 F-072 시험이 막는다).
+    ;   ★ 다시 부르는 것은 첫 호출이 **아무것도 남기지 않았을 때만**이다. 검증기 안쪽의 다른 함수가
+    ;     같은 오류를 냈다면 본문이 이미 돌아 오류 · 경고를 더했을 수 있다 - 그때 다시 부르면 두 번
+    ;     기록된다 (P2 2라운드 리뷰). 그런 오류는 그대로 던진다.
     static CallValidator(spec, row, cat, res, level, ul) {
+        before := Catalog._ResultCount(res)
         try {
             return spec.Validate(row, cat, res, level, ul)
         } catch Error as err {
-            if !InStr(err.Message, "Too many parameters")
+            if (!InStr(err.Message, "Too many parameters") || Catalog._ResultCount(res) != before)
                 throw err
         }
         return spec.Validate(row, cat, res, level)
+    }
+
+    static _ResultCount(res) {
+        n := 0
+        try n += res.Errors.Length
+        try n += res.Warnings.Length
+        return n
     }
 
     ; 오류/경고 위치 포맷 도우미 ("[파일명 N행]")

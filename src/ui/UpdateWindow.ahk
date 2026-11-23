@@ -394,8 +394,9 @@ class UpdateWindow {
             return
         }
 
-        if (MsgBox(this._lang.Tr("msg.confirmInstall", state.LatestVersion)
-            , this._lang.Tr("msg.installTitle"), "YesNo Icon? Default2") != "Yes")
+        ; 번역한 단추 창 (MsgBox 단추는 Windows 언어를 따른다). 기본은 [아니요].
+        if !AskDialog.YesNo(this._lang, this._lang.Tr("msg.confirmInstall", state.LatestVersion)
+            , this._lang.Tr("msg.installTitle"), true, IsObject(this._gui) ? this._gui.Hwnd : 0)
             return
 
         this._busy := true

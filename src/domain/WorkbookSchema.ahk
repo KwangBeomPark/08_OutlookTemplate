@@ -99,11 +99,6 @@ class WorkbookSchema {
         return (e = "") ? "" : e.Class
     }
 
-    static TitleFor(sheetName) {
-        e := WorkbookSchema.EntryFor(sheetName)
-        return (e = "") ? "" : e.Title
-    }
-
     ; 표 파일 이름 -> 시트 이름. 없으면 "".
     static SheetFor(tableName) {
         name := Trim(String(tableName))
@@ -172,7 +167,8 @@ class WorkbookSchema {
         if (missing.Length = 0)
             return ""
 
-        return useLang.Tr("wb.missingColumns", sheetName, WorkbookSchema.TitleFor(sheetName)
+        entry := WorkbookSchema.EntryFor(sheetName)
+        return useLang.Tr("wb.missingColumns", sheetName, (entry = "") ? "" : WorkbookSchema.TitleIn(entry, useLang)
             , WorkbookSchema.JoinNames(missing))
     }
 

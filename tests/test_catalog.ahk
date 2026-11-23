@@ -982,6 +982,16 @@ CaseOldFourArgValidatorsStillRun() {
     ; 내장 검증기(Bind 된 것)는 지금처럼 다섯을 받는다 - 위 시험들(CAT-ACT)이 실제 검증으로 본다
     ; 검증기 안에서 난 다른 오류는 삼키지 않는다
     T.Throws(() => Catalog.CallValidator({ Validate: ValidatorThatFails }, 1, 2, 3, 4, ul), "validator broke")
+    ; 본문이 이미 결과를 더한 뒤 안쪽에서 인자 수 오류가 나면 다시 부르지 않는다 (두 번 기록하지 않는다)
+    res := { Errors: [], Warnings: [] }
+    calls := []
+    T.Throws(() => Catalog.CallValidator({ Validate: (this, row, cat, r, level, lg := "") => (
+        calls.Push(1), r.Errors.Push("one"), TwoParams.Call(1, 2, 3)) }, 1, 2, res, 4, ul), "Too many parameters")
+    T.Equal(calls.Length, 1, "★ 결과를 남긴 검증기를 다시 불렀습니다")
+    T.Equal(res.Errors.Length, 1, "★ 같은 오류가 두 번 기록됐습니다")
+}
+TwoParams(a, b) {
+    return a + b
 }
 ValidatorThatFails(this, row, cat, res, level, lg) {
     throw ValueError("validator broke")

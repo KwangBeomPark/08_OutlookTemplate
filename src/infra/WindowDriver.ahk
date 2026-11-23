@@ -195,8 +195,7 @@ class WindowDriver {
             this._BlockFocus("SendCommit", hwnd, "{Enter}")
 
         if !this.WaitModifiersReleased()
-            this._BlockSafety("SendCommit", hwnd, "{Enter}"
-                , "INV-06 violation: a modifier key (Ctrl/Alt/Shift/Win) is held down, so Enter was not sent")
+            this._BlockSafety("SendCommit", hwnd, "{Enter}", "", "dom.wdModifierHeld")
 
         this.ReleaseModifiers()
 
@@ -226,8 +225,16 @@ class WindowDriver {
         this._Record(op, hwnd, checkStr)
     }
 
-    _BlockSafety(op, hwnd, arg, msg) {
+    ; msgKey: 사용자가 일으킬 수 있는 차단(수정키를 누르고 있음 등)은 글자 표 키를 단다 - 화면이
+    ;   ErrText 로 그 사람의 언어로 보인다. 키가 없으면 개발자용 영어 글(코드의 불변식 위반)이다.
+    _BlockSafety(op, hwnd, arg, msg, msgKey := "") {
         this._Record("Blocked:" . op, hwnd, arg)
+        if (msgKey != "") {
+            e := SafetyError("[SafetyError] " . Lang("ko").Tr(msgKey))
+            e.MsgKey := msgKey
+            e.MsgArgs := []
+            throw e
+        }
         throw SafetyError("[SafetyError] " . msg)
     }
 

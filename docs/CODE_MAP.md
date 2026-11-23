@@ -63,9 +63,21 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `StringsCore.ahk` the string table for the tray menu and the About/Update window: one row per
   key, `[key, ko, en, pl]`. Later phases add one file per area (`I18n.Sources` lists them):
   `StringsSettings.ahk` (settings window, `settings.*`, split into parts because one AHK array
-  literal has a length limit) and `StringsPreview.ahk` (preview window, `prev.*`).
-  `tests/test_i18n.ahk` checks every key has all three texts, the `{n}` sets agree, keys are
-  unique, and the tray and `UpdateWindow` sources hold no Hangul string literal.
+  literal has a length limit) and `StringsPreview.ahk` (preview window, `prev.*`), and the P2
+  tables for everything else: `StringsRoot` (`root.*`: startup, menu, compose), `StringsWorkbook`
+  (`wb.*`: Excel, restore), `StringsData` (`data.*`: settings folder, publish, checks) and
+  `StringsDomain` (`dom.*`: validation, diff, update, OS boundaries). The P2 tables set
+  `EnglishDefault := true`: their Polish column may be empty and then **English** shows - rare,
+  technical text falls back to English, never to Korean.
+  Errors a user can see are thrown as `I18n.Err(key, args*)`: `.Message` stays Korean (logs and old
+  callers), `MsgKey`/`MsgArgs` let a screen show it with `Lang.ErrText(err)` - screens never show
+  `err.Message` directly. Functions that return user-visible text take an optional `useLang`.
+  `tests/test_i18n.ahk` checks every key has ko and en (pl too outside the P2 tables), no Hangul in
+  en/pl, the `{n}` sets agree, keys are unique and each P2 table keeps its prefix.
+  `scripts/static-check.ps1` fails on any Hangul string literal in `src/` outside `Strings*.ahk`;
+  text that must stay Korean (stored values, workbook content, the schema's own labels, the backup
+  README marker) is marked `; i18n-keep` or wrapped in `; i18n-keep-begin` / `; i18n-keep-end`.
+  `scripts/test_hangul_check.ps1` pins the scanner's cases.
 - `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini` (`Language` is read early by
   `PeekLanguage`, before any dialog can appear),
   `Repository.ahk` the four-table reader (format check; `Load`/`Reload` validate before they
@@ -86,6 +98,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   tray's only owner, and the items the old tray had that no screen replaced (open the settings
   folder, the Windows-startup toggle, About) moved here rather than being dropped. About is not
   its own item but the top of the update window (`ℹ 정보 · 업데이트`),
+  `AskDialog.ahk` the one way to ask a question: buttons in the app's language (a MsgBox's
+  [Yes]/[No] follow the Windows language), every visible window of the app locked while it is open,
+  long text in a scrolling box; `scripts/static-check.ps1` refuses a `"YesNo` MsgBox anywhere,
   `PreviewWindow.ahk` the preview by level, one row per combination (rows are not multiplied by
   levels, DEC-10), with no Outlook involved,
   `SettingsWindow.ahk` the four-tab settings screen — it only renders and dispatches; the

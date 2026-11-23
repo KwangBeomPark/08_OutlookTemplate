@@ -183,6 +183,10 @@ class StringsDomain {
         ["dom.clipChanged", "클립보드 스냅샷을 캡처하는 동안 내용이 변경되었습니다.", "The clipboard changed while it was being captured.", "Schowek zmienił się podczas przechwytywania."],
         ["dom.wdFocusLostSend", "대상 창이 활성이 아니어서 입력을 중단했습니다(재활성화하지 않음) - hwnd {1}", "Input stopped because the target window is not active (it is not re-activated) - hwnd {1}", ""],
         ["dom.wdFocusLostWait", "대기 중 대상 창이 활성에서 벗어났습니다 - hwnd {1}", "The target window lost focus while waiting - hwnd {1}", ""],
-        ["dom.wdCancelled", "대기 중 Esc 로 취소되었습니다", "Cancelled with Esc while waiting", ""]
+        ["dom.wdCancelled", "대기 중 Esc 로 취소되었습니다", "Cancelled with Esc while waiting", "Anulowano klawiszem Esc podczas oczekiwania"],
+        ; 사용자가 Ctrl 등을 누르고 있으면 생긴다 - 개발자 전용이 아니다 (INV-06)
+        ["dom.wdModifierHeld", "INV-06 위반: 수정키(Ctrl/Alt/Shift/Win)가 눌려 있어 Enter 를 보내지 않았습니다"
+            , "A modifier key (Ctrl/Alt/Shift/Win) was held down, so Enter was not sent (INV-06)"
+            , "Przytrzymano klawisz modyfikujący (Ctrl/Alt/Shift/Win), więc nie wysłano Enter (INV-06)"]
     ]
 }
