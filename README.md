@@ -62,7 +62,7 @@ In routine administration, people retype the same recipient lists, forget mandat
 **Outlook Template** is distributed as a **standard per-user Windows installer (`App08_OutlookTemplate-Setup_vX.Y.Z.exe`)**, requiring no administrator privileges (UAC elevation).
 
 - **Official Release Installer**: `App08_OutlookTemplate-Setup_v<version>.exe`, available on the [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) tab along with `build-manifest.json` and `SHA256SUMS.txt`. The installer and the app are code-signed.
-- **Zero-Admin Installation**: installs to `%LOCALAPPDATA%\Programs\OutlookTemplate` with desktop and start menu shortcuts.
+- **Zero-Admin Installation**: installs to `%LOCALAPPDATA%\Programs\OutlookTemplate` with a Start menu shortcut (a desktop shortcut is optional).
 - **Data Protection**: your settings, workbook, and bodies are preserved during updates.
 - **Step-by-step guide**: [docs/INSTALL.md](docs/INSTALL.md) — download, language, first setup, changing the language, updates and uninstalling.
 

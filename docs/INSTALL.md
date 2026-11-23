@@ -15,13 +15,17 @@ The installer and the app are code-signed. No administrator rights are needed.
 ## 2. Install
 
 1. Run the downloaded file.
-2. **Choose the setup language**: 한국어, English or Polski. It starts on your Windows language
-   (when upgrading, on the language you used last time).
+2. **Choose the setup language**: 한국어, English or Polski. It starts on your Windows language — English if
+   Windows uses another language; when upgrading, the language you used last time.
    On a first install this is also the **app's display language**. You can change it later (step 5).
 3. Choose the options:
    - **Create a desktop shortcut** (off by default).
    - **Run at Windows startup** — only decides the first install; later you switch it from the tray menu.
-4. Finish. The app starts and sits in the **notification area (tray)**.
+4. Finish. With **Launch Outlook Template** ticked (the default) the app starts and sits in the
+   **notification area (tray)**; otherwise start it from the Start menu.
+
+You also need the **desktop Excel** (Microsoft 365 / Office) to edit the settings workbook, and the
+**new Outlook** for Windows to forward with it.
 
 The app installs to `%LOCALAPPDATA%\Programs\OutlookTemplate`. Your settings are in the `UserSetting`
 folder there.
@@ -39,7 +43,8 @@ folder there.
 2. Press **Edit in Excel**. The first time, the app asks whether to create the workbook — answer **Yes**.
    The workbook `AppSetting.xlsx` opens: menu layout, recipient groups, email bodies.
 3. Edit, **save and close Excel**, then press **Import from Excel**. The app shows what will change and
-   asks before it adopts anything. If something is wrong, nothing changes and the message names the sheet and row.
+   asks before it adopts anything. If something is wrong, nothing changes and the message says what — for a
+   wrong cell, the sheet and row.
 4. Write the email bodies on the **Email bodies** tab (or copy formatted text from Outlook and import it).
 5. Try it: select a mail in Outlook, press `Win + Shift + Z`, pick a menu item. Check the draft before you send.
 

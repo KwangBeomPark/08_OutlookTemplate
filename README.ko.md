@@ -60,7 +60,7 @@
 **Outlook Template** 은 일반 사용자 권한으로 설치하는 **표준 Per-User Windows 설치 프로그램(`App08_OutlookTemplate-Setup_vX.Y.Z.exe`)** 으로 배포됩니다 (관리자 권한 UAC 불필요).
 
 - **공식 설치 프로그램**: `App08_OutlookTemplate-Setup_v<version>.exe` — [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) 탭에서 `build-manifest.json` · `SHA256SUMS.txt` 와 함께 받습니다. 설치 프로그램과 앱은 코드 서명돼 있습니다.
-- **무권한 간편 설치**: `%LOCALAPPDATA%\Programs\OutlookTemplate` 에 설치되며 바탕화면 및 시작 메뉴 바로가기를 만듭니다.
+- **무권한 간편 설치**: `%LOCALAPPDATA%\Programs\OutlookTemplate` 에 설치되며 시작 메뉴 바로가기를 만듭니다 (바탕 화면 바로가기는 선택).
 - **데이터 보존**: 업데이트해도 설정 · 통합문서 · 본문이 그대로 남습니다.
 - **단계별 설치 안내**: [docs/INSTALL.ko.md](docs/INSTALL.ko.md) — 내려받기 · 언어 · 처음 설정 · 언어 바꾸기 · 업데이트 · 제거.
 

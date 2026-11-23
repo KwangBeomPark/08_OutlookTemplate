@@ -15,13 +15,16 @@ Instalator i aplikacja są podpisane cyfrowo. Uprawnienia administratora nie są
 ## 2. Instalacja
 
 1. Uruchom pobrany plik.
-2. **Wybierz język instalatora**: 한국어, English lub Polski. Na początku wybrany jest język systemu Windows
-   (przy aktualizacji — język użyty poprzednio).
+2. **Wybierz język instalatora**: 한국어, English lub Polski. Na początku wybrany jest język systemu Windows —
+   English, jeśli Windows używa innego języka; przy aktualizacji — język użyty poprzednio.
    Przy pierwszej instalacji jest to również **język interfejsu aplikacji**. Można go później zmienić (krok 5).
 3. Wybierz opcje:
    - **Utwórz skrót na pulpicie** (domyślnie wyłączone).
    - **Uruchamiaj przy starcie systemu Windows** — dotyczy tylko pierwszej instalacji; później zmienisz to w menu w zasobniku.
-4. Zakończ. Aplikacja uruchomi się i będzie widoczna w **obszarze powiadomień (zasobniku)**.
+4. Zakończ. Jeśli pole **Uruchom Outlook Template** jest zaznaczone (domyślnie), aplikacja uruchomi się i będzie
+   widoczna w **obszarze powiadomień (zasobniku)**; w przeciwnym razie uruchom ją z menu Start.
+
+Do edycji skoroszytu ustawień potrzebny jest **Excel w wersji klasycznej** (Microsoft 365 / Office), a do przekazywania — **nowy Outlook** dla Windows.
 
 Aplikacja instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate`. Twoje ustawienia są w folderze `UserSetting`.
 
@@ -37,7 +40,7 @@ Aplikacja instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate`. Twoje usta
 2. Kliknij **Edytuj w Excelu**. Za pierwszym razem aplikacja zapyta, czy utworzyć skoroszyt — odpowiedz **Tak**.
    Otworzy się skoroszyt `AppSetting.xlsx`: układ menu, grupy odbiorców, treści e-maili.
 3. Wprowadź zmiany, **zapisz i zamknij Excela**, a potem kliknij **Importuj z Excela**. Aplikacja pokaże, co się zmieni,
-   i zapyta, zanim cokolwiek przyjmie. Jeśli coś jest nie tak, nic się nie zmienia, a komunikat wskazuje arkusz i wiersz.
+   i zapyta, zanim cokolwiek przyjmie. Jeśli coś jest nie tak, nic się nie zmienia, a komunikat wyjaśnia problem (przy błędnej komórce — arkusz i wiersz).
 4. Treści wiadomości przygotuj na karcie **Treści e-maili** (możesz też skopiować sformatowany tekst z Outlooka i go zaimportować).
 5. Wypróbuj: zaznacz wiadomość w Outlooku, naciśnij `Win + Shift + Z`, wybierz pozycję menu. Sprawdź szkic przed wysłaniem.
 

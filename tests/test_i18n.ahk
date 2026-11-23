@@ -435,6 +435,9 @@ CaseInstallerWrittenSettingsIni() {
     ; 설치 언어 이름 -> 앱 언어 코드 (setup.iss [Languages] 의 이름과 맞아야 한다)
     for name in ["korean", "english", "polish"]
         T.True(InStr(iss, 'Name: "' . name . '"') > 0, name . " 이 설치 언어에 없습니다")
+    ; Windows 언어가 셋 중 하나가 아니면 Inno 는 첫 언어를 고른다 - 그게 앱 언어가 되므로 영어가 첫째다
+    T.True(InStr(iss, 'Name: "english"') < InStr(iss, 'Name: "korean"')
+        , "★ 설치 언어 목록의 첫째가 영어가 아닙니다 (독일어 Windows 등에서 한국어가 골라집니다)")
     T.True(InStr(iss, "ActiveLanguage = 'polish'") && InStr(iss, "ActiveLanguage = 'english'"), "설치 언어 -> 앱 언어 대응이 빠졌습니다")
     T.True(InStr(iss, "if WasInstalled or IsInAppUpdate then") && InStr(iss, "if FileExists(Path) then")
         , "★ 업그레이드 · 앱 안 업데이트 · 기존 settings.ini 를 덮어쓰지 않는 조건이 빠졌습니다")

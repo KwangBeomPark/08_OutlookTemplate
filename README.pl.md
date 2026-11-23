@@ -62,7 +62,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
 **Outlook Template** jest dystrybuowany jako standardowy instalator użytkownika Windows (**`App08_OutlookTemplate-Setup_vX.Y.Z.exe`**), który **nie wymaga uprawnień administratora (UAC)**.
 
 - **Oficjalny instalator**: `App08_OutlookTemplate-Setup_v<version>.exe`, dostępny w zakładce [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) wraz z `build-manifest.json` i `SHA256SUMS.txt`. Instalator i program są podpisane cyfrowo.
-- **Instalacja bez praw administratora**: instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate` i tworzy skróty na pulpicie oraz w menu Start.
+- **Instalacja bez praw administratora**: instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate` i tworzy skrót w menu Start (skrót na pulpicie jest opcjonalny).
 - **Ochrona danych**: aktualizacja zachowuje ustawienia, skoroszyt i treści.
 - **Instrukcja krok po kroku**: [docs/INSTALL.pl.md](docs/INSTALL.pl.md) — pobieranie, wybór języka, pierwsze ustawienia, zmiana języka, aktualizacje i odinstalowanie.
 

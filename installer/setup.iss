@@ -47,9 +47,11 @@ VersionInfoProductVersion={#MyAppVersion}
 
 ; The setup language is chosen in the first dialog (it starts on the Windows display language).
 ; On a FIRST install it also becomes the app's display language - see WriteFirstRunLanguage.
+; English is listed FIRST: when the Windows language is none of the three (German, French...),
+; Inno preselects the first entry - and on a first install that choice becomes the app language.
 [Languages]
-Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [CustomMessages]
