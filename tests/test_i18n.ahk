@@ -436,7 +436,8 @@ CaseInstallerWrittenSettingsIni() {
     for name in ["korean", "english", "polish"]
         T.True(InStr(iss, 'Name: "' . name . '"') > 0, name . " 이 설치 언어에 없습니다")
     T.True(InStr(iss, "ActiveLanguage = 'polish'") && InStr(iss, "ActiveLanguage = 'english'"), "설치 언어 -> 앱 언어 대응이 빠졌습니다")
-    T.True(InStr(iss, "if WasInstalled then") && InStr(iss, "if FileExists(Path) then"), "★ 업그레이드 · 기존 settings.ini 를 덮어쓰지 않는 조건이 빠졌습니다")
+    T.True(InStr(iss, "if WasInstalled or IsInAppUpdate then") && InStr(iss, "if FileExists(Path) then")
+        , "★ 업그레이드 · 앱 안 업데이트 · 기존 settings.ini 를 덮어쓰지 않는 조건이 빠졌습니다")
 }
 StrBufBytes(text) {
     out := []

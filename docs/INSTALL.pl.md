@@ -15,7 +15,8 @@ Instalator i aplikacja są podpisane cyfrowo. Uprawnienia administratora nie są
 ## 2. Instalacja
 
 1. Uruchom pobrany plik.
-2. **Wybierz język instalatora**: 한국어, English lub Polski. Na początku wybrany jest język systemu Windows.
+2. **Wybierz język instalatora**: 한국어, English lub Polski. Na początku wybrany jest język systemu Windows
+   (przy aktualizacji — język użyty poprzednio).
    Przy pierwszej instalacji jest to również **język interfejsu aplikacji**. Można go później zmienić (krok 5).
 3. Wybierz opcje:
    - **Utwórz skrót na pulpicie** (domyślnie wyłączone).
@@ -33,7 +34,8 @@ Aplikacja instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate`. Twoje usta
 ## 4. Menu, odbiorcy i treści
 
 1. Kliknij prawym przyciskiem ikonę w zasobniku → **⚙ Edytuj ustawienia (menedżer)**.
-2. Kliknij **Edytuj w Excelu**. Otworzy się skoroszyt `AppSetting.xlsx`: układ menu, grupy odbiorców, treści e-maili.
+2. Kliknij **Edytuj w Excelu**. Za pierwszym razem aplikacja zapyta, czy utworzyć skoroszyt — odpowiedz **Tak**.
+   Otworzy się skoroszyt `AppSetting.xlsx`: układ menu, grupy odbiorców, treści e-maili.
 3. Wprowadź zmiany, **zapisz i zamknij Excela**, a potem kliknij **Importuj z Excela**. Aplikacja pokaże, co się zmieni,
    i zapyta, zanim cokolwiek przyjmie. Jeśli coś jest nie tak, nic się nie zmienia, a komunikat wskazuje arkusz i wiersz.
 4. Treści wiadomości przygotuj na karcie **Treści e-maili** (możesz też skopiować sformatowany tekst z Outlooka i go zaimportować).
@@ -48,13 +50,15 @@ Niektóre rzadkie komunikaty techniczne istnieją tylko po koreańsku i angielsk
 
 ## 6. Aktualizacje
 
-Zasobnik → **ℹ Informacje · Aktualizacje** → **Sprawdź teraz** / **Pobierz i zainstaluj**. Instalator jest sprawdzany
+Zasobnik → **ℹ Informacje · Aktualizacje** → **Sprawdź teraz** / **Pobierz i zainstaluj**. (Gdy zostanie znaleziona
+nowa wersja, ta pozycja menu zmieni się na **⬆ Zainstaluj nową wersję v…**.) Instalator jest sprawdzany
 (rozmiar, SHA-256, podpis) przed uruchomieniem; aplikacja zamknie się i uruchomi ponownie sama. Aktualizacja nigdy nie zmienia folderu `UserSetting`.
 
 ## 7. Odinstalowanie
 
 Windows **Ustawienia → Aplikacje → Zainstalowane aplikacje → Outlook Template → Odinstaluj**. Folder `UserSetting`
-**zostaje zachowany**, więc kolejna instalacja odnajdzie Twoje ustawienia. Usuń go ręcznie, jeśli nie są już potrzebne.
+**zostaje zachowany**: ponowna instalacja **do tego samego folderu** odnajdzie Twoje ustawienia — łącznie z ich
+językiem interfejsu, który ma wtedy pierwszeństwo przed językiem instalatora. Usuń go ręcznie, jeśli nie są już potrzebne.
 
 ## Rozwiązywanie problemów
 

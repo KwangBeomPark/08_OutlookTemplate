@@ -232,7 +232,9 @@ procedure WriteFirstRunLanguage;
 var
   Dir, Path: String;
 begin
-  if WasInstalled then
+  { An in-app update is never a first install, even if the uninstall key went missing: the app
+    is relaunched by [Run] BEFORE ssPostInstall, so it could also read the file half-way. }
+  if WasInstalled or IsInAppUpdate then
     Exit;
   Dir := ExpandConstant('{app}\UserSetting');
   Path := Dir + '\settings.ini';
@@ -240,7 +242,9 @@ begin
     Exit;
   if not DirExists(Dir) then
     ForceDirectories(Dir);
-  SaveStringToFile(Path, '[General]' + #13#10 + 'Language=' + AppLanguageCode + #13#10, False);
+  { Not fatal: without the file the app follows the Windows language ("auto"). Logged for support. }
+  if not SaveStringToFile(Path, '[General]' + #13#10 + 'Language=' + AppLanguageCode + #13#10, False) then
+    Log('Could not write the first-run display language to ' + Path + '; the app will follow the Windows language.');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

@@ -12,7 +12,7 @@
 
 In routine administration, people retype the same recipient lists, forget mandatory CC contacts, and copy-paste standard email bodies. Outlook Template lets you pre-configure To addresses, CC recipients, and rich HTML bodies. With one shortcut (`Win + Shift + Z`) it prepares a forward draft of the selected mail in **New Outlook** with the right recipients and body. **The app never sends mail — you review the draft and press Send.**
 
-> The app's interface is currently in **Korean**. Button names below are given as shown on screen, with an English gloss.
+> The app's interface is available in **English**, Korean and Polish (see item 8). Button names below are given as they appear in the English interface. Step-by-step installation: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## ⚡ Core Features
 
@@ -46,7 +46,7 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Updates come from this repository's GitHub releases. It is public, so there is no token and nothing to configure. A downloaded installer is checked for size, SHA-256 and Authenticode, in that order, and is not installed if any of them fails.
    - The downloaded installer must be signed by the **same publisher as the running app**. The app stores no certificate thumbprint; a publisher change stops automatic updates until a release is installed by hand.
    - Checking is quiet and deferred; installing is always your choice. `UserSetting` is never written to by an update.
-   - The tray menu's **ℹ About · Updates** window shows the version, how to use the hotkey, which menu group each Z press opens in your settings, and the settings folder; below that, the update status, **Check now**, **Download and install**, **Open releases page**, and one checkbox: **check once a day**. Check now works even when the daily check is off.
+   - The tray menu's **ℹ About · Updates** window shows the version, how to use the hotkey, which menu group each Z press opens in your settings, and the settings folder; below that, the update status, **Check now**, **Download and install**, **Open releases page**, and one checkbox: **Check automatically once a day**. Check now works even when the daily check is off.
    - On first run the app asks once whether to check for new versions (it never asks again, whatever the answer). When a new version exists only the tray label changes; no window pops up.
    - Installing closes the app, runs the installer with a progress bar only, and **starts the app again** afterwards. If the settings window is open you are asked to close it first. An update leaves your autostart setting as it was.
 8. **Display language: English, Korean, Polish**:

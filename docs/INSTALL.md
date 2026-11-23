@@ -15,7 +15,8 @@ The installer and the app are code-signed. No administrator rights are needed.
 ## 2. Install
 
 1. Run the downloaded file.
-2. **Choose the setup language**: 한국어, English or Polski. It starts on your Windows language.
+2. **Choose the setup language**: 한국어, English or Polski. It starts on your Windows language
+   (when upgrading, on the language you used last time).
    On a first install this is also the **app's display language**. You can change it later (step 5).
 3. Choose the options:
    - **Create a desktop shortcut** (off by default).
@@ -35,7 +36,8 @@ folder there.
 ## 4. Set up your menus, recipients and bodies
 
 1. Right-click the tray icon → **⚙ Edit settings (manager)**.
-2. Press **Edit in Excel**. The workbook `AppSetting.xlsx` opens: menu layout, recipient groups, email bodies.
+2. Press **Edit in Excel**. The first time, the app asks whether to create the workbook — answer **Yes**.
+   The workbook `AppSetting.xlsx` opens: menu layout, recipient groups, email bodies.
 3. Edit, **save and close Excel**, then press **Import from Excel**. The app shows what will change and
    asks before it adopts anything. If something is wrong, nothing changes and the message names the sheet and row.
 4. Write the email bodies on the **Email bodies** tab (or copy formatted text from Outlook and import it).
@@ -50,14 +52,16 @@ Some rare technical messages are only in Korean and English. In the Polish inter
 
 ## 6. Updates
 
-Tray → **ℹ About · Updates** → **Check now** / **Download and install**. The installer is checked (size,
+Tray → **ℹ About · Updates** → **Check now** / **Download and install**. (Once a new version has been
+found, that tray item reads **⬆ Install new version v…** instead.) The installer is checked (size,
 SHA-256, signature) before it runs; the app closes and starts again by itself. Your `UserSetting` folder
 is never changed by an update.
 
 ## 7. Uninstall
 
 Windows **Settings → Apps → Installed apps → Outlook Template → Uninstall**. The `UserSetting` folder is
-**kept**, so a later install finds your settings again. Delete that folder yourself if you want them gone.
+**kept**: installing again **into the same folder** finds your settings again — including their display
+language, which then wins over the setup language. Delete that folder yourself if you want them gone.
 
 ## Troubleshooting
 
