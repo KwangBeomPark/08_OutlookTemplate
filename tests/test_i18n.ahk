@@ -231,7 +231,7 @@ T.Case("★ 키가 겹치지 않는다", "F-231", CaseNoDuplicateKeys)
 ; 쓰는 키는 표에 있고, 표의 키는 어딘가에서 쓰인다. 오타와 죽은 글자를 같이 잡는다.
 CaseKeysMatchUsage() {
     used := Map()
-    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk", "app\ComposeAdapter.ahk", "app\Wiring.ahk"] {
+    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk", "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }

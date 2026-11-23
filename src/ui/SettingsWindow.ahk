@@ -2018,7 +2018,7 @@ class SettingsWindow {
             if !this._Ask(this._lang.Tr("settings.excelCreate", path, this._lang.Tr("settings.btnImportExcel")),
                 this._lang.Tr("settings.btnEditExcel"))
                 return
-            res := this._Workbook().Create(this._Parts(), path)
+            res := this._Workbook().Create(this._Parts(), path, this._lang)
             if !res.Ok {
                 this._Note(res.Problem)
                 return
@@ -2042,7 +2042,7 @@ class SettingsWindow {
             return true
         if !this._Ask(this._lang.Tr("settings.legacyAsk", legacy, WorkbookService.FileName), title)
             return false
-        res := WorkbookService.AdoptLegacy(this._dataDir)
+        res := WorkbookService.AdoptLegacy(this._dataDir, this._lang)
         if !res.Ok {
             this._Note(res.Problem)
             return false
@@ -2057,7 +2057,7 @@ class SettingsWindow {
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
             return
         path := WorkbookService.PathFor(this._dataDir)
-        got := this._Workbook().ReadCandidate(path)
+        got := this._Workbook().ReadCandidate(path, this._lang)
         if !got.Ok {
             this._Note(got.Problem)
             return
@@ -2253,7 +2253,7 @@ class SettingsWindow {
         if (pick = 0)
             return
 
-        plan := SnapshotRestore().Plan(this._dataDir, sets[pick].Path)
+        plan := SnapshotRestore().Plan(this._dataDir, sets[pick].Path, this._lang)
         if !plan.Ok {
             this._Note(plan.Problem)
             return
@@ -2265,7 +2265,7 @@ class SettingsWindow {
 
         if !this._AskLongConfirm(restoreLabel
             , this._lang.Tr("settings.restoreConfirm", SettingsWindow.StampText(sets[pick].Stamp, this._lang)
-                , SnapshotRestore.Summary(plan)))
+                , SnapshotRestore.Summary(plan, this._lang)))
             return
 
         src := Map()

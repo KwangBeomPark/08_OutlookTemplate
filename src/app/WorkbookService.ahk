@@ -66,28 +66,32 @@ class WorkbookService {
     ;
     ; ★ 덮어쓰지 않는다. 그 사이에 새 이름이 생겼으면 거절한다.
     ; ★ 엑셀이 쥐고 있으면 이름을 바꿀 수 없다 - 그대로 알린다.
-    static AdoptLegacy(dataDir) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    static AdoptLegacy(dataDir, useLang := "") {
+        useLang := WorkbookService._LangOf(useLang)
         from := WorkbookService.LegacyPathFor(dataDir)
         if (from = "")
             return { Ok: true, From: "", To: "" }
         to := WorkbookService.PathFor(dataDir)
         if (FileExist(to) != "")
-            return { Ok: false, Problem: "이미 " . WorkbookService.FileName . " 가 있습니다."
-                . " 옛 통합문서는 그대로 두었습니다." . "`n`n" . "    " . from }
+            return { Ok: false, Problem: useLang.Tr("wb.adoptTargetExists", WorkbookService.FileName, from) }
         if ExcelBridge.InUse(from)
-            return { Ok: false, Problem: "옛 통합문서가 엑셀에서 열려 있어 이름을 바꾸지"
-                . " 못했습니다. 엑셀에서 닫은 뒤 다시 눌러 주세요." . "`n`n" . "    " . from }
+            return { Ok: false, Problem: useLang.Tr("wb.adoptInUse", from) }
         try {
             FileMove(from, to, false)
         } catch as err {
-            return { Ok: false, Problem: "옛 통합문서의 이름을 바꾸지 못했습니다."
-                . " 아무것도 바뀌지 않았습니다." . "`n`n" . "    " . from . "`n`n"
-                . "원래 오류: " . err.Message }
+            return { Ok: false, Problem: useLang.Tr("wb.adoptFailed", from, err.Message) }
         }
         if (FileExist(to) = "" || FileExist(from) != "")
-            return { Ok: false, Problem: "옛 통합문서의 이름을 바꿨는지 확인하지 못했습니다."
-                . "`n`n" . "    " . from . "`n" . "    " . to }
+            return { Ok: false, Problem: useLang.Tr("wb.adoptUnverified", from, to) }
         return { Ok: true, From: from, To: to }
+    }
+
+    ; useLang 를 Lang 으로. 안 주거나 Lang 이 아니면 한국어.
+    static _LangOf(useLang) {
+        if (IsObject(useLang) && HasMethod(useLang, "Tr"))
+            return useLang
+        return Lang("ko")
     }
 
     __New(opts := "") {
@@ -104,13 +108,13 @@ class WorkbookService {
     ; { Ok: true,  Parts: {Levels,Menus,Groups,Bodies,Warnings}, Fingerprint: "..." }
     ; { Ok: false, Problem: "사람이 읽을 이유" }
     ; ------------------------------------------------------------------------------
-    ReadCandidate(path) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    ReadCandidate(path, useLang := "") {
+        useLang := WorkbookService._LangOf(useLang)
         if (Trim(String(path)) = "")
-            return { Ok: false, Problem: "통합문서 경로가 없습니다." }
-        if (FileExist(path) = "") {
-            return { Ok: false, Problem: "통합문서가 없습니다." . "`n`n" . "    " . path
-                . "`n`n" . "설정 창에서 [엑셀에서 편집하기] 를 먼저 누르시면 만들어집니다." }
-        }
+            return { Ok: false, Problem: useLang.Tr("wb.noPath") }
+        if (FileExist(path) = "")
+            return { Ok: false, Problem: useLang.Tr("wb.missingWorkbook", path) }
 
         sheets := ""
         try {
@@ -118,20 +122,16 @@ class WorkbookService {
         } catch as err {
             ; ExcelBridge 가 이미 사람이 읽을 글을 만든다 (열려 있음 · 암호 · 엑셀
             ; 못 띄움). 그대로 전한다 - 여기서 다시 쓰면 원인이 흐려진다.
-            return { Ok: false, Problem: err.Message }
+            return { Ok: false, Problem: useLang.ErrText(err) }
         }
 
         missing := WorkbookSchema.MissingSheets(WorkbookService._KeysOf(sheets))
-        if (missing.Length > 0) {
-            return { Ok: false, Problem: "통합문서에 시트가 없습니다: "
-                . WorkbookSchema.JoinNames(missing) . "`n`n"
-                . "시트 이름을 바꾸거나 지우셨는지 보세요. 이름은 그대로 두셔야 합니다."
-                . " 따로 만드신 시트는 그냥 두어도 됩니다 - 읽지 않습니다." }
-        }
+        if (missing.Length > 0)
+            return { Ok: false, Problem: useLang.Tr("wb.missingSheets", WorkbookSchema.JoinNames(missing)) }
 
         parts := { Levels: [], Menus: [], Groups: [], Bodies: [], Warnings: [] }
         for one in WorkbookSchema.Sheets {
-            got := this._SheetToModels(one, sheets[one.Sheet])
+            got := this._SheetToModels(one, sheets[one.Sheet], useLang)
             if !got.Ok
                 return { Ok: false, Problem: got.Problem }
             parts.%WorkbookService._PartKeyFor(one.Sheet)% := got.Rows
@@ -146,28 +146,25 @@ class WorkbookService {
         try {
             fp := this._hasher.Sha256(path)
         } catch as err {
-            return { Ok: false, Problem: "통합문서의 지문을 구하지 못해 멈췄습니다."
-                . " 설정은 그대로입니다." . "`n`n" . err.Message }
+            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailedWhy", err.Message) }
         }
-        if (Trim(fp) = "") {
-            return { Ok: false, Problem: "통합문서의 지문을 구하지 못해 멈췄습니다."
-                . " 설정은 그대로입니다." }
-        }
+        if (Trim(fp) = "")
+            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailed") }
 
         return { Ok: true, Parts: parts, Fingerprint: fp, Path: path }
     }
 
     ; 시트 하나 -> 모델 배열
-    _SheetToModels(entry, records) {
+    _SheetToModels(entry, records, useLang := "") {
+        useLang := WorkbookService._LangOf(useLang)
         table := ""
         try {
             table := this._csv.TableFromRecords(records)
         } catch as err {
-            return { Ok: false, Problem: entry.Sheet . " 시트(" . entry.Title . ")를 읽지"
-                . " 못했습니다." . "`n`n" . err.Message }
+            return { Ok: false, Problem: useLang.Tr("wb.sheetUnreadable", entry.Sheet, entry.Title, useLang.ErrText(err)) }
         }
 
-        problem := WorkbookSchema.MissingColumnProblem(entry.Sheet, table.Headers)
+        problem := WorkbookSchema.MissingColumnProblem(entry.Sheet, table.Headers, useLang)
         if (problem != "")
             return { Ok: false, Problem: problem }
 
@@ -175,7 +172,7 @@ class WorkbookService {
         table.Path := entry.Sheet
         res := RowMapper.HydrateAll(entry.Class, table)
         if (res.Errors.Length > 0) {
-            text := entry.Sheet . " 시트(" . entry.Title . ")에 고칠 줄이 있습니다:"
+            text := useLang.Tr("wb.sheetHasErrors", entry.Sheet, entry.Title)
             for msg in res.Errors
                 text .= "`n  - " . msg
             return { Ok: false, Problem: text }
@@ -198,18 +195,14 @@ class WorkbookService {
                     if (StrCompare(field.col, h, false) = 0)
                         known := true
                 }
-                if !known {
-                    warnings.Push(entry.Sheet . " 시트에 줄이 없어서 '" . h
-                        . "' 열 제목이 사라집니다. 그 시트에 줄을 한 줄이라도 두시면"
-                        . " 제목이 남습니다.")
-                }
+                if !known
+                    warnings.Push(useLang.Tr("wb.warnExtraHeaderLost", entry.Sheet, h))
             }
         }
         for raw in table.Rows {
             if (raw is Map && raw.Has("__overflow")) {
-                warnings.Push(entry.Sheet . " 시트 " . (raw.Has("__line") ? raw["__line"] : "?")
-                    . "행: 머리글보다 칸이 많습니다 (" . raw["__overflow"] . ")."
-                    . " 그 칸은 읽지 않았습니다.")
+                warnings.Push(useLang.Tr("wb.warnOverflow", entry.Sheet
+                    , (raw.Has("__line") ? raw["__line"] : "?"), raw["__overflow"]))
             }
         }
         return { Ok: true, Rows: res.Rows, Warnings: warnings }
@@ -239,14 +232,16 @@ class WorkbookService {
     ;
     ; parts : {Levels, Menus, Groups, Bodies} (하이드레이트된 모델 배열)
     ; ------------------------------------------------------------------------------
-    Create(parts, path) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    Create(parts, path, useLang := "") {
+        useLang := WorkbookService._LangOf(useLang)
         if (Trim(String(path)) = "")
-            return { Ok: false, Problem: "통합문서를 만들 경로가 없습니다." }
+            return { Ok: false, Problem: useLang.Tr("wb.noCreatePath") }
         spec := this.BuildSpec(parts)
         try {
             this._bridge.CreateWorkbook(path, spec)
         } catch as err {
-            return { Ok: false, Problem: err.Message }
+            return { Ok: false, Problem: useLang.ErrText(err) }
         }
         fp := ""
         try fp := this._hasher.Sha256(path)
