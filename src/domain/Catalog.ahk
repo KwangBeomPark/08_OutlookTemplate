@@ -446,12 +446,14 @@ class Catalog {
     ; --------------------------------------------------------------------------
     ; 3.5 전체 검증 (Validate)
     ; --------------------------------------------------------------------------
-    Validate() {
+    ; useLang: 메시지 언어(Lang). 안 주면 한국어 (예전 부르는 곳 · 시험은 그대로 한국어를 받는다).
+    Validate(useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         res := ValidationResult()
 
         ; [오류 1] 활성 결재 단계가 하나도 없음
         if (this._activeLevels.Length = 0) {
-            res.AddError("menuLevel_current.tsv", "활성 결재 단계가 하나도 없습니다.")
+            res.AddError("menuLevel_current.tsv", ul.Tr("dom.catNoLevel"))
         }
 
         ; [오류 2 & 3] seq 정수성 및 중복 검사
@@ -459,14 +461,14 @@ class Catalog {
         maxSeq := 0
         for lvl in this._activeLevels {
             if (!ModelUtil.IsPositiveInteger(lvl.SeqNumber) && !ModelUtil.IsPositiveInteger(lvl.Seq)) {
-                res.AddError(this._Loc(lvl, "menuLevel_current.tsv"), "결재 단계 seq가 1 이상의 정수가 아닙니다: " . lvl.Seq)
+                res.AddError(this._Loc(lvl, "menuLevel_current.tsv", ul), ul.Tr("dom.catSeqNotInt", lvl.Seq))
             } else {
                 seqVal := Integer(lvl.SeqNumber != 0 ? lvl.SeqNumber : lvl.Seq)
                 if (seqVal > maxSeq)
                     maxSeq := seqVal
 
                 if (seenSeq.Has(seqVal)) {
-                    res.AddError(this._Loc(lvl, "menuLevel_current.tsv"), "중복된 결재 단계 seq입니다: " . seqVal)
+                    res.AddError(this._Loc(lvl, "menuLevel_current.tsv", ul), ul.Tr("dom.catSeqDup", seqVal))
                 } else {
                     seenSeq[seqVal] := lvl
                 }
@@ -495,7 +497,7 @@ class Catalog {
                 if (gapEnd >= gapStart) {
                     n := gapStart
                     while (n <= gapEnd && reported < maxReport) {
-                        res.AddError("menuLevel_current.tsv", "결재 단계 seq " . n . "가 빠졌습니다.")
+                        res.AddError("menuLevel_current.tsv", ul.Tr("dom.catSeqMissing", n))
                         reported++
                         n++
                     }
@@ -505,7 +507,7 @@ class Catalog {
                 prevSeq := curSeq
             }
             if (hiddenCount > 0)
-                res.AddError("menuLevel_current.tsv", "빠진 결재 단계 seq 가 외 " . hiddenCount . "건 더 있습니다.")
+                res.AddError("menuLevel_current.tsv", ul.Tr("dom.catSeqMissingMore", hiddenCount))
         }
 
         ; [오류 5] 실행 가능한 메뉴 행이 하나도 없음
@@ -515,7 +517,7 @@ class Catalog {
                 actionableCount++
         }
         if (actionableCount = 0) {
-            res.AddError("menus_current.tsv", "실행 가능한 메뉴 항목이 하나도 없습니다.")
+            res.AddError("menus_current.tsv", ul.Tr("dom.catNoAction"))
         }
 
         ; [오류 6] 같은 level1 안에 같은 level2 가 중복됨
@@ -527,7 +529,7 @@ class Catalog {
             ; 같은 이름이 다른 누름 횟수에 또 있는 것은 정상이다. seq 까지 묶어서 본다.
             menuKey := String(mRow.Seq) . "||" . mRow.Level1 . "||" . mRow.Level2
             if (seenMenuItems.Has(menuKey)) {
-                res.AddError(this._Loc(mRow, "menus_current.tsv"), String(mRow.Seq) . "번 누름의 1단 메뉴(" . mRow.Level1 . ") 안에 중복된 2단 메뉴가 있습니다: " . mRow.Level2)
+                res.AddError(this._Loc(mRow, "menus_current.tsv", ul), ul.Tr("dom.catDupItem", String(mRow.Seq), mRow.Level1, mRow.Level2))
             } else {
                 seenMenuItems[menuKey] := mRow
             }
@@ -538,9 +540,9 @@ class Catalog {
             if (!mRow.IsEnabled || mRow.IsSeparator)
                 continue
             for t in this._SplitList(mRow.ToGroups)
-                this._ValidateToken(t, mRow, "menus_current.tsv", res)
+                this._ValidateToken(t, mRow, "menus_current.tsv", res, ul)
             for t in this._SplitList(mRow.CcGroups)
-                this._ValidateToken(t, mRow, "menus_current.tsv", res)
+                this._ValidateToken(t, mRow, "menus_current.tsv", res, ul)
         }
 
         ; [오류 8] body_id 가 "NONE" 이 아니고 bodies_current.tsv 에 없음
@@ -550,7 +552,7 @@ class Catalog {
             bId := Trim(mRow.BodyId)
             if (bId != "" && StrCompare(bId, "NONE", false) != 0) {
                 if (this.BodyById(bId) == "") {
-                    res.AddError(this._Loc(mRow, "menus_current.tsv"), "존재하지 않는 본문 ID입니다: " . bId)
+                    res.AddError(this._Loc(mRow, "menus_current.tsv", ul), ul.Tr("dom.catNoBody", bId))
                 }
             }
         }
@@ -564,16 +566,16 @@ class Catalog {
             ;   예전에는 enabled=0 으로 두면 이 검사를 그냥 지나갔다.
             if (!bItem.IsSafeRelativePath) {
                 if (Trim(bItem.FileName) = "")
-                    res.AddError(this._Loc(bItem, "bodies_current.tsv"), "file_name 이 비어 있는데 body_id 로 파일 이름을 만들 수 없습니다: " . bItem.BodyId,
-                        "body_id 에 \ / : * ? `" < > | 같은 글자가 있으면 file_name 을 직접 적어 주세요")
+                    res.AddError(this._Loc(bItem, "bodies_current.tsv", ul), ul.Tr("dom.catFileEmpty", bItem.BodyId),
+                        ul.Tr("dom.catFileEmptyHint"))
                 else
-                    res.AddError(this._Loc(bItem, "bodies_current.tsv"), "안전하지 않은 본문 파일 경로입니다: " . bItem.FileName)
+                    res.AddError(this._Loc(bItem, "bodies_current.tsv", ul), ul.Tr("dom.catUnsafePath", bItem.FileName))
             }
             if (!bItem.IsEnabled)
                 continue
             if (bItem.BodyId != "") {
                 if (seenBodyIds.Has(bItem.BodyId)) {
-                    res.AddError(this._Loc(bItem, "bodies_current.tsv"), "중복된 body_id입니다: " . bItem.BodyId)
+                    res.AddError(this._Loc(bItem, "bodies_current.tsv", ul), ul.Tr("dom.catDupBody", bItem.BodyId))
                 } else {
                     seenBodyIds[bItem.BodyId] := bItem
                 }
@@ -587,12 +589,12 @@ class Catalog {
             if (!rec.IsEnabled)
                 continue
             if (!rec.IsValidEmail) {
-                res.AddError(this._Loc(rec, "emailGroup_current.tsv"), "유효하지 않은 이메일 주소입니다: " . rec.Email)
+                res.AddError(this._Loc(rec, "emailGroup_current.tsv", ul), ul.Tr("dom.catBadEmail", rec.Email))
             }
             if (rec.GroupId != "" && rec.Email != "") {
                 pairKey := rec.GroupId . "||" . rec.Email
                 if (seenGroupEmailPairs.Has(pairKey)) {
-                    res.AddError(this._Loc(rec, "emailGroup_current.tsv"), "같은 그룹 안에 중복된 이메일이 있습니다: " . rec.GroupId . " / " . rec.Email)
+                    res.AddError(this._Loc(rec, "emailGroup_current.tsv", ul), ul.Tr("dom.catDupEmail", rec.GroupId, rec.Email))
                 } else {
                     seenGroupEmailPairs[pairKey] := rec
                 }
@@ -608,8 +610,8 @@ class Catalog {
                 continue
             draft := this.BuildComposeDraft(mRow)
             if (draft.To.Length = 0) {
-                res.AddError(this._Loc(mRow, "menus_current.tsv"), mRow.Level1 . " > " . mRow.Level2
-                    . " (" . String(mRow.Seq) . "번 누름) 의 받는 사람(To)이 비어 있습니다.")
+                res.AddError(this._Loc(mRow, "menus_current.tsv", ul),
+                    ul.Tr("dom.catNoTo", mRow.Level1, mRow.Level2, String(mRow.Seq)))
             }
         }
 
@@ -637,13 +639,13 @@ class Catalog {
             if (actName = "forward")
                 continue
             if !ActionRegistry.Has(actName) {
-                res.AddError(this._Loc(mRow, "menus_current.tsv"),
-                    "모르는 동작입니다: " . actName,
-                    "쓸 수 있는 동작: " . ActionRegistry.NamesText())
+                res.AddError(this._Loc(mRow, "menus_current.tsv", ul),
+                    ul.Tr("dom.catUnknownAct", actName),
+                    ul.Tr("dom.catUnknownActHint", ActionRegistry.NamesText()))
                 continue
             }
             spec := ActionRegistry.Get(actName)
-            spec.Validate(mRow, this, res, this.LevelBySeq(mRow.Seq))
+            spec.Validate(mRow, this, res, this.LevelBySeq(mRow.Seq), ul)
         }
 
         ; [오류 12b] 메뉴 행의 seq 가 menuLevel_current.tsv 에 없다.
@@ -652,8 +654,8 @@ class Catalog {
             if (!mRow.IsEnabled)
                 continue
             if (this.LevelBySeq(mRow.Seq) == "") {
-                res.AddError(this._Loc(mRow, "menus_current.tsv"), "menuLevel_current.tsv 에 없는 누름 횟수(seq="
-                    . String(mRow.Seq) . ")입니다. 이 메뉴는 열 수 없습니다.")
+                res.AddError(this._Loc(mRow, "menus_current.tsv", ul),
+                    ul.Tr("dom.catSeqNoLevel", String(mRow.Seq)))
             }
         }
 
@@ -674,7 +676,7 @@ class Catalog {
 
         for gId in this._activeGroupIds {
             if (!usedGroupMap.Has(gId)) {
-                res.AddWarning("emailGroup_current.tsv", "참조되지 않는 그룹이 있습니다: " . gId)
+                res.AddWarning("emailGroup_current.tsv", ul.Tr("dom.catUnusedGroup", gId))
             }
         }
 
@@ -692,7 +694,7 @@ class Catalog {
 
         for bItem in this._activeBodies {
             if (!usedBodyMap.Has(bItem.BodyId)) {
-                res.AddWarning(this._Loc(bItem, "bodies_current.tsv"), "참조되지 않는 본문 템플릿이 있습니다: " . bItem.BodyId)
+                res.AddWarning(this._Loc(bItem, "bodies_current.tsv", ul), ul.Tr("dom.catUnusedBody", bItem.BodyId))
             }
         }
 
@@ -716,7 +718,7 @@ class Catalog {
                 }
             }
             if (!hasActiveRow) {
-                res.AddWarning("menus_current.tsv", "비활성 행만 있는 1단 메뉴 그룹이 있습니다: " . l1Name)
+                res.AddWarning("menus_current.tsv", ul.Tr("dom.catDisabledL1", l1Name))
             }
         }
 
@@ -724,8 +726,8 @@ class Catalog {
         ;   Z 를 그 횟수만큼 눌러도 빈 메뉴가 나오므로 알려준다.
         for lvl in this._activeLevels {
             if (this.Level1Names(lvl.Seq).Length = 0) {
-                res.AddWarning(this._Loc(lvl, "menuLevel_current.tsv"), lvl.Name
-                    . " (seq=" . String(lvl.Seq) . ") 에 해당하는 메뉴 행이 없습니다.")
+                res.AddWarning(this._Loc(lvl, "menuLevel_current.tsv", ul),
+                    ul.Tr("dom.catUnusedLevel", lvl.Name, String(lvl.Seq)))
             }
         }
 
@@ -807,24 +809,28 @@ class Catalog {
     }
 
     ; 토큰 단일 검증 및 오타 추천 바인딩
-    _ValidateToken(token, sourceObj, fallbackFile, res) {
+    _ValidateToken(token, sourceObj, fallbackFile, res, ul := "") {
         if (token == "")
             return
         if (this.HasGroup(token) || ModelUtil.IsBareEmail(token))
             return
+        if !IsObject(ul)
+            ul := Lang("ko")
 
         suggestion := this.SuggestGroup(token)
-        msg := "알 수 없는 그룹 또는 이메일 토큰입니다: '" . token . "'"
+        msg := ul.Tr("dom.catUnknownToken", token)
         hintMsg := ""
         if (suggestion != "") {
-            msg .= " (추천: " . suggestion . ")"
-            hintMsg := "'" . suggestion . "' 그룹을 의도하셨나요?"
+            msg .= ul.Tr("dom.catSuggest", suggestion)
+            hintMsg := ul.Tr("dom.catSuggestHint", suggestion)
         }
-        res.AddError(this._Loc(sourceObj, fallbackFile), msg, hintMsg)
+        res.AddError(this._Loc(sourceObj, fallbackFile, ul), msg, hintMsg)
     }
 
     ; 오류/경고 위치 포맷 도우미 ("[파일명 N행]")
-    _Loc(obj, fallbackFile := "") {
+    _Loc(obj, fallbackFile := "", ul := "") {
+        if !IsObject(ul)
+            ul := Lang("ko")
         if (IsObject(obj)) {
             srcFile := HasProp(obj, "SourceFile") ? obj.SourceFile : ""
             srcLine := HasProp(obj, "SourceLine") ? obj.SourceLine : ""
@@ -832,12 +838,12 @@ class Catalog {
                 slashPos := Max(InStr(srcFile, "\", false, -1), InStr(srcFile, "/", false, -1))
                 fileName := (slashPos > 0) ? SubStr(srcFile, slashPos + 1) : srcFile
                 if (srcLine)
-                    return fileName . " " . srcLine . "행"
+                    return fileName . " " . ul.Tr("dom.locLine", srcLine)
                 return fileName
             }
             if (srcLine) {
                 filePart := (fallbackFile != "") ? fallbackFile . " " : ""
-                return filePart . srcLine . "행"
+                return filePart . ul.Tr("dom.locLine", srcLine)
             }
         }
         return fallbackFile

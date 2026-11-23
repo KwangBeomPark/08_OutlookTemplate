@@ -14,6 +14,14 @@
 ; ==============================================================================
 
 #Include TestHarness.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\infra\HtmlClipboard.ahk
 #Include ..\src\infra\CsvStore.ahk
 #Include ..\src\infra\ClipboardService.ahk
@@ -460,7 +468,7 @@ T.Case("OpenPath 는 없는 파일을 거부한다", "F-177", CaseOpenPathReject
 CaseOpenPathNeedsRoot() {
     sh := ShellRunner("", ObjBindMethod(RunLog(), "Take"))
     dir := T.TempDir()
-    T.Throws(() => sh.OpenPath(dir, ""), "허용된 상위 폴더",
+    T.Throws(() => sh.OpenPath(dir, ""), "allowed root folder",
         "상위 폴더를 안 줬는데 열었습니다")
 }
 T.Case("OpenPath 는 허용 폴더 없이는 아무것도 열지 않는다", "F-177", CaseOpenPathNeedsRoot)

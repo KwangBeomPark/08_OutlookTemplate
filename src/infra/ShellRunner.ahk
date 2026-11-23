@@ -32,9 +32,9 @@ class ShellRunner {
     OpenUrl(url) {
         target := Trim(String(url))
         if (target = "")
-            throw Error("열 주소가 비어 있습니다.")
+            throw I18n.Err("dom.shUrlEmpty")
         if !RegExMatch(target, "i)^https?://[^\s]+$")
-            throw Error("http 또는 https 주소만 열 수 있습니다: " . target)
+            throw I18n.Err("dom.shUrlHttp", target)
         this._Run(target)
     }
 
@@ -42,14 +42,13 @@ class ShellRunner {
     RunCommand(cmd) {
         target := Trim(String(cmd))
         if (target = "")
-            throw Error("실행할 명령이 비어 있습니다.")
+            throw I18n.Err("dom.shCmdEmpty")
 
         if !this.HasConfirm
-            throw Error("명령 실행은 확인 절차가 있을 때만 됩니다."
-                . " 이 설정으로는 실행하지 않았습니다: " . target)
+            throw I18n.Err("dom.shCmdNoConfirm", target)
 
         if !this._Confirm(target)
-            throw Error("사용자가 명령 실행을 취소했습니다.")
+            throw I18n.Err("dom.shCmdCancelled")
 
         this._Run(target)
     }
@@ -101,7 +100,7 @@ class ShellRunner {
         exe := Trim(String(excelPath), " `t`"")
         file := Trim(String(fullPath))
         if (file = "")
-            throw Error("열 파일 경로가 비어 있습니다.")
+            throw I18n.Err("dom.shFileEmpty")
         if (exe = "")
             return file
         return "`"" . exe . "`" `"" . file . "`""
@@ -116,24 +115,24 @@ class ShellRunner {
         target := Trim(String(path))
         root := Trim(String(allowedRoot))
         if (target = "")
-            throw Error("열 경로가 비어 있습니다.")
+            throw I18n.Err("dom.shPathEmpty")
         if (root = "")
-            throw Error("허용된 상위 폴더가 지정되지 않았습니다.")
+            throw Error("No allowed root folder was given.")
 
         full := this._Canon(target)
         rootFull := this._Canon(root)
         if (full = "" || rootFull = "")
-            throw Error("경로를 확인할 수 없습니다: " . target)
+            throw I18n.Err("dom.shPathBad", target)
 
         ; 같은 폴더이거나, 그 아래여야 한다. 접두사만 보면 C:\Data 와 C:\DataX 가
         ; 통과하므로 구분자까지 붙여서 본다.
         inside := (StrCompare(full, rootFull, false) = 0)
             || (StrCompare(SubStr(full, 1, StrLen(rootFull) + 1), rootFull . "\", false) = 0)
         if !inside
-            throw Error("설정 폴더 밖은 열지 않습니다: " . target)
+            throw I18n.Err("dom.shOutside", target)
 
         if (FileExist(full) = "")
-            throw Error("그 경로에 파일이나 폴더가 없습니다: " . full)
+            throw I18n.Err("dom.shNotFound", full)
         return full
     }
 

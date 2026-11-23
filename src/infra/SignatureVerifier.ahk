@@ -34,14 +34,13 @@ class SignatureVerifier {
     ;   검증이 있는 척하는 코드가 된다.
     static Verify(installerPath, currentExePath := "") {
         if !A_IsCompiled
-            throw Error("자동 설치는 서명된 정식 빌드에서만 됩니다."
-                . "`n`n소스로 실행 중일 때는 확인만 할 수 있습니다.")
+            throw I18n.Err("dom.sigNeedsSigned")
 
         exePath := Trim(String(currentExePath))
         if (exePath = "")
             exePath := A_ScriptFullPath
         if (FileExist(installerPath) = "" || FileExist(exePath) = "")
-            throw Error("검증할 파일을 찾지 못했습니다.")
+            throw I18n.Err("dom.sigNoFile")
 
         helper := A_Temp . "\OutlookTemplate-verify-" . DllCall("GetCurrentProcessId")
             . "-" . A_TickCount . "-" . Random(100000, 999999) . ".ps1"
@@ -56,7 +55,7 @@ class SignatureVerifier {
 
             psPath := A_WinDir . "\System32\WindowsPowerShell\v1.0\powershell.exe"
             if (FileExist(psPath) = "")
-                throw Error("Windows PowerShell 을 찾지 못해 서명을 확인할 수 없습니다.")
+                throw I18n.Err("dom.sigNoPs")
 
             cmd := SignatureVerifier._Quote(psPath)
                 . " -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "
@@ -65,9 +64,7 @@ class SignatureVerifier {
                 . " -CurrentExecutable " . SignatureVerifier._Quote(exePath)
 
             if (RunWait(cmd, , "Hide") != 0)
-                throw Error("설치 파일의 서명이나 게시자를 확인하지 못했습니다."
-                    . "`n`n프로그램을 바꾸지 않았습니다. 인증서가 바뀐 경우라면"
-                    . " 직접 받은 설치 파일로 한 번 설치해 주세요.")
+                throw I18n.Err("dom.sigVerifyFailed")
         } finally {
             if (owns && FileExist(helper) != "")
                 try FileDelete(helper)

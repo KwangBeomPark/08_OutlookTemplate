@@ -189,7 +189,7 @@ class PreviewWindow {
                     , st.EmailCount, st.GroupCount, rows.Length)
             }
             try {
-                vr := cat.Validate()
+                vr := cat.Validate(ui)
                 errs := vr.Errors.Clone()
                 warns := vr.Warnings.Clone()
             }

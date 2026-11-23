@@ -79,10 +79,10 @@ class ActionRegistry {
     static Register(name, spec) {
         this._EnsureInitialized()
         if (name == "") {
-            throw ValueError("액션 이름이 비어 있습니다.")
+            throw ValueError("Action name is empty.")
         }
         if (!IsObject(spec)) {
-            throw ValueError("액션 spec 은 객체여야 합니다: " . name)
+            throw ValueError("Action spec must be an object: " . name)
         }
 
         ; 필수 함수 세 개(Validate, Prepare, Execute) 존재 여부 검사
@@ -96,7 +96,7 @@ class ActionRegistry {
                 }
             }
             if (!hasFn) {
-                throw ValueError("액션 spec 에 필수 함수가 없습니다: " . fnName . " (" . name . ")")
+                throw ValueError("Action spec lacks a required function: " . fnName . " (" . name . ")")
             }
         }
 
@@ -132,7 +132,7 @@ class ActionRegistry {
         this._EnsureInitialized()
         norm := this.NormalizeName(name)
         if (norm == "" || !this._actions.Has(norm)) {
-            throw ValueError("지원하지 않는 액션입니다: " . name)
+            throw ValueError("Unsupported action: " . name)
         }
         return this._actions[norm]
     }
@@ -238,14 +238,19 @@ class ActionRegistry {
     ; 도메인 보조 헬퍼
     ; --------------------------------------------------------------------------
 
+    ; 언어를 안 주면 한국어 (예전 부르는 곳 · 시험은 그대로 한국어를 받는다)
+    static _L(useLang) {
+        return IsObject(useLang) ? useLang : Lang("ko")
+    }
+
     ; 메뉴 행의 소스 위치 문자열 생성
-    static _GetLocation(menuRow) {
+    static _GetLocation(menuRow, ul := "") {
         if (!IsObject(menuRow)) {
-            return "메뉴"
+            return ActionRegistry._L(ul).Tr("dom.arLocMenu")
         }
         try {
             if (HasMethod(RowMapper, "Where")) {
-                wherePrefix := Trim(RowMapper.Where(menuRow))
+                wherePrefix := Trim(RowMapper.Where(menuRow, ul))
                 if (wherePrefix != "") {
                     return wherePrefix
                 }
@@ -316,8 +321,9 @@ class ActionRegistry {
     ; 기본 액션 구현: forward (전달 초안 작성)
     ; --------------------------------------------------------------------------
 
-    static _ValidateForward(menuRow, catalog, result, level := "") {
-        loc := ActionRegistry._GetLocation(menuRow)
+    static _ValidateForward(menuRow, catalog, result, level := "", useLang := "") {
+        ul := ActionRegistry._L(useLang)
+        loc := ActionRegistry._GetLocation(menuRow, ul)
 
         draft := ""
         try {
@@ -325,12 +331,12 @@ class ActionRegistry {
                 draft := catalog.BuildComposeDraft(menuRow)
             }
         } catch as err {
-            result.AddError(loc, "초안 작성 실패: " . err.Message)
+            result.AddError(loc, ul.Tr("dom.arDraftFail", ul.ErrText(err)))
             return
         }
 
         if (!IsObject(draft)) {
-            result.AddError(loc, "초안 객체를 생성할 수 없습니다.")
+            result.AddError(loc, ul.Tr("dom.arNoDraft"))
             return
         }
 
@@ -342,7 +348,7 @@ class ActionRegistry {
             toCount := draft.To.Length
         }
         if (toCount == 0) {
-            result.AddError(loc, "받는 사람(to_groups)이 비어 있습니다.", "이 행의 to_groups 칸에 수신자 그룹을 적으십시오.")
+            result.AddError(loc, ul.Tr("dom.arNoTo"), ul.Tr("dom.arNoToHint"))
         }
 
         ; 알 수 없는 수신 그룹 토큰 검사 (유사 이름 추천 포함)
@@ -352,14 +358,14 @@ class ActionRegistry {
                 if (IsObject(catalog) && HasMethod(catalog, "SuggestGroup")) {
                     suggested := catalog.SuggestGroup(tok)
                 }
-                hintMsg := (suggested != "") ? "혹시 '" . suggested . "' 그룹을 의도하셨습니까?" : "emailGroup_current.tsv 에 등록된 그룹 ID 인지 확인하십시오."
-                result.AddError(loc, "알 수 없는 수신 그룹입니다: " . tok, hintMsg)
+                hintMsg := (suggested != "") ? ul.Tr("dom.arSuggest", suggested) : ul.Tr("dom.arCheckGroup")
+                result.AddError(loc, ul.Tr("dom.arUnknownGroup", tok), hintMsg)
             }
         }
 
         ; 본문 템플릿 누락 검사
         if (HasProp(draft, "MissingBodyId") && draft.MissingBodyId != "") {
-            result.AddError(loc, "본문 템플릿을 찾을 수 없습니다: " . draft.MissingBodyId, "bodies_current.tsv 에 등록된 BodyId 인지 확인하십시오.")
+            result.AddError(loc, ul.Tr("dom.arNoBodyTpl", draft.MissingBodyId), ul.Tr("dom.arCheckBody"))
         }
     }
 
@@ -378,7 +384,7 @@ class ActionRegistry {
 
     static _ExecuteForward(prepared, ctx) {
         if (!IsObject(ctx) || !HasProp(ctx, "Composer") || !IsObject(ctx.Composer) || !HasMethod(ctx.Composer, "FillDraft")) {
-            throw PropertyError("ctx 에 Composer.FillDraft 서비스가 필요합니다.")
+            throw PropertyError("ctx needs a Composer.FillDraft service.")
         }
         ctx.Composer.FillDraft(prepared.Draft)
     }
@@ -394,8 +400,9 @@ class ActionRegistry {
     ;    여기가 맡는 것은 **이 동작에만 필요한 조건**이다: 상용구 삽입은 넣을
     ;    본문이 있어야 뜻이 있다. [오류 8] 은 빈 값과 NONE 을 건너뛰므로
     ;    (전달 행에는 본문이 없어도 되니까) 그 자리는 여기만 본다.
-    static _ValidatePasteSnippet(menuRow, catalog, result, level := "") {
-        loc := ActionRegistry._GetLocation(menuRow)
+    static _ValidatePasteSnippet(menuRow, catalog, result, level := "", useLang := "") {
+        ul := ActionRegistry._L(useLang)
+        loc := ActionRegistry._GetLocation(menuRow, ul)
 
         ; DEC-10: 본문은 행이 직접 적는다. 단계에서 물려받지 않는다.
         bodyId := ""
@@ -403,7 +410,7 @@ class ActionRegistry {
             bodyId := Trim(menuRow.BodyId)
 
         if (bodyId == "" || StrUpper(bodyId) == "NONE") {
-            result.AddError(loc, "본문(body_id)이 지정되지 않았습니다.", "이 행의 body_id 칸에 넣을 서식을 적으십시오.")
+            result.AddError(loc, ul.Tr("dom.arNoBodyId"), ul.Tr("dom.arNoBodyIdHint"))
         }
     }
 
@@ -422,7 +429,7 @@ class ActionRegistry {
 
     static _ExecutePasteSnippet(prepared, ctx) {
         if (!IsObject(ctx) || !HasProp(ctx, "Composer") || !IsObject(ctx.Composer) || !HasMethod(ctx.Composer, "PasteSnippet")) {
-            throw PropertyError("ctx 에 Composer.PasteSnippet 서비스가 필요합니다.")
+            throw PropertyError("ctx needs a Composer.PasteSnippet service.")
         }
         ctx.Composer.PasteSnippet(prepared.Draft)
     }
@@ -431,14 +438,15 @@ class ActionRegistry {
     ; 기본 액션 구현: openurl (HTTP/HTTPS 주소 열기)
     ; --------------------------------------------------------------------------
 
-    static _ValidateOpenUrl(menuRow, catalog, result, level := "") {
-        loc := ActionRegistry._GetLocation(menuRow)
+    static _ValidateOpenUrl(menuRow, catalog, result, level := "", useLang := "") {
+        ul := ActionRegistry._L(useLang)
+        loc := ActionRegistry._GetLocation(menuRow, ul)
         targetUrl := ActionRegistry._GetTarget(menuRow)
 
         if (targetUrl == "") {
-            result.AddError(loc, "URL 대상(target)이 지정되지 않았습니다.", "menus_current.tsv 의 target 열에 http:// 또는 https:// 주소를 입력하십시오.")
+            result.AddError(loc, ul.Tr("dom.arNoUrl"), ul.Tr("dom.arNoUrlHint"))
         } else if (!RegExMatch(targetUrl, "i)^https?://")) {
-            result.AddError(loc, "올바른 HTTP/HTTPS URL 이 아닙니다: " . targetUrl, "URL 은 http:// 또는 https:// 로 시작해야 합니다.")
+            result.AddError(loc, ul.Tr("dom.arBadUrl", targetUrl), ul.Tr("dom.arBadUrlHint"))
         }
     }
 
@@ -457,7 +465,7 @@ class ActionRegistry {
 
     static _ExecuteOpenUrl(prepared, ctx) {
         if (!IsObject(ctx) || !HasProp(ctx, "Shell") || !IsObject(ctx.Shell) || !HasMethod(ctx.Shell, "OpenUrl")) {
-            throw PropertyError("ctx 에 Shell.OpenUrl 서비스가 필요합니다.")
+            throw PropertyError("ctx needs a Shell.OpenUrl service.")
         }
         ctx.Shell.OpenUrl(prepared.Target)
     }
@@ -466,14 +474,15 @@ class ActionRegistry {
     ; 기본 액션 구현: runcommand (명령 실행)
     ; --------------------------------------------------------------------------
 
-    static _ValidateRunCommand(menuRow, catalog, result, level := "") {
-        loc := ActionRegistry._GetLocation(menuRow)
+    static _ValidateRunCommand(menuRow, catalog, result, level := "", useLang := "") {
+        ul := ActionRegistry._L(useLang)
+        loc := ActionRegistry._GetLocation(menuRow, ul)
         targetCmd := ActionRegistry._GetTarget(menuRow)
 
         if (targetCmd == "") {
-            result.AddError(loc, "실행할 명령(target)이 지정되지 않았습니다.", "menus_current.tsv 의 target 열에 명령줄을 입력하십시오.")
+            result.AddError(loc, ul.Tr("dom.arNoCmd"), ul.Tr("dom.arNoCmdHint"))
         }
-        result.AddWarning(loc, "RunCommand 는 기본 비활성입니다. 설정에서 명시적으로 승인한 명령만 실행됩니다.")
+        result.AddWarning(loc, ul.Tr("dom.arRunWarn"))
     }
 
     static _PrepareRunCommand(menuRow, level, catalog) {
@@ -491,7 +500,7 @@ class ActionRegistry {
 
     static _ExecuteRunCommand(prepared, ctx) {
         if (!IsObject(ctx) || !HasProp(ctx, "Shell") || !IsObject(ctx.Shell) || !HasMethod(ctx.Shell, "RunCommand")) {
-            throw PropertyError("ctx 에 Shell.RunCommand 서비스가 필요합니다.")
+            throw PropertyError("ctx needs a Shell.RunCommand service.")
         }
         ctx.Shell.RunCommand(prepared.Target)
     }
