@@ -91,9 +91,9 @@ class Repository {
     ; 검증 실패 시 던지는 오류에는 Validation 프로퍼티(ValidationResult)가 붙는다.
     Reload() {
         st := this._ReadAuto()          ; 여기서 던져도 아직 아무것도 바꾸지 않았다
-        res := st.Catalog.Validate()
+        res := st.Catalog.Validate(this._lang)
         if (!res.IsValid) {
-            err := I18n.Err("data.repReloadInvalid", res.Report())
+            err := I18n.Err("data.repReloadInvalid", res.Report(this._lang))
             err.Validation := res
             throw err
         }
@@ -457,7 +457,7 @@ class Repository {
             return []
         }
         table := this._csv.ReadTable(path)
-        res := RowMapper.HydrateAll(cls, table)
+        res := RowMapper.HydrateAll(cls, table, this._lang)
         if (res.Errors.Length > 0) {
             lines := ""
             for msg in res.Errors

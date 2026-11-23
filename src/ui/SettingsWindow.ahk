@@ -371,7 +371,7 @@ class SettingsWindow {
         try {
             this._ses := this._repo.OpenDraft()
         } catch as err {
-            MsgBox(this._lang.Tr("settings.openReadFailed", err.Message),
+            MsgBox(this._lang.Tr("settings.openReadFailed", this._lang.ErrText(err)),
                 "Outlook Template", "Icon!")
             return
         }
@@ -1188,7 +1188,7 @@ class SettingsWindow {
         try {
             txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang)
         } catch as err {
-            txt := this._lang.Tr("settings.statusCheckError", err.Message)
+            txt := this._lang.Tr("settings.statusCheckError", this._lang.ErrText(err))
         }
         this._status.Value := txt
     }
@@ -1373,7 +1373,7 @@ class SettingsWindow {
             try {
                 text := CsvStore.ReadText(full)
             } catch as err {
-                MsgBox(this._lang.Tr("settings.editReadFailed", err.Message)
+                MsgBox(this._lang.Tr("settings.editReadFailed", this._lang.ErrText(err))
                     , this._lang.Tr("settings.btnEditHtml"), "Icon!")
                 return
             }
@@ -1457,7 +1457,7 @@ class SettingsWindow {
             }
             CsvStore.WriteTextAtomic(full, text)
         } catch as err {
-            MsgBox(this._lang.Tr("settings.writeFailed", err.Message), title, "Icon!")
+            MsgBox(this._lang.Tr("settings.writeFailed", this._lang.ErrText(err)), title, "Icon!")
             return false
         }
         return true
@@ -1479,7 +1479,7 @@ class SettingsWindow {
         try {
             job.Call(this._shell)
         } catch as err {
-            MsgBox(this._lang.Tr("settings.shellFailed", err.Message),
+            MsgBox(this._lang.Tr("settings.shellFailed", this._lang.ErrText(err)),
                 SettingsWindow.WindowTitle(this._version, this._lang), "Icon!")
         }
     }
@@ -1541,7 +1541,7 @@ class SettingsWindow {
         try {
             html := this._clip.GetHtmlFragment()
         } catch as err {
-            this._Note(this._lang.Tr("settings.impClipFailed", err.Message))
+            this._Note(this._lang.Tr("settings.impClipFailed", this._lang.ErrText(err)))
             return
         }
         ; ★ 서식이 없으면 글자만이라도 가져온다 (1.5). 메모장 · 웹 · 엑셀에서 복사한 글은
@@ -1587,7 +1587,7 @@ class SettingsWindow {
             try {
                 currentHtml := CsvStore.ReadText(full)
             } catch as err {
-                currentNote := this._lang.Tr("settings.impCurUnreadable", err.Message)
+                currentNote := this._lang.Tr("settings.impCurUnreadable", this._lang.ErrText(err))
             }
         }
 
@@ -1679,8 +1679,12 @@ class SettingsWindow {
         this.RefreshSettingsTab()
         ; 화면 언어가 바뀌었으면 [저장했습니다] 알림 대신 지금 다시 시작할지 묻는다 (바뀐 언어는 다시 시작해야 보인다)
         if (wanted.Has("Language") && I18n.Normalize(wanted["Language"]) != langBefore) {
-            if (this._Ask(this._lang.Tr("settings.langRestartAsk"), this._lang.Tr("settings.btnSaveSettings"))
-                && IsObject(this._onRestart))
+            ; 다시 시작할 수 없는 창(단독 설정 창 등)에서는 묻지 않고 다음 실행 때 바뀐다고만 알린다
+            if !IsObject(this._onRestart) {
+                this._Note(this._lang.Tr("settings.langNextStart"))
+                return
+            }
+            if this._Ask(this._lang.Tr("settings.langRestartAsk"), this._lang.Tr("settings.btnSaveSettings"))
                 this._onRestart.Call()
             return
         }
@@ -1791,7 +1795,7 @@ class SettingsWindow {
         try {
             res := this._repo.CopyLiveSet(dir, mustInclude, this._lang)
         } catch as err {
-            return { Ok: false, Dir: "", Reason: err.Message }
+            return { Ok: false, Dir: "", Reason: this._lang.ErrText(err) }
         }
         if !IsObject(res)
             return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapUnknown") }
@@ -1897,7 +1901,7 @@ class SettingsWindow {
         try {
             res := this._ses.Validate(this._lang)
         } catch as err {
-            MsgBox(this._lang.Tr("settings.valCrashed", err.Message), this._lang.Tr("settings.btnValidate"), "Icon!")
+            MsgBox(this._lang.Tr("settings.valCrashed", this._lang.ErrText(err)), this._lang.Tr("settings.btnValidate"), "Icon!")
             return
         }
         ; 보이는 글자가 없는 본문은 오류가 아니라 경고다 (전달은 되지만 붙여넣을 글이 없다)
@@ -2165,7 +2169,7 @@ class SettingsWindow {
                 willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
             refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist, this._lang)
         } catch as err {
-            this._Note(this._lang.Tr("settings.checkCrashed", err.Message))
+            this._Note(this._lang.Tr("settings.checkCrashed", this._lang.ErrText(err)))
             return
         }
         if (refusal != "") {
@@ -2179,7 +2183,7 @@ class SettingsWindow {
         try {
             diff := TableDiff.Compare(this._repo.Parts(), got.Parts, this._lang)
         } catch as err {
-            this._Note(this._lang.Tr("settings.diffCrashed", err.Message))
+            this._Note(this._lang.Tr("settings.diffCrashed", this._lang.ErrText(err)))
             return
         }
         body := this._lang.Tr("settings.readOk")
@@ -2267,7 +2271,7 @@ class SettingsWindow {
                 if CsvStore.CreateTextIfAbsent(p, empty)
                     created.Push(p)
             } catch as err {
-                this._Note(this._lang.Tr("settings.bodyCreateFailed", err.Message))
+                this._Note(this._lang.Tr("settings.bodyCreateFailed", this._lang.ErrText(err)))
                 return false
             }
         }
@@ -2414,13 +2418,13 @@ class SettingsWindow {
             this.RefreshTablesAndStatus()
         } catch as err {
             activated := false
-            activateProblem := err.Message
+            activateProblem := this._lang.ErrText(err)
         }
         if (activated && IsObject(this._onApplied)) {
             try this._onApplied.Call()
             catch as err {
                 activated := false
-                activateProblem := err.Message
+                activateProblem := this._lang.ErrText(err)
             }
         }
 

@@ -939,6 +939,31 @@ CaseLanguageSelectorSavesAndAsksRestart() {
 }
 T.Case("★ 화면 언어: 보이고 · 저장하고 · 다시 시작을 묻는다, [기본값으로] 는 건드리지 않는다", "I18N-P2", CaseLanguageSelectorSavesAndAsksRestart)
 
+; 다시 시작할 수 없는 창(OnRestart 없음, 단독 설정 창)은 묻지 않고 다음 실행 때 바뀐다고만 알린다
+CaseLanguageWithoutRestartOnlyNotes() {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    st := SettingsStore(dir . "\settings.ini")
+    st.Load()
+    st.Set("Language", "ko")
+    asked := [], notes := []
+    mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, Composer: "", OnApplied: ""
+        , Notify: (text) => notes.Push(text), Confirm: (body, title) => (asked.Push(body), true) })
+    try {
+        mw.Show(false)
+        mw._langDD.Value := 3                           ; English
+        mw._SaveSettings()
+        T.Equal(st.Get("Language"), "en", "저장하지 않았습니다")
+        T.Equal(asked.Length, 0, "★ 다시 시작할 수 없는데 다시 시작할지 물었습니다")
+        T.Equal(notes.Length, 1)
+        T.Equal(notes[1], mw._lang.Tr("settings.langNextStart"), "다음 실행 때 바뀐다고 알리지 않았습니다")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("다시 시작할 수 없는 창은 언어를 저장하고 다음 실행 때 바뀐다고만 알린다", "I18N-P2", CaseLanguageWithoutRestartOnlyNotes)
+
 ; ★ 질문 창은 이 앱의 보이는 창을 모두 잠그고(자기 자신은 빼고), 잠근 창만 다시 푼다.
 ;   주인 하나만 잠그면 묻는 사이 다른 창으로 옮겼을 때 HTML 편집 창이 풀린 채 남았다.
 CaseQuestionLocksEveryAppWindow() {

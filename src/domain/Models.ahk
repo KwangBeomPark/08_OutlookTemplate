@@ -58,7 +58,9 @@ class RowMapper {
     ; 원본 Map 한 행을 타입 객체로 바꾼다.
     ; 필수 열 누락은 던지고, 선택 열 누락은 기본값을 쓴다.
     ; 스키마에 없는 열은 ExtraColumns 에 보존한다 (손으로 추가한 메모 열 보호).
-    static Hydrate(targetClass, rawMap, sourceFile := "") {
+    ; useLang: 오류 글(위치 "[파일 N행]" 포함)의 언어. 안 주면 한국어.
+    static Hydrate(targetClass, rawMap, sourceFile := "", useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         obj := targetClass()
         obj.ExtraColumns := Map()
         obj.ExtraColumns.CaseSense := "Off"
@@ -74,10 +76,10 @@ class RowMapper {
             raw := hasCol ? ModelUtil.NormalizeToken(rawMap[field.col]) : ""
 
             if (!hasCol && field.required)
-                throw I18n.Err("dom.mdColMissing", this.Where(obj), field.col)
+                throw I18n.Err("dom.mdColMissing", this.Where(obj, ul), field.col)
 
             if (hasCol && field.required && raw = "" && !field.HasProp("derive"))
-                throw I18n.Err("dom.mdColEmpty", this.Where(obj), field.col)
+                throw I18n.Err("dom.mdColEmpty", this.Where(obj, ul), field.col)
 
             value := (raw = "") ? field.default : raw
             ; 비워 둔 칸을 같은 행의 앞선 열로 채우는 스키마 (file_name <- body_id).
@@ -89,7 +91,7 @@ class RowMapper {
                 try {
                     value := (field.transform)(value)
                 } catch as err {
-                    throw I18n.Err("dom.mdColBad", this.Where(obj), field.col, err.Message)
+                    throw I18n.Err("dom.mdColBad", this.Where(obj, ul), field.col, ul.ErrText(err))
                 }
             }
 
@@ -164,14 +166,16 @@ class RowMapper {
     }
 
     ; 표 전체를 변환한다. 행별 오류를 모아 한 번에 보고한다.
-    static HydrateAll(targetClass, table) {
+    ; useLang: 모은 행 오류 글의 언어(Lang). 안 주면 한국어.
+    static HydrateAll(targetClass, table, useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         rows := []
         errors := []
         for raw in table.Rows {
             try {
-                rows.Push(this.Hydrate(targetClass, raw, table.HasProp("Path") ? table.Path : ""))
+                rows.Push(this.Hydrate(targetClass, raw, table.HasProp("Path") ? table.Path : "", ul))
             } catch as err {
-                errors.Push(err.Message)
+                errors.Push(ul.ErrText(err))
             }
         }
         return { Rows: rows, Errors: errors }

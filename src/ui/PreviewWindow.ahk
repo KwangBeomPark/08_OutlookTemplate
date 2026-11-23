@@ -613,7 +613,7 @@ class PreviewWindow {
             FileMove(tmp, path, 1)
         } catch as err {
             try FileDelete(tmp)
-            MsgBox(ui.Tr("prev.csvSaveFailed") . "`n" . err.Message, ui.Tr("prev.csvTitle"), "Icon! Owner" . this._gui.Hwnd)
+            MsgBox(ui.Tr("prev.csvSaveFailed") . "`n" . ui.ErrText(err), ui.Tr("prev.csvTitle"), "Icon! Owner" . this._gui.Hwnd)
             return
         }
         MsgBox(ui.Tr("prev.csvSaved") . "`n" . path, ui.Tr("prev.csvTitle"), "Iconi Owner" . this._gui.Hwnd)

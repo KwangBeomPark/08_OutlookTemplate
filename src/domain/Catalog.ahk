@@ -645,7 +645,7 @@ class Catalog {
                 continue
             }
             spec := ActionRegistry.Get(actName)
-            spec.Validate(mRow, this, res, this.LevelBySeq(mRow.Seq), ul)
+            Catalog.CallValidator(spec, mRow, this, res, this.LevelBySeq(mRow.Seq), ul)
         }
 
         ; [오류 12b] 메뉴 행의 seq 가 menuLevel_current.tsv 에 없다.
@@ -825,6 +825,22 @@ class Catalog {
             hintMsg := ul.Tr("dom.catSuggestHint", suggestion)
         }
         res.AddError(this._Loc(sourceObj, fallbackFile, ul), msg, hintMsg)
+    }
+
+    ; 동작 검증기를 부른다. P2 에서 다섯째 인자(화면 언어)가 생겼지만, 그 전에 ActionRegistry.Register 로
+    ; 네 인자 (row, catalog, result, level) 검증기를 등록한 쪽이 있을 수 있다 - 그런 검증기에 다섯을
+    ; 넘기면 "Too many parameters" 로 검증 전체가 멈춘다. 그래서 다섯으로 부른 뒤 그 오류일 때만
+    ; 넷으로 다시 부른다 (인자 수 오류는 본문이 돌기 전에 나므로 두 번 기록되지 않는다).
+    ; ★ 예전처럼 spec.Validate(...) **메서드로** 부른다 - 함수를 꺼내 .Call 하지 않는다
+    ;   (spec 이 숨은 this 로 들어가야 하고, 꺼내 부르기는 F-072 시험이 막는다).
+    static CallValidator(spec, row, cat, res, level, ul) {
+        try {
+            return spec.Validate(row, cat, res, level, ul)
+        } catch Error as err {
+            if !InStr(err.Message, "Too many parameters")
+                throw err
+        }
+        return spec.Validate(row, cat, res, level)
     }
 
     ; 오류/경고 위치 포맷 도우미 ("[파일명 N행]")

@@ -151,32 +151,59 @@ foreach ($f in $requiredFiles) {
 # Scope grows with each localisation phase (tests\test_i18n.ahk checks the same scope and the
 # string tables themselves: three languages per key, matching {n} placeholders, no duplicates).
 $hangulLiteral = '[ᄀ-ᇿ㄰-㆏가-힯]'
-$stringLiteral = '"(?:[^"`]|`.)*"'
-# Cut an AHK end-of-line comment (whitespace then ';', outside a string) - quoted words inside a
-# comment are not string literals.
+$stringLiteral = '"(?:[^"`]|`.)*"|''(?:[^''`]|`.)*'''
+# Cut an AHK end-of-line comment (whitespace then ';', outside a "..." or '...' string) - quoted words
+# inside a comment are not string literals.
 function Remove-TrailingComment {
     param([string]$Line)
-    $inString = $false
+    $quote = [char]0
     for ($i = 0; $i -lt $Line.Length; $i++) {
         $c = $Line[$i]
         if ($c -eq '`') { $i++; continue }
-        if ($c -eq '"') { $inString = -not $inString; continue }
-        if (-not $inString -and $c -eq ';' -and ($i -eq 0 -or [char]::IsWhiteSpace($Line[$i - 1]))) {
+        if ($quote -ne [char]0) { if ($c -eq $quote) { $quote = [char]0 }; continue }
+        if ($c -eq '"' -or $c -eq "'") { $quote = $c; continue }
+        if ($c -eq ';' -and ($i -eq 0 -or [char]::IsWhiteSpace($Line[$i - 1]))) {
             return $Line.Substring(0, $i)
         }
     }
     return $Line
 }
+# Hangul string literals in AHK source, line by line:
+#   - full-line ';' comments and /* ... */ block comments are skipped;
+#   - a continuation section ( a line starting with '(' right after a line ending in a quote, up to the
+#     line starting with ')' ) is string content - every Hangul line in it is a literal;
+#   - with -HonourKeep: '; i18n-keep' in the COMMENT part of a line, or a '; i18n-keep-begin' ...
+#     '; i18n-keep-end' block, marks text that stays Korean on purpose. A marker inside a string
+#     (it would become part of the text) is reported as an error, not honoured.
 function Get-HangulLiterals {
-    param([string]$Text)
+    param([string]$Text, [switch]$HonourKeep)
     $found = [Collections.Generic.List[string]]::new()
+    $inBlock = $false; $inCont = $false; $keep = $false; $prevCode = ''
     foreach ($line in ($Text -split "`r?`n")) {
-        if ($line.TrimStart().StartsWith(';')) { continue }
-        $line = Remove-TrailingComment -Line $line
-        foreach ($m in [regex]::Matches($line, $stringLiteral)) {
+        $t = $line.Trim()
+        if ($inBlock) { if ($t.Contains('*/')) { $inBlock = $false }; continue }
+        if ($inCont) {
+            if ($t.StartsWith(')')) { $inCont = $false; $prevCode = $t; continue }
+            if ($line -match 'i18n-keep') { $found.Add("i18n-keep marker inside a string: $t") }
+            elseif (-not $keep -and $line -match $hangulLiteral) { $found.Add($t) }
+            continue
+        }
+        if ($t.StartsWith('/*')) { if (-not $t.Contains('*/')) { $inBlock = $true }; continue }
+        if ($t.StartsWith(';')) {
+            if ($HonourKeep -and $t -match '^;\s*i18n-keep-begin') { $keep = $true }
+            elseif ($HonourKeep -and $t -match '^;\s*i18n-keep-end') { $keep = $false }
+            continue
+        }
+        if ($t.StartsWith('(') -and $prevCode -match '["'']\s*$') { $inCont = $true; continue }
+        $code = Remove-TrailingComment -Line $line
+        $comment = $line.Substring($code.Length)
+        if ($code.Trim() -ne '') { $prevCode = $code.TrimEnd() }
+        if ($HonourKeep -and ($keep -or $comment -match 'i18n-keep\b')) { continue }
+        foreach ($m in [regex]::Matches($code, $stringLiteral)) {
             if ($m.Value -match $hangulLiteral) { $found.Add($m.Value) }
         }
     }
+    if ($keep) { $found.Add('i18n-keep-begin without i18n-keep-end') }
     return $found
 }
 function Get-Region {
@@ -211,16 +238,7 @@ foreach ($scope in $localisedScopes) {
 #     beside an error key) is marked: a trailing '; i18n-keep' on its line, or a block between
 #     '; i18n-keep-begin' and '; i18n-keep-end'. Anything else is new untranslated text - put it in a table.
 foreach ($src in @(Get-ChildItem -LiteralPath (Join-Path $repoRoot 'src') -Recurse -Filter '*.ahk' -File | Where-Object { $_.Name -notlike 'Strings*.ahk' })) {
-    $keep = $false
-    $kept = [Collections.Generic.List[string]]::new()
-    foreach ($line in (Get-Content -LiteralPath $src.FullName -Encoding UTF8)) {
-        if ($line -match ';\s*i18n-keep-begin') { $keep = $true; continue }
-        if ($line -match ';\s*i18n-keep-end') { $keep = $false; continue }
-        if ($keep -or $line -match ';\s*i18n-keep\b') { continue }
-        $kept.Add($line)
-    }
-    Assert-Project (-not $keep) ("i18n-keep-begin without i18n-keep-end: " + $src.FullName.Substring($repoRoot.Length + 1))
-    $hits = @(Get-HangulLiterals -Text ($kept -join "`n"))
+    $hits = @(Get-HangulLiterals -Text (Get-Content -Raw -Encoding UTF8 -LiteralPath $src.FullName) -HonourKeep)
     Assert-Project ($hits.Count -eq 0) ("Untranslated Hangul string literal in " + $src.FullName.Substring($repoRoot.Length + 1) + " - move it to src\domain\Strings*.ahk or mark it '; i18n-keep': " + ($hits | Select-Object -First 1))
 }
 foreach ($f in @('src\domain\I18n.ahk', 'src\domain\StringsCore.ahk', 'src\domain\StringsSettings.ahk', 'src\domain\StringsPreview.ahk', 'src\domain\StringsRoot.ahk', 'src\domain\StringsWorkbook.ahk', 'src\domain\StringsData.ahk', 'src\domain\StringsDomain.ahk', 'tests\test_i18n.ahk')) {

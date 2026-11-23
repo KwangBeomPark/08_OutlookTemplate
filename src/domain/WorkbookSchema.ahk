@@ -66,6 +66,18 @@ class WorkbookSchema {
     ]
     ; i18n-keep-end
 
+    ; 화면 글에 넣을 시트 제목. 통합문서의 제목은 "English / 한국어" 두 말이다 - 한국어 화면이면
+    ; 그대로, 아니면 앞의 영어만 쓴다 (영어 · 폴란드어 안내에 한글이 섞이지 않게).
+    static TitleIn(entry, useLang := "") {
+        title := entry.Title
+        if (IsObject(useLang) && HasProp(useLang, "Code") && useLang.Code != "ko") {
+            cut := InStr(title, " / ")
+            if cut
+                return SubStr(title, 1, cut - 1)
+        }
+        return title
+    }
+
     static SheetNames() {
         out := []
         for one in WorkbookSchema.Sheets

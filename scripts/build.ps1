@@ -23,6 +23,7 @@ $dirty = Test-GitWorkingTreeDirty $repoRoot
 if (-not $SkipTests) {
     & (Join-Path $PSScriptRoot 'test_release_safety.ps1')
     & (Join-Path $PSScriptRoot 'test_user_data_backup.ps1')
+    & (Join-Path $PSScriptRoot 'test_hangul_check.ps1')
     $check = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-File', ('"' + (Join-Path $PSScriptRoot 'static-check.ps1') + '"')) -Wait -PassThru -WindowStyle Hidden
     if ($check.ExitCode -ne 0) { throw 'Static checks failed.' }
     # All test writes and GUI fixtures operate on this new isolated copy.

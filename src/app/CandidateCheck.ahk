@@ -59,7 +59,7 @@ class CandidateCheck {
         res := ""
         try {
             cat := Catalog(parts.Levels, parts.Menus, parts.Groups, parts.Bodies)
-            res := cat.Validate()
+            res := cat.Validate(ui)
         } catch as err {
             ; ★ 검증이 **터지는 것**도 "쓸 수 없다" 다. 값이 그 칸에 맞지 않으면
             ;   (enabled 에 글자가 들어간 경우 ParseBool 이 던진다) 여기로 온다.
@@ -67,7 +67,7 @@ class CandidateCheck {
             return ui.Tr("data.candCheckStuck", ui.ErrText(err))
         }
         if (!res.IsValid)
-            return ui.Tr("data.candRefs", res.Report())
+            return ui.Tr("data.candRefs", res.Report(ui))
 
         ; 3) 본문 HTML 이 실제로 있는가. 이것을 안 보면 들여놓기까지 조용히 지나가고
         ;    단축키를 처음 누를 때 실패한다 (Wiring 이 그때 던진다).

@@ -774,6 +774,10 @@ class StringsSettings {
             , "[{1}] 를 누른 뒤 앱을 다시 시작하면 바뀝니다."
             , "Takes effect after [{1}] and an app restart."
             , "Zmiana działa po kliknięciu [{1}] i ponownym uruchomieniu aplikacji."],
+        ["settings.langNextStart"
+            , "화면 언어를 바꿔 저장했습니다. 다음에 앱을 켤 때 바뀝니다."
+            , "The display language was saved. It changes the next time the app starts."
+            , "Zapisano język interfejsu. Zmieni się przy następnym uruchomieniu aplikacji."],
         ["settings.langRestartAsk"
             , "화면 언어를 바꿔 저장했습니다.`n`n지금 앱을 다시 시작할까요? 다시 시작하지 않으면 다음에 켤 때 바뀝니다."
             , "The display language was saved.`n`nRestart the app now? Otherwise it changes the next time the app starts."

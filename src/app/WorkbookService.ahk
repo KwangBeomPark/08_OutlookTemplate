@@ -80,7 +80,7 @@ class WorkbookService {
         try {
             FileMove(from, to, false)
         } catch as err {
-            return { Ok: false, Problem: useLang.Tr("wb.adoptFailed", from, err.Message) }
+            return { Ok: false, Problem: useLang.Tr("wb.adoptFailed", from, useLang.ErrText(err)) }
         }
         if (FileExist(to) = "" || FileExist(from) != "")
             return { Ok: false, Problem: useLang.Tr("wb.adoptUnverified", from, to) }
@@ -146,7 +146,7 @@ class WorkbookService {
         try {
             fp := this._hasher.Sha256(path)
         } catch as err {
-            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailedWhy", err.Message) }
+            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailedWhy", useLang.ErrText(err)) }
         }
         if (Trim(fp) = "")
             return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailed") }
@@ -161,7 +161,7 @@ class WorkbookService {
         try {
             table := this._csv.TableFromRecords(records)
         } catch as err {
-            return { Ok: false, Problem: useLang.Tr("wb.sheetUnreadable", entry.Sheet, entry.Title, useLang.ErrText(err)) }
+            return { Ok: false, Problem: useLang.Tr("wb.sheetUnreadable", entry.Sheet, WorkbookSchema.TitleIn(entry, useLang), useLang.ErrText(err)) }
         }
 
         problem := WorkbookSchema.MissingColumnProblem(entry.Sheet, table.Headers, useLang)
@@ -170,9 +170,9 @@ class WorkbookService {
 
         ; ★ 하이드레이트가 오류에 쓸 자리를 **시트 이름**으로 준다.
         table.Path := entry.Sheet
-        res := RowMapper.HydrateAll(entry.Class, table)
+        res := RowMapper.HydrateAll(entry.Class, table, useLang)
         if (res.Errors.Length > 0) {
-            text := useLang.Tr("wb.sheetHasErrors", entry.Sheet, entry.Title)
+            text := useLang.Tr("wb.sheetHasErrors", entry.Sheet, WorkbookSchema.TitleIn(entry, useLang))
             for msg in res.Errors
                 text .= "`n  - " . msg
             return { Ok: false, Problem: text }

@@ -109,7 +109,7 @@ class NewOutlookAdapter {
             tabCount := Integer(this._settings.Get("CcToBodyTabs"))
             t := this._settings.TimingProfile()
         } catch as cfgErr {
-            this._Fail("Precheck", this._lang.Tr("root.cfgUnreadable", cfgErr.Message), 0, false, cfgErr)
+            this._Fail("Precheck", this._lang.Tr("root.cfgUnreadable", this._lang.ErrText(cfgErr)), 0, false, cfgErr)
         }
         if (Trim(forwardKey) = "")
             this._Fail("Precheck", this._lang.Tr("root.noForwardKey"), 0, false, "")
@@ -197,13 +197,13 @@ class NewOutlookAdapter {
             try {
                 this._clipboard.Restore(session)
             } catch as restoreErr {
-                note .= (note = "" ? "" : " ") . this._lang.Tr("root.restoreFailed", restoreErr.Message)
+                note .= (note = "" ? "" : " ") . this._lang.Tr("root.restoreFailed", this._lang.ErrText(restoreErr))
             }
         }
 
         ; ---- 15. 결과 ----
         if failed {
-            reason := (failure is Error) ? failure.Message : String(failure)
+            reason := (failure is Error) ? this._lang.ErrText(failure) : String(failure)
             this._Fail(stage, reason . (note = "" ? "" : " " . note), composeHwnd, draftLeftOpen, failure)
         }
 

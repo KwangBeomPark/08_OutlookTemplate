@@ -557,6 +557,8 @@ class AppPaths {
     }
 
     ; _snapshots\README.txt 의 내용. 줄바꿈은 `n 이다.
+    ; ★ 이 글은 판별 표식으로 비교된다 - 번역하지 않고, 글 안에 주석 표시도 넣지 않는다.
+    ; i18n-keep-begin
     static SnapshotsReadmeText() {
         text := "
 (
@@ -617,7 +619,7 @@ class AppPaths {
 그 날짜로는 되돌릴 수 없습니다.
 
 ★ presets 아래의 표 이름 폴더(menus, emailGroup ...)는 **이 판에서 쓰지 않습니다.**
-  설정을 고치는 곳이 통합문서 하나가 되면서, "표 하나만 바꿔 받기" 는 통합문서에서  ; i18n-keep
+  설정을 고치는 곳이 통합문서 하나가 되면서, "표 하나만 바꿔 받기" 는 통합문서에서
   시트를 복사해 붙이는 일이 됐습니다. 전에 만들어 두신 파일은 지우지 않았습니다.
 
 
@@ -629,6 +631,7 @@ _asinstalled 폴더는 무엇인가요
 )"
         return text . "`n"
     }
+    ; i18n-keep-end
 
     ; sourceDir 아래 전부를 destDir 로 복사한다. **이미 있는 파일은 건드리지 않는다.**
     ; 복사한 개수를 돌려준다.

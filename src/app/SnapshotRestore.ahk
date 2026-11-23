@@ -152,7 +152,7 @@ class SnapshotRestore {
                 return { Ok: false, Problem: useLang.Tr("wb.snapTableUnreadable", cls.TableName, useLang.ErrText(err)) }
             }
             table.Path := cls.TableName
-            res := RowMapper.HydrateAll(cls, table)
+            res := RowMapper.HydrateAll(cls, table, useLang)
             if (res.Errors.Length > 0) {
                 text := useLang.Tr("wb.snapTableErrors", cls.TableName)
                 for msg in res.Errors

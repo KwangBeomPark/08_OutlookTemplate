@@ -958,4 +958,34 @@ CaseEveryNonForwardActionIsActuallyReached() {
 T.Case("★ 전달이 아닌 동작은 전부 실제로 검사된다", "CAT-ACT",
     CaseEveryNonForwardActionIsActuallyReached)
 
+; ★ P2 이전 모양의 네 인자 검증기도 그대로 불린다 (다섯째 인자 = 화면 언어를 받지 못해도).
+;   다섯을 그냥 넘기면 "Too many parameters" 로 검증 전체가 멈췄다 (P2 리뷰).
+class FourArgValidator {
+    static Calls := 0
+    static Check(row, cat, res, level) {
+        FourArgValidator.Calls += 1
+    }
+}
+CaseOldFourArgValidatorsStillRun() {
+    seen := []
+    ul := Lang("en")
+    ; 등록되는 모양 그대로: spec 의 Validate 를 메서드로 부른다 (spec 이 this 로 들어간다)
+    Catalog.CallValidator({ Validate: (this, row, cat, res, level) => seen.Push(row) }, "r4", 2, 3, 4, ul)
+    T.Equal(seen.Length, 1, "★ 네 인자 검증기가 불리지 않았습니다")
+    T.Equal(seen.Length ? seen[1] : "", "r4", "★ 인자가 밀렸습니다")
+    FourArgValidator.Calls := 0
+    Catalog.CallValidator({ Validate: FourArgValidator.Check }, 1, 2, 3, 4, ul)
+    T.Equal(FourArgValidator.Calls, 1, "★ 메서드 모양의 네 인자 검증기가 한 번 불리지 않았습니다")
+    got := ""
+    Catalog.CallValidator({ Validate: (this, row, cat, res, level, lg) => (got := lg.Code) }, 1, 2, 3, 4, ul)
+    T.Equal(got, "en", "다섯 인자 검증기가 화면 언어를 받지 못했습니다")
+    ; 내장 검증기(Bind 된 것)는 지금처럼 다섯을 받는다 - 위 시험들(CAT-ACT)이 실제 검증으로 본다
+    ; 검증기 안에서 난 다른 오류는 삼키지 않는다
+    T.Throws(() => Catalog.CallValidator({ Validate: ValidatorThatFails }, 1, 2, 3, 4, ul), "validator broke")
+}
+ValidatorThatFails(this, row, cat, res, level, lg) {
+    throw ValueError("validator broke")
+}
+T.Case("★ 네 인자 동작 검증기도 다섯째 인자 없이 불린다", "CAT-ACT", CaseOldFourArgValidatorsStillRun)
+
 ExitApp T.Summary()

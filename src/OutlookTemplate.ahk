@@ -252,7 +252,11 @@ EnsureDataDir() {
             ;                   AHK 기본 오류 창이 뜨고 앱이 선다.
             ;   어느 쪽이든 사용자는 **무엇을 하면 되는지 위에서 이미 읽었다.**
             ;   그 안내가 pending 파일 자리와 순서까지 말한다.
-            throw I18n.Err("root.recoverFailed")
+            ; 트레이 길에서는 이 오류를 AHK 기본 오류 창이 Message 그대로 보인다 - 그래서 Message 도
+            ; 화면 언어로 둔다 (I18n.Err 의 Message 는 한국어다).
+            stop := I18n.Err("root.recoverFailed")
+            stop.Message := AppLang.Tr("root.recoverFailed")
+            throw stop
         }
         if res.Recovered {
             MsgBox(AppLang.Tr("root.recovered", res.Written.Length),
@@ -471,9 +475,9 @@ BuildEngine() {
     repo := Repository(AppDataDir, "", AppLang)
     cat := repo.Load()
 
-    res := cat.Validate()
+    res := cat.Validate(AppLang)
     if !res.IsValid {
-        failure := I18n.Err("root.validationFailed", res.Report())
+        failure := I18n.Err("root.validationFailed", res.Report(AppLang))
         failure.Repo := repo          ; 고칠 수 있도록 설정 화면에 넘긴다
         throw failure
     }
@@ -555,9 +559,10 @@ ShowStandaloneManager() {
         AppLang := ResolveAppLang(settings, dataDir)
         repo := Repository(dataDir, "", AppLang)
         repo.Load()
+        ; ★ 단독 설정 창(--manager)에는 OnRestart 를 주지 않는다: Reload 는 명령줄 인자를 넘기지
+        ;   않아서 --manager 없이(트레이 · 단축키가 있는 일반 모드로) 다시 뜬다. 언어는 다음 실행 때 바뀐다.
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
-            , OnRestart: (*) => RestartApp()
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as err {
         MsgBox(AppLang.Tr("root.managerFailed", AppLang.ErrText(err)), AppName, "Icon!")
@@ -705,7 +710,7 @@ OpenReleasesPage() {
         shell := (Engine != 0) ? Engine.Shell : ShellRunner(ConfirmRunCommand)
         shell.OpenUrl(url)
     } catch as err {
-        MsgBox(AppLang.Tr("root.openPageFailed", err.Message, url),
+        MsgBox(AppLang.Tr("root.openPageFailed", AppLang.ErrText(err), url),
             AppName, "Icon!")
     }
 }
@@ -741,7 +746,7 @@ ShowUpdateWindow() {
         }
         UpdateWin.Show()
     } catch as err {
-        MsgBox(AppLang.Tr("root.updateWinFailed", err.Message), AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.updateWinFailed", AppLang.ErrText(err)), AppName, "Icon!")
     }
 }
 
@@ -840,7 +845,7 @@ ToggleAutoStart() {
         ToolTip(nowOn ? AppLang.Tr("root.autostartOn") : AppLang.Tr("root.autostartOff"))
         SetTimer(() => ToolTip(), -2000)
     } catch as err {
-        MsgBox(AppLang.Tr("root.autostartFailed", err.Message), AppName, "Icon!")
+        MsgBox(AppLang.Tr("root.autostartFailed", AppLang.ErrText(err)), AppName, "Icon!")
     }
 }
 

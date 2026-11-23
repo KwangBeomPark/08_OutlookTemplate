@@ -304,10 +304,11 @@ T.Case("★ 단축키가 없어도 앱이 살아 있다", "F-162", CaseStaysAliv
 
 CaseBuildValidatesBeforeHotkeyOwner() {
     body := FuncBody("BuildEngine")
-    T.Contains(body, "Validate()",
+    ; (P2 부터 Validate(AppLang) - 화면 언어를 넘긴다. 인자가 있든 없든 검증 호출이면 된다)
+    T.True(RegExMatch(body, "\.Validate\(") > 0,
         "검증 없이 엔진을 켭니다. 깨진 설정으로 Outlook 에 키를 보낼 수 있습니다")
 
-    iValidate := InStr(body, "Validate()")
+    iValidate := RegExMatch(body, "\.Validate\(")
     iPresenter := InStr(body, "MenuPresenter(")
     T.True(iValidate > 0 && iPresenter > iValidate,
         "★ 설정 검증보다 단축키 주인(MenuPresenter)을 먼저 만듭니다")
@@ -917,14 +918,14 @@ CaseAppLangReachesTrayAndWindow() {
     }
     T.Equal(mgrCalls, 3, "SettingsWindow 생성이 세 곳이 아닙니다")
     T.Equal(withLang, mgrCalls, "★ 설정 창에 화면 언어를 넘기지 않는 생성이 있습니다")
-    ; 화면 언어를 바꾼 뒤 [예] = 다시 시작: 세 곳 모두 OnRestart 를 주고, RestartApp 은 뮤텍스를 놓은 **뒤** Reload 한다
-    withRestart := 0, pos := 1
-    while RegExMatch(srcAll, "s)SettingsWindow\(\{(.*?)\}\)", &mm, pos) {
-        if InStr(mm[1], "OnRestart: (*) => RestartApp()")
-            withRestart += 1
-        pos := mm.Pos + mm.Len
-    }
-    T.Equal(withRestart, mgrCalls, "★ 다시 시작 콜백을 받지 않는 설정 창 생성이 있습니다")
+    ; 화면 언어를 바꾼 뒤 [예] = 다시 시작: 일반 모드의 두 곳(엔진 조립 · 시작 실패)은 OnRestart 를 주고,
+    ; ★ 단독 설정 창(--manager)은 주지 않는다 - Reload 는 명령줄 인자를 넘기지 않아 일반 모드로 다시 뜬다.
+    T.Contains(StripCommentLines(FuncBody("BuildEngine")), "OnRestart: (*) => RestartApp()"
+        , "★ 설정 창(엔진)에 다시 시작 콜백이 없습니다")
+    T.Contains(StripCommentLines(FuncBody("ShowStartupFailure")), "OnRestart: (*) => RestartApp()"
+        , "★ 시작 실패 때 설정 창에 다시 시작 콜백이 없습니다")
+    T.False(InStr(StripCommentLines(FuncBody("ShowStandaloneManager")), "OnRestart") > 0
+        , "★ 단독 설정 창(--manager)이 다시 시작합니다 - 인자 없이 일반 모드로 뜹니다")
     rb := StripCommentLines(FuncBody("RestartApp"))
     T.True(InStr(rb, "CloseHandle") > 0 && InStr(rb, "Reload()") > InStr(rb, "CloseHandle")
         , "★ RestartApp 이 뮤텍스를 놓기 전에 Reload 합니다 (새 인스턴스가 '이미 실행 중' 으로 꺼집니다)")
