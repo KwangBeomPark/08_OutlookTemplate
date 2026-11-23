@@ -2,7 +2,9 @@
 
 All notable changes to Outlook Template are documented here.
 
-## 다음 판 — 아직 내지 않음
+## 1.5.0 — 화면 언어: 한국어 · English · Polski
+
+릴리즈 노트: [docs/release-notes/v1.5.0.md](docs/release-notes/v1.5.0.md)
 
 - **화면 언어: 한국어 · English · Polski.** 설정 화면 [일반] 탭 아래의 **화면 언어** 칸에서 고르고 [설정 저장] 을 누르면, 지금 다시 시작할지 묻습니다. 기본값은 `자동` (Windows 언어를 따름)입니다. 트레이 메뉴 · 정보/업데이트 창 · 설정 창 · 전달 미리보기 창과 시작 · 검증 · 엑셀 · 되돌리기 · 업데이트 안내와 오류 글이 모두 고른 언어로 나옵니다.
   - 드물고 기술적인 오류 글은 폴란드어 대신 **영어**로 나올 수 있습니다 (한국어로는 나오지 않습니다).
