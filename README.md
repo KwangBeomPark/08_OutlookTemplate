@@ -24,13 +24,13 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Opens Forward on the selected mail and fills the resolved `To` recipients, deduplicated `CC` recipients, and the rich HTML body. Subject and Bcc are left as Outlook made them; send keys are never pressed.
    - Classic Outlook is not supported.
 3. **Settings in One Excel Workbook (`UserSetting\AppSetting.xlsx`)**:
-   - Menus, recipient groups, and the body index are sheets in one workbook. In the settings window press **[엑셀에서 편집하기]** (Edit in Excel), edit and save, close Excel, then press **[엑셀에서 읽어오기]** (Import from Excel).
+   - Menus, recipient groups, and the body index are sheets in one workbook. In the settings window press **Edit in Excel**, edit and save, close Excel, then press **Import from Excel**.
    - Everything is validated, and every change is shown *before* it is adopted. If anything is wrong, nothing changes — the error names the sheet and row.
    - Cells are pre-formatted as text so `1-2` and leading zeros survive; columns you add are kept; formulas are refused.
    - The four tables are replaced together. If that is interrupted, the app finishes the job on the next start before it uses the settings.
-   - **Automatic backup & restore** (이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기, in the 일반/General tab): a copy is taken automatically before every change (the last 10 are kept); pick one and see what it reverts before adopting it.
+   - **Automatic backup & restore** (**Restore earlier menu layout, recipient groups and email bodies**, on the **General** tab): a copy is taken automatically before every change (the last 10 are kept); pick one and see what it reverts before adopting it.
    - **HTML Bodies** are edited in the app: built-in editor, browser preview, and one-click import of formatting copied from Outlook (or plain text copied from anywhere); missing body files can be created empty during the Excel import.
-   - **Step-by-step forwarding timing**: the settings window's 일반 (General) tab lists the macro in the order it runs (open forward → To → Cc → body → clipboard), one row per step with the key it presses and its own wait time, so you only adjust the step that misbehaves.
+   - **Step-by-step forwarding timing**: the settings window's **General** tab lists the macro in the order it runs (open forward → To → Cc → body → clipboard), one row per step with the key it presses and its own wait time, so you only adjust the step that misbehaves.
 4. **Action Types**:
    - `forward`: forward draft with recipients and body.
    - `pastesnippet`: pastes a rich HTML snippet at the cursor.
@@ -46,9 +46,14 @@ In routine administration, people retype the same recipient lists, forget mandat
    - Updates come from this repository's GitHub releases. It is public, so there is no token and nothing to configure. A downloaded installer is checked for size, SHA-256 and Authenticode, in that order, and is not installed if any of them fails.
    - The downloaded installer must be signed by the **same publisher as the running app**. The app stores no certificate thumbprint; a publisher change stops automatic updates until a release is installed by hand.
    - Checking is quiet and deferred; installing is always your choice. `UserSetting` is never written to by an update.
-   - The tray menu's **[ℹ 정보 · 업데이트]** (About & Update) window shows the version, how to use the hotkey, which menu group each Z press opens in your settings, and the settings folder; below that, the update status, **Check now**, **Download and install**, **Open releases page**, and one checkbox: **check once a day**. Check now works even when the daily check is off.
+   - The tray menu's **ℹ About · Updates** window shows the version, how to use the hotkey, which menu group each Z press opens in your settings, and the settings folder; below that, the update status, **Check now**, **Download and install**, **Open releases page**, and one checkbox: **check once a day**. Check now works even when the daily check is off.
    - On first run the app asks once whether to check for new versions (it never asks again, whatever the answer). When a new version exists only the tray label changes; no window pops up.
    - Installing closes the app, runs the installer with a progress bar only, and **starts the app again** afterwards. If the settings window is open you are asked to close it first. An update leaves your autostart setting as it was.
+8. **Display language: English, Korean, Polish**:
+   - Settings window → **General** tab → **Language** → *Automatic (Windows)*, 한국어, English or Polski → **Save settings**. The app asks whether to restart; the new language shows after the restart.
+   - On a first install the language chosen in the installer becomes the app's language. An upgrade keeps your current setting.
+   - A few rare technical messages show in **English** in the Polish interface.
+   - Not translated: Excel sheet and column names, stored action names (`forward` etc.), input speeds (Fast · Balanced · Safe · Custom) and key names (`Ctrl + F`).
 
 ---
 
@@ -59,6 +64,7 @@ In routine administration, people retype the same recipient lists, forget mandat
 - **Official Release Installer**: `App08_OutlookTemplate-Setup_v<version>.exe`, available on the [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) tab along with `build-manifest.json` and `SHA256SUMS.txt`. The installer and the app are code-signed.
 - **Zero-Admin Installation**: installs to `%LOCALAPPDATA%\Programs\OutlookTemplate` with desktop and start menu shortcuts.
 - **Data Protection**: your settings, workbook, and bodies are preserved during updates.
+- **Step-by-step guide**: [docs/INSTALL.md](docs/INSTALL.md) — download, language, first setup, changing the language, updates and uninstalling.
 
 ---
 

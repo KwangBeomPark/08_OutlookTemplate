@@ -32,7 +32,9 @@ if (-not $SkipTests) {
     New-Item -ItemType Directory -Path $quality | Out-Null
     # docs is copied because the schema fixture tables under docs\schema-examples are test
     # fixtures for test_csvstore / test_models, and SPEC.md is the data-contract reference.
-    foreach ($name in @('src', 'tests', 'templates', 'assets', 'docs', 'VERSION')) {
+    # installer is copied because test_i18n checks the settings.ini a first install writes
+    # (setup.iss WriteFirstRunLanguage) against what the app reads.
+    foreach ($name in @('src', 'tests', 'templates', 'assets', 'docs', 'installer', 'VERSION')) {
         Copy-Item -LiteralPath (Join-Path $repoRoot $name) -Destination (Join-Path $quality $name) -Recurse
     }
     # The test list is DISCOVERED, never written down here.

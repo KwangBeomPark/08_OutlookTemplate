@@ -12,7 +12,7 @@
 
 W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo pominąć ważne osoby w DW albo skopiować niewłaściwą treść. Program pozwala wcześniej zdefiniować odbiorców Do, DW oraz sformatowane treści HTML. Jednym skrótem (`Win + Shift + Z`) przygotowuje w **New Outlook** szkic przekazania zaznaczonej wiadomości z właściwymi odbiorcami i treścią. **Program nigdy nie wysyła poczty — sprawdzasz szkic i sam klikasz Wyślij.**
 
-> Interfejs programu jest obecnie w języku **koreańskim**. Nazwy przycisków podano tak, jak wyglądają na ekranie, z polskim objaśnieniem.
+> Interfejs programu jest dostępny po **polsku**, angielsku i koreańsku (zob. punkt 8). Nazwy przycisków podano tak, jak wyglądają w polskim interfejsie. Instrukcja instalacji krok po kroku: [docs/INSTALL.pl.md](docs/INSTALL.pl.md).
 
 ## ⚡ Główne funkcje
 
@@ -24,13 +24,13 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Otwiera przekazanie zaznaczonej wiadomości i uzupełnia odbiorców `Do`, deduplikowanych odbiorców `DW` oraz treść HTML. Temat i UDW pozostają bez zmian; klawisze wysyłania nigdy nie są naciskane.
    - Klasyczny Outlook nie jest obsługiwany.
 3. **Ustawienia w jednym skoroszycie Excela (`UserSetting\AppSetting.xlsx`)**:
-   - Menu, grupy odbiorców i indeks treści to arkusze jednego skoroszytu. W oknie ustawień kliknij **[엑셀에서 편집하기]** (Edytuj w Excelu), wprowadź zmiany i zapisz, zamknij Excela, a potem kliknij **[엑셀에서 읽어오기]** (Wczytaj z Excela).
+   - Menu, grupy odbiorców i indeks treści to arkusze jednego skoroszytu. W oknie ustawień kliknij **Edytuj w Excelu**, wprowadź zmiany i zapisz, zamknij Excela, a potem kliknij **Importuj z Excela**.
    - Wszystko jest sprawdzane, a każda zmiana pokazywana *przed* zatwierdzeniem. Jeśli coś jest nie tak, nic się nie zmienia — komunikat wskazuje arkusz i wiersz.
    - Komórki mają format tekstowy, więc `1-2` i zera wiodące nie giną; dodane kolumny są zachowywane; formuły są odrzucane.
    - Cztery tabele są podmieniane razem. Jeśli zostanie to przerwane, program dokończy zmianę przy następnym uruchomieniu, zanim użyje ustawień.
-   - **Automatyczna kopia i przywracanie** (이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기, w zakładce 일반/Ogólne): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
+   - **Automatyczna kopia i przywracanie** (**Przywróć wcześniejszy układ menu, grupy odbiorców i treści e-maili**, na karcie **Ogólne**): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
    - **Treści HTML** edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i import formatowania skopiowanego z Outlooka (lub zwykłego tekstu skopiowanego z dowolnego miejsca) jednym kliknięciem; brakujące pliki treści można utworzyć jako puste podczas importu z Excela.
-   - **Przekazywanie krok po kroku**: zakładka 일반 (Ogólne) w oknie ustawień pokazuje makro w kolejności działania (otwarcie przekazania → Do → DW → treść → schowek), jeden wiersz na krok z naciskanym klawiszem i własnym czasem oczekiwania — poprawia się tylko krok, który zawodzi.
+   - **Przekazywanie krok po kroku**: karta **Ogólne** w oknie ustawień pokazuje makro w kolejności działania (otwarcie przekazania → Do → DW → treść → schowek), jeden wiersz na krok z naciskanym klawiszem i własnym czasem oczekiwania — poprawia się tylko krok, który zawodzi.
 4. **Typy akcji**:
    - `forward`: szkic przekazania z odbiorcami i treścią.
    - `pastesnippet`: wkleja sformatowany fragment HTML w miejscu kursora.
@@ -46,9 +46,14 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Aktualizacje pochodzą z wydań GitHub tego repozytorium. Jest publiczne, więc nie potrzeba tokenu ani żadnej konfiguracji. Pobrany instalator jest sprawdzany kolejno: rozmiar, SHA-256, podpis Authenticode — i nie zostanie zainstalowany, jeśli którykolwiek test zawiedzie.
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. Program nie przechowuje odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.
    - Sprawdzanie przebiega w tle i z opóźnieniem, a instalację zawsze wybiera użytkownik. Aktualizacja nie zapisuje niczego w `UserSetting`.
-   - Okno **[ℹ 정보 · 업데이트]** (Informacje i aktualizacja) w menu zasobnika pokazuje wersję, sposób użycia skrótu, którą grupę menu otwiera każde naciśnięcie Z w Twoich ustawieniach oraz folder ustawień; poniżej stan aktualizacji, przyciski **Sprawdź teraz**, **Pobierz i zainstaluj**, **Otwórz stronę wydań** i jedno pole wyboru: **sprawdzaj raz dziennie**. „Sprawdź teraz” działa także wtedy, gdy codzienne sprawdzanie jest wyłączone.
+   - Okno **ℹ Informacje · Aktualizacje** w menu zasobnika pokazuje wersję, sposób użycia skrótu, którą grupę menu otwiera każde naciśnięcie Z w Twoich ustawieniach oraz folder ustawień; poniżej stan aktualizacji, przyciski **Sprawdź teraz**, **Pobierz i zainstaluj**, **Otwórz stronę wydań** i jedno pole wyboru: **sprawdzaj raz dziennie**. „Sprawdź teraz” działa także wtedy, gdy codzienne sprawdzanie jest wyłączone.
    - Przy pierwszym uruchomieniu program raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
    - Instalacja zamyka program, uruchamia instalator z samym paskiem postępu i **ponownie uruchamia program**. Jeśli okno ustawień jest otwarte, program poprosi o jego zamknięcie. Aktualizacja nie zmienia ustawienia autostartu.
+8. **Język interfejsu: polski, angielski, koreański**:
+   - Okno ustawień → karta **Ogólne** → **Język (Language)** → *Automatycznie (Windows)*, 한국어, English lub Polski → **Zapisz ustawienia**. Program zapyta, czy uruchomić się ponownie; nowy język pojawi się po ponownym uruchomieniu.
+   - Przy pierwszej instalacji językiem programu staje się język wybrany w instalatorze. Aktualizacja zachowuje bieżące ustawienie.
+   - Kilka rzadkich komunikatów technicznych wyświetla się w polskim interfejsie **po angielsku**.
+   - Nie są tłumaczone: nazwy arkuszy i kolumn w skoroszycie Excela, zapisane nazwy akcji (`forward` itd.), szybkości wprowadzania (Fast · Balanced · Safe · Custom) i nazwy klawiszy (`Ctrl + F`).
 
 ---
 
@@ -59,6 +64,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
 - **Oficjalny instalator**: `App08_OutlookTemplate-Setup_v<version>.exe`, dostępny w zakładce [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) wraz z `build-manifest.json` i `SHA256SUMS.txt`. Instalator i program są podpisane cyfrowo.
 - **Instalacja bez praw administratora**: instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate` i tworzy skróty na pulpicie oraz w menu Start.
 - **Ochrona danych**: aktualizacja zachowuje ustawienia, skoroszyt i treści.
+- **Instrukcja krok po kroku**: [docs/INSTALL.pl.md](docs/INSTALL.pl.md) — pobieranie, wybór języka, pierwsze ustawienia, zmiana języka, aktualizacje i odinstalowanie.
 
 ---
 

@@ -45,15 +45,29 @@ UsePreviousAppDir=yes
 VersionInfoVersion={#MyAppVersion}
 VersionInfoProductVersion={#MyAppVersion}
 
+; The setup language is chosen in the first dialog (it starts on the Windows display language).
+; On a FIRST install it also becomes the app's display language - see WriteFirstRunLanguage.
 [Languages]
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
+
+[CustomMessages]
+korean.StartupGroup=시작 옵션:
+english.StartupGroup=Startup:
+polish.StartupGroup=Uruchamianie:
+korean.StartupTask=Windows 시작 시 자동 실행 (처음 설치할 때만 - 이후에는 트레이 메뉴에서 바꿉니다)
+english.StartupTask=Run at Windows startup (first install only - later, change it from the tray menu)
+polish.StartupTask=Uruchamiaj przy starcie systemu Windows (tylko przy pierwszej instalacji - później zmienisz to w menu w zasobniku)
+korean.StillInUse=Outlook Template 이 아직 실행 중이거나 바꿀 수 없습니다. Outlook Template 을 닫고 다시 시도하세요. UserSetting 의 사용자 자료는 그대로 있습니다.
+english.StillInUse=Outlook Template is still in use or cannot be replaced. Close Outlook Template and retry. Your user data in UserSetting has been preserved.
+polish.StillInUse=Outlook Template nadal działa lub nie można go zastąpić. Zamknij Outlook Template i spróbuj ponownie. Twoje dane w folderze UserSetting zostały zachowane.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 ; startupicon only decides a FIRST install. On an upgrade the app's own tray toggle
 ; owns the startup shortcut, so the existing state is kept (see WantStartupShortcut).
-Name: "startupicon"; Description: "Windows 시작 시 자동 실행 - 처음 설치할 때만, 이후에는 트레이 메뉴에서 (Run at Windows startup - first install only; later from the tray menu)"; GroupDescription: "시작 옵션 (Startup):"
+Name: "startupicon"; Description: "{cm:StartupTask}"; GroupDescription: "{cm:StartupGroup}"
 
 [Files]
 ; Main application executable
@@ -192,6 +206,45 @@ begin
       Sleep(250);
     end;
     if not Ready then
-      RaiseException('Outlook Template is still in use or cannot be replaced. Close Outlook Template and retry. Your user data in UserSetting has been preserved.');
+      RaiseException(CustomMessage('StillInUse'));
   end;
+end;
+
+{ The app's display language code for the setup language chosen in the first dialog. }
+function AppLanguageCode: String;
+begin
+  if ActiveLanguage = 'polish' then
+    Result := 'pl'
+  else if ActiveLanguage = 'english' then
+    Result := 'en'
+  else
+    Result := 'ko';
+end;
+
+{ FIRST install only: the language picked for setup becomes the app's display language, so a
+  Polish user who installs in Polish starts the app in Polish. It is written as the one line the
+  app reads early (SettingsStore.PeekLanguage): [General] Language=xx in UserSetting\settings.ini.
+  Never on an upgrade (the in-app updater runs setup silently - the user's own choice, or the
+  "auto" of an older settings.ini, must stay), and never over an existing settings.ini (a
+  reinstall keeps UserSetting, which uninstall never removes). The app adds the other keys
+  with their defaults the first time settings are saved. ASCII only, so no encoding question. }
+procedure WriteFirstRunLanguage;
+var
+  Dir, Path: String;
+begin
+  if WasInstalled then
+    Exit;
+  Dir := ExpandConstant('{app}\UserSetting');
+  Path := Dir + '\settings.ini';
+  if FileExists(Path) then
+    Exit;
+  if not DirExists(Dir) then
+    ForceDirectories(Dir);
+  SaveStringToFile(Path, '[General]' + #13#10 + 'Language=' + AppLanguageCode + #13#10, False);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    WriteFirstRunLanguage;
 end;

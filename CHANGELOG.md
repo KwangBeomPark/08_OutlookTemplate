@@ -8,6 +8,8 @@ All notable changes to Outlook Template are documented here.
   - 드물고 기술적인 오류 글은 폴란드어 대신 **영어**로 나올 수 있습니다 (한국어로는 나오지 않습니다).
   - 바꾸지 않는 것: 엑셀 통합문서의 시트 · 열 이름과 ReadMe 시트, 동작 이름의 저장 값(`forward` 등), 입력 속도 값(Fast · Balanced · Safe · Custom), 키 이름(`Ctrl + F`), 자동 백업 폴더의 README.
   - 단독으로 연 설정 화면에서 언어를 바꾸면, 다음에 앱을 켤 때 바뀝니다.
+- **설치 프로그램도 세 언어(한국어 · English · Polski)입니다.** 처음 설치할 때 고른 설치 언어가 앱의 화면 언어가 됩니다. 업그레이드(앱 안 업데이트 포함)는 지금 언어 설정을 바꾸지 않습니다.
+- 단계별 설치 안내를 더했습니다: `docs/INSTALL.md` (English) · `docs/INSTALL.ko.md` · `docs/INSTALL.pl.md`. README 세 개도 지금 화면 이름으로 고쳤습니다.
 - 전달 미리보기 창의 [검증 보기] 버튼은 짧아졌고, 오류 · 경고 개수는 위 요약 줄에 나옵니다.
 
 ## 1.4.4 — 빈 본문 자동 생성 · 글자만 붙여넣기 · 파일 이름 자동 채움

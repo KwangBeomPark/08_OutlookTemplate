@@ -410,6 +410,42 @@ CasePeekLanguage() {
 }
 T.Case("★ settings.ini 의 Language 만 먼저 읽는다 - 없거나 깨져도 auto", "F-232", CasePeekLanguage)
 
+; ★ 설치 파일이 처음 설치 때 쓰는 그대로의 settings.ini (installer\setup.iss WriteFirstRunLanguage):
+;   CRLF, BOM 없는 ASCII, [General] Language= 한 줄. 앱이 그 언어로 시작하고, 다른 값은 기본값이며,
+;   [설정 저장] 한 번으로 나머지 키가 채워지고 Language 는 그대로다.
+CaseInstallerWrittenSettingsIni() {
+    iss := FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8")
+    T.True(InStr(iss, "'[General]' + #13#10 + 'Language=' + AppLanguageCode + #13#10") > 0
+        , "★ 설치 파일이 쓰는 settings.ini 모양이 바뀌었습니다 - 이 시험의 글도 같이 고치세요")
+    for code in ["ko", "en", "pl"] {
+        dir := T.TempDir()
+        path := dir . "\settings.ini"
+        T.WriteRawBytes(path, StrBufBytes("[General]`r`nLanguage=" . code . "`r`n"))
+        T.Equal(SettingsStore.PeekLanguage(path), code, "★ 설치 파일이 쓴 언어를 읽지 못합니다: " . code)
+        st := SettingsStore(path)
+        st.Load()
+        T.Equal(st.Get("Language"), code)
+        T.Equal(st.Get("TimingPreset"), "Balanced", "다른 값이 기본값이 아닙니다")
+        T.Equal(st.Warnings.Length, 0, "설치 파일이 쓴 파일에 경고가 납니다")
+        st.Save()
+        again := SettingsStore(path)
+        again.Load()
+        T.Equal(again.Get("Language"), code, "★ 저장 한 번에 설치 때 고른 언어가 사라졌습니다")
+    }
+    ; 설치 언어 이름 -> 앱 언어 코드 (setup.iss [Languages] 의 이름과 맞아야 한다)
+    for name in ["korean", "english", "polish"]
+        T.True(InStr(iss, 'Name: "' . name . '"') > 0, name . " 이 설치 언어에 없습니다")
+    T.True(InStr(iss, "ActiveLanguage = 'polish'") && InStr(iss, "ActiveLanguage = 'english'"), "설치 언어 -> 앱 언어 대응이 빠졌습니다")
+    T.True(InStr(iss, "if WasInstalled then") && InStr(iss, "if FileExists(Path) then"), "★ 업그레이드 · 기존 settings.ini 를 덮어쓰지 않는 조건이 빠졌습니다")
+}
+StrBufBytes(text) {
+    out := []
+    loop parse text
+        out.Push(Ord(A_LoopField))
+    return out
+}
+T.Case("★ 설치 파일이 처음 설치 때 쓰는 settings.ini 로 그 언어로 시작한다", "I18N-P3", CaseInstallerWrittenSettingsIni)
+
 CaseLanguageSchema() {
     spec := SettingsStore.SpecFor("Language")
     T.True(IsObject(spec), "스키마에 Language 가 없습니다")
