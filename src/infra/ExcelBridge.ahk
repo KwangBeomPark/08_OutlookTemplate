@@ -112,15 +112,10 @@ class ExcelBridge {
     ; ------------------------------------------------------------------------------
     ReadSheets(path, wantedSheets) {
         if (FileExist(path) = "")
-            throw Error("통합문서가 없습니다: " . path)
+            throw I18n.Err("wb.noWorkbook", path)
 
-        if ExcelBridge.InUse(path) {
-            throw Error("통합문서가 지금 엑셀에서 열려 있습니다." . "`n`n"
-                . "    " . path . "`n`n"
-                . "엑셀에서 **저장하고 닫은 뒤** 다시 눌러 주세요."
-                . " 저장하지 않은 수정은 파일에 들어 있지 않으므로,"
-                . " 닫지 않고 읽으면 고치신 것이 빠집니다.")
-        }
+        if ExcelBridge.InUse(path)
+            throw I18n.Err("wb.openInExcel", path)
 
         app := this._NewExcel()
         book := ""
@@ -143,9 +138,9 @@ class ExcelBridge {
     ; 통합문서에 실제로 있는 시트 이름들. 무엇이 빠졌는지 알려 주려면 필요하다.
     SheetNames(path) {
         if (FileExist(path) = "")
-            throw Error("통합문서가 없습니다: " . path)
+            throw I18n.Err("wb.noWorkbook", path)
         if ExcelBridge.InUse(path)
-            throw Error("통합문서가 지금 엑셀에서 열려 있습니다. 저장하고 닫아 주세요.")
+            throw I18n.Err("wb.openInExcelShort")
 
         app := this._NewExcel()
         book := ""
@@ -187,13 +182,11 @@ class ExcelBridge {
     ; ------------------------------------------------------------------------------
     CreateWorkbook(path, spec) {
         if (Trim(String(path)) = "")
-            throw Error("통합문서를 만들 경로가 없습니다.")
+            throw I18n.Err("wb.noCreatePath")
         if !IsObject(spec) || !spec.HasProp("Sheets") || !(spec.Sheets is Array)
-            throw Error("통합문서 설계가 없습니다.")
-        if (FileExist(path) != "" && ExcelBridge.InUse(path)) {
-            throw Error("그 통합문서가 지금 엑셀에서 열려 있습니다." . "`n`n"
-                . "    " . path . "`n`n" . "엑셀에서 닫은 뒤 다시 눌러 주세요.")
-        }
+            throw Error("The workbook spec is missing.")
+        if (FileExist(path) != "" && ExcelBridge.InUse(path))
+            throw I18n.Err("wb.createOpenInExcel", path)
 
         app := this._NewExcel()
         book := ""
@@ -213,8 +206,7 @@ class ExcelBridge {
             book.SaveAs(path, ExcelBridge.XlOpenXMLWorkbook)
         } catch as err {
             this._TearDown(app, book)
-            throw Error("통합문서를 만들지 못했습니다." . "`n`n"
-                . "    " . path . "`n`n" . "원래 오류: " . err.Message)
+            throw I18n.Err("wb.createFailed", path, err.Message)
         }
         this._TearDown(app, book)
         return path
@@ -278,7 +270,7 @@ class ExcelBridge {
     _WriteDataSheet(book, one) {
         headers := one.Headers
         if !(headers is Array) || headers.Length = 0
-            throw Error(String(one.Name) . " 시트에 머리글이 없습니다.")
+            throw Error("Sheet has no headers: " . String(one.Name))
 
         sheet := book.Sheets.Add(, book.Sheets.Item(book.Sheets.Count))
         sheet.Name := one.Name
@@ -475,13 +467,10 @@ class ExcelBridge {
         } catch as err {
             ; ★ "엑셀이 안 깔렸습니다" 로 단정하지 않는다. 등록이 깨졌거나 설치가
             ;   망가진 경우도 같은 실패로 온다. 사실만 말한다.
-            throw Error("엑셀을 시작할 수 없습니다." . "`n`n"
-                . "엑셀이 설치되어 있는지, 그리고 다른 프로그램이 엑셀을 자동으로"
-                . " 여는 것을 회사 정책이 막고 있지 않은지 확인해 주세요." . "`n`n"
-                . "원래 오류: " . err.Message)
+            throw I18n.Err("wb.excelStartFailed", err.Message)
         }
         if !IsObject(app)
-            throw Error("엑셀을 시작할 수 없습니다. 엑셀이 응답하지 않았습니다.")
+            throw I18n.Err("wb.excelNoResponse")
 
         ; 보이지 않게, 묻지 않게, 매크로는 끄고.
         try app.Visible := false
@@ -500,14 +489,10 @@ class ExcelBridge {
         } catch as err {
             ; 암호 · 손상 · 보호된 보기 · 권한이 전부 여기로 온다. 분류를 지어내지
             ; 않고 원래 오류를 그대로 전한다 - 사람이 그걸 보고 판단한다.
-            throw Error("통합문서를 열지 못했습니다." . "`n`n"
-                . "    " . path . "`n`n"
-                . "암호가 걸렸거나, 파일이 손상됐거나, 엑셀이 [보호된 보기] 로"
-                . " 열려고 하는 경우입니다." . "`n`n"
-                . "원래 오류: " . err.Message)
+            throw I18n.Err("wb.openFailed", path, err.Message)
         }
         if !IsObject(book)
-            throw Error("통합문서를 열지 못했습니다: " . path)
+            throw I18n.Err("wb.openFailedShort", path)
         return book
     }
 
@@ -539,10 +524,7 @@ class ExcelBridge {
             lastRow := 1
 
         if (lastRow > ExcelBridge.MaxRows) {
-            throw Error(sheetName . " 시트에 자료가 너무 많습니다 ("
-                . lastRow . "행). " . ExcelBridge.MaxRows . "행까지 읽습니다." . "`n"
-                . "아래쪽에 실수로 들어간 값이 없는지 보세요 - 한 칸만 있어도"
-                . " 거기까지가 자료 범위가 됩니다.")
+            throw I18n.Err("wb.tooManyRows", sheetName, lastRow, ExcelBridge.MaxRows)
         }
 
         ; ★★ **머리글 없는 칸에 자료가 있으면 거절한다.**
@@ -552,18 +534,14 @@ class ExcelBridge {
         ;    애초에 읽지를 않았으니까. 조용히 사라지는 길이라 막는다.
         stray := this._UnnamedDataColumn(sheet, lastCol)
         if (stray > 0) {
-            throw Error(sheetName . " 시트의 " . this._ColumnLetter(stray)
-                . "열에 **제목 없이 값만** 있습니다." . "`n`n"
-                . "1행에 열 제목을 적어 주시거나, 그 열의 값을 지워 주세요." . "`n"
-                . "제목이 없으면 그 열을 읽지 않으므로, 그대로 두면 적어 두신 값이"
-                . " 조용히 사라집니다.")
+            throw I18n.Err("wb.strayColumn", sheetName, this._ColumnLetter(stray))
         }
 
         rng := ""
         try {
             rng := sheet.Range(sheet.Cells.Item(1, 1), sheet.Cells.Item(lastRow, lastCol))
         } catch as err {
-            throw Error(sheetName . " 시트의 범위를 잡지 못했습니다: " . err.Message)
+            throw I18n.Err("wb.rangeFailed", sheetName, err.Message)
         }
 
         ; ★★ 수식은 받지 않는다. `Value2` 는 **계산 결과**를 주므로, 수식을 그대로
@@ -582,10 +560,7 @@ class ExcelBridge {
         hasFormula := false
         try hasFormula := rng.HasFormula
         if (hasFormula != false && hasFormula != 0) {
-            throw Error(sheetName . " 시트에 수식이 있습니다." . "`n`n"
-                . "설정은 적어 둔 글자여야 합니다. 수식은 열 때마다 값이 달라질 수"
-                . " 있어서 그대로 받지 않습니다." . "`n`n"
-                . "그 칸을 복사해 [값 붙여넣기] 로 바꾼 뒤 다시 저장해 주세요.")
+            throw I18n.Err("wb.hasFormula", sheetName)
         }
 
         ; ★ 한 번에 읽는다. 칸마다 COM 을 부르면 5,000행이면 수만 번이 된다.
@@ -593,7 +568,7 @@ class ExcelBridge {
         try {
             values := rng.Value2
         } catch as err {
-            throw Error(sheetName . " 시트를 읽지 못했습니다: " . err.Message)
+            throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
         }
         return this._Grid(values, lastRow, lastCol)
     }
@@ -644,10 +619,7 @@ class ExcelBridge {
             }
         }
         if (col > ExcelBridge.MaxCols) {
-            throw Error("머리글이 " . col . "열까지 있습니다. "
-                . ExcelBridge.MaxCols . "열까지만 읽습니다." . "`n"
-                . "오른쪽 끝에 실수로 들어간 값이 없는지 보세요 - 한 칸만 있어도"
-                . " 거기까지가 머리글 범위가 됩니다.")
+            throw I18n.Err("wb.tooManyCols", col, ExcelBridge.MaxCols)
         }
         return col
     }

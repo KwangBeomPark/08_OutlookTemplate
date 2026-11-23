@@ -1705,7 +1705,7 @@ class FakeWorkbook {
     __New(parts) {
         this.P := parts
     }
-    ReadCandidate(path) {
+    ReadCandidate(path, useLang := "") {
         return { Ok: true, Parts: this.P, Fingerprint: "test" }
     }
 }

@@ -136,12 +136,14 @@ class WorkbookSchema {
     ; ★ 모양 검사만 한다 (열이 있나 없나). 값이 옳은지는 L2 의 검증이 본다.
     ;   CsvStore.TableFromRecords 가 이미 빈 머리글 · 중복 · '__' 를 막으므로
     ;   여기서는 **빠진 열**만 본다.
-    static MissingColumnProblem(sheetName, headers) {
+    static MissingColumnProblem(sheetName, headers, useLang := "") {
+        if !(IsObject(useLang) && HasMethod(useLang, "Tr"))
+            useLang := Lang("ko")
         cls := WorkbookSchema.ClassFor(sheetName)
         if (cls = "")
-            return "모르는 시트입니다: " . sheetName
+            return useLang.Tr("wb.unknownSheet", sheetName)
         if !(headers is Array)
-            return sheetName . " 시트의 머리글을 읽지 못했습니다."
+            return useLang.Tr("wb.headersUnreadable", sheetName)
 
         have := Map()
         have.CaseSense := "Off"
@@ -156,9 +158,8 @@ class WorkbookSchema {
         if (missing.Length = 0)
             return ""
 
-        return sheetName . " 시트(" . WorkbookSchema.TitleFor(sheetName) . ")에 꼭 있어야"
-            . " 하는 열이 없습니다: " . WorkbookSchema.JoinNames(missing) . "`n"
-            . "1행의 열 제목을 지우거나 바꾸셨는지 보세요. 제목은 그대로 두셔야 합니다."
+        return useLang.Tr("wb.missingColumns", sheetName, WorkbookSchema.TitleFor(sheetName)
+            , WorkbookSchema.JoinNames(missing))
     }
 
     ; 네 시트 중 통합문서에 없는 것. 전부 있으면 빈 배열.

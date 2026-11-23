@@ -19,6 +19,14 @@
 ; ==============================================================================
 
 #Include TestHarness.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\infra\ExcelBridge.ahk
 
 T.Init("ExcelCreate")
@@ -584,7 +592,7 @@ T.Case("못 만들면 어디서 왜인지 말한다", "XL-14", CaseSaveFailureSa
 CaseRefusesWithoutASpec() {
     m := MakeWriter()
     T.Throws(() => m.Bridge.CreateWorkbook(T.TempDir() . "\w.xlsx", "")
-        , "설계가 없습니다", "설계 없이 만들려 했습니다")
+        , "workbook spec is missing", "설계 없이 만들려 했습니다")
     T.Throws(() => m.Bridge.CreateWorkbook("", SampleSpec())
         , "경로가 없습니다", "경로 없이 만들려 했습니다")
 }
@@ -600,7 +608,7 @@ CaseRefusesASheetWithNoHeaders() {
     try m.Bridge.CreateWorkbook(T.TempDir() . "\w.xlsx", spec)
     catch as err
         msg := err.Message
-    T.Contains(msg, "머리글이 없습니다", "머리글 없는 시트를 만들었습니다")
+    T.Contains(msg, "Sheet has no headers", "머리글 없는 시트를 만들었습니다")
     T.True(IndexOfLog(m.Log, "quit") > 0, "★ 터진 뒤 엑셀이 남습니다")
 }
 T.Case("머리글 없는 시트를 거절한다", "XL-14", CaseRefusesASheetWithNoHeaders)

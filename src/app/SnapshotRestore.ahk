@@ -61,14 +61,15 @@ class SnapshotRestore {
     ;
     ; { Ok: false, Problem: "사람이 읽을 이유" }
     ; ------------------------------------------------------------------------------
-    Plan(dataDir, snapshotDir) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    Plan(dataDir, snapshotDir, useLang := "") {
+        useLang := SnapshotRestore._LangOf(useLang)
         base := RTrim(String(dataDir), " `t\/")
         snap := RTrim(String(snapshotDir), " `t\/")
         if (base = "" || !DirExist(base))
-            return { Ok: false, Problem: "설정 폴더를 찾을 수 없습니다." }
+            return { Ok: false, Problem: useLang.Tr("wb.snapNoDataDir") }
         if (snap = "" || !DirExist(snap))
-            return { Ok: false, Problem: "되돌릴 한 벌을 찾을 수 없습니다." . "`n`n"
-                . "    " . String(snapshotDir) }
+            return { Ok: false, Problem: useLang.Tr("wb.snapNotFound", String(snapshotDir)) }
 
         ; --- 1. 스냅샷이 온전한가 -------------------------------------------------
         ; ★ 표 네 장이 **다 있어야** 한다. 모자란 한 벌로 되돌리면 섞인 설정이 된다.
@@ -77,13 +78,8 @@ class SnapshotRestore {
             if (FileExist(snap . "\" . name) = "")
                 missing.Push(name)
         }
-        if (missing.Length > 0) {
-            return { Ok: false, Problem: "그 한 벌은 온전하지 않습니다. 표가 없습니다: "
-                . WorkbookSchema.JoinNames(missing) . "`n`n"
-                . "    " . snap . "`n`n"
-                . "다른 한 벌을 고르시거나, 그 폴더에 네 장이 다 있는지 보세요."
-                . " 모자란 한 벌로 되돌리면 설정이 섞입니다." }
-        }
+        if (missing.Length > 0)
+            return { Ok: false, Problem: useLang.Tr("wb.snapIncomplete", WorkbookSchema.JoinNames(missing), snap) }
 
         ; --- 2. 표 네 장 ----------------------------------------------------------
         files := []
@@ -111,33 +107,25 @@ class SnapshotRestore {
         ;    ★ 본문 존재 검사는 **되돌린 뒤의 모습**으로 한다. 스냅샷이 가져다 놓을
         ;      본문은 지금 폴더에 없을 수 있는데, 그것을 "없다" 로 읽으면 멀쩡한
         ;      복원을 막는다.
-        got := this._PartsFrom(snap)
+        got := this._PartsFrom(snap, useLang)
         if !got.Ok
             return { Ok: false, Problem: got.Problem }
         refusal := ""
         try {
             refusal := CandidateCheck.Refusal(base, got.Parts, html.Files)
         } catch as err {
-            return { Ok: false, Problem: "그 한 벌을 검사하다 막혔습니다."
-                . " 아무것도 바꾸지 않았습니다." . "`n`n" . err.Message }
+            return { Ok: false, Problem: useLang.Tr("wb.snapCheckFailed", useLang.ErrText(err)) }
         }
-        if (refusal != "") {
-            return { Ok: false, Problem: "그 한 벌은 지금 쓸 수 없습니다."
-                . " 아무것도 바꾸지 않았습니다." . "`n`n" . refusal }
-        }
+        if (refusal != "")
+            return { Ok: false, Problem: useLang.Tr("wb.snapUnusable", refusal) }
 
         ; --- 4. 가려짐 검사 -------------------------------------------------------
         shadowed := this._Shadowed(base, html.Files)
         if (shadowed.Length > 0) {
-            text := "되돌려도 읽히지 않는 본문이 있어 멈췄습니다." . "`n`n"
+            list := ""
             for one in shadowed
-                text .= "    " . one.Shadow . "  가  " . one.Restored . "  을 가립니다`n"
-            text .= "`n" . "이 앱은 설정 폴더 뿌리의 파일을 `"bodies`" 안의 같은 이름보다"
-                . " **먼저** 씁니다. 그래서 되돌려 놓아도 뿌리의 파일이 계속 읽힙니다."
-                . "`n`n"
-                . "뿌리에 있는 그 파일들을 다른 이름으로 바꾸거나 다른 폴더로 옮기신 뒤"
-                . " 다시 눌러 주세요. 지금은 아무것도 바꾸지 않았습니다."
-            return { Ok: false, Problem: text }
+                list .= useLang.Tr("wb.snapShadowLine", one.Shadow, one.Restored) . "`n"
+            return { Ok: false, Problem: useLang.Tr("wb.snapShadowed", list) }
         }
 
         return { Ok: true, Files: files, Tables: tables, Html: html
@@ -149,7 +137,8 @@ class SnapshotRestore {
     ;
     ; ★ 하이드레이트에 넘기는 자리를 **표 파일 이름**으로 둔다. 되돌릴 때 고칠
     ;   자리는 시트가 아니라 그 스냅샷의 파일이기 때문이다.
-    _PartsFrom(snap) {
+    _PartsFrom(snap, useLang := "") {
+        useLang := SnapshotRestore._LangOf(useLang)
         parts := { Levels: [], Menus: [], Groups: [], Bodies: [] }
         jobs := [[ApprovalLevel, "Levels"], [MenuRow, "Menus"]
             , [RecipientEntry, "Groups"], [BodyTemplate, "Bodies"]]
@@ -160,15 +149,12 @@ class SnapshotRestore {
             try {
                 table := this._csv.ReadTable(path)
             } catch as err {
-                return { Ok: false, Problem: "그 한 벌의 " . cls.TableName
-                    . " 를 읽지 못했습니다. 아무것도 바꾸지 않았습니다."
-                    . "`n`n" . err.Message }
+                return { Ok: false, Problem: useLang.Tr("wb.snapTableUnreadable", cls.TableName, useLang.ErrText(err)) }
             }
             table.Path := cls.TableName
             res := RowMapper.HydrateAll(cls, table)
             if (res.Errors.Length > 0) {
-                text := "그 한 벌의 " . cls.TableName . " 에 고칠 줄이 있습니다."
-                    . " 아무것도 바꾸지 않았습니다:"
+                text := useLang.Tr("wb.snapTableErrors", cls.TableName)
                 for msg in res.Errors
                     text .= "`n  - " . msg
                 return { Ok: false, Problem: text }
@@ -276,30 +262,36 @@ class SnapshotRestore {
     }
 
     ; 사람에게 보여 줄 요약. 무엇이 바뀌고 무엇을 **그대로 두는지** 둘 다 말한다.
-    static Summary(plan) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
+    static Summary(plan, useLang := "") {
         if !IsObject(plan) || !plan.Ok
             return ""
+        useLang := SnapshotRestore._LangOf(useLang)
         changedTables := 0
         for t in plan.Tables {
             if t.Changed
                 changedTables += 1
         }
-        text := "표 " . changedTables . "장이 달라집니다 (네 장을 함께 들여놓습니다)."
+        text := useLang.Tr("wb.sumTables", changedTables)
         if (plan.Html.Changed.Length > 0 || plan.Html.Added.Length > 0) {
-            text .= "`n본문 " . (plan.Html.Changed.Length + plan.Html.Added.Length)
-                . "개를 되돌립니다"
+            text .= "`n" . useLang.Tr("wb.sumBodies", plan.Html.Changed.Length + plan.Html.Added.Length)
             if (plan.Html.Added.Length > 0)
-                text .= " (" . plan.Html.Added.Length . "개는 지금 없어서 새로 놓입니다)"
+                text .= " " . useLang.Tr("wb.sumBodiesAdded", plan.Html.Added.Length)
             text .= "."
         } else {
-            text .= "`n본문은 달라지는 것이 없습니다."
+            text .= "`n" . useLang.Tr("wb.sumNoBodies")
         }
-        if (plan.Html.Kept.Length > 0) {
-            text .= "`n`n★ 그 한 벌에 없는 본문 " . plan.Html.Kept.Length
-                . "개는 **그대로 둡니다** (지우지 않습니다)."
-        }
+        if (plan.Html.Kept.Length > 0)
+            text .= "`n`n" . useLang.Tr("wb.sumKept", plan.Html.Kept.Length)
         if !plan.HasChanges
-            text .= "`n`n달라지는 것이 없습니다."
+            text .= "`n`n" . useLang.Tr("wb.sumNoChange")
         return text
+    }
+
+    ; useLang 를 Lang 으로. 안 주거나 Lang 이 아니면 한국어.
+    static _LangOf(useLang) {
+        if (IsObject(useLang) && HasMethod(useLang, "Tr"))
+            return useLang
+        return Lang("ko")
     }
 }
