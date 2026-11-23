@@ -88,7 +88,7 @@ class StartupManager {
                         try FileDelete(p)
                 }
 
-                FileCreateShortcut(target.Path, shortcutPath, workDir, target.Args, "Outlook Template 시작프로그램 자동 실행", iconPath)
+                FileCreateShortcut(target.Path, shortcutPath, workDir, target.Args, "Outlook Template - run at Windows startup", iconPath)
                 return FileExist(shortcutPath) != ""
             } catch {
                 return false

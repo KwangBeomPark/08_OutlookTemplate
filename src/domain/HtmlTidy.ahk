@@ -75,16 +75,18 @@ class HtmlTidy {
     }
 
     ; 걸러낸 것을 사람 말로. 하나도 없으면 "".
-    static RemovedText(res) {
+    ; useLang: 화면 언어(Lang). 안 주면 한국어.
+    static RemovedText(res, useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         parts := []
         if (res.Comments > 0)
-            parts.Push("주석 " . res.Comments . "개")
+            parts.Push(ul.Tr("dom.tidyComments", res.Comments))
         if (res.DataAttrs > 0)
-            parts.Push("data- 속성 " . res.DataAttrs . "개")
+            parts.Push(ul.Tr("dom.tidyDataAttrs", res.DataAttrs))
         if (res.StyleDecls > 0)
-            parts.Push("메일에 쓰이지 않는 스타일 " . res.StyleDecls . "개")
+            parts.Push(ul.Tr("dom.tidyStyles", res.StyleDecls))
         if (res.Tags > 0)
-            parts.Push("메타 · 스크립트 태그 " . res.Tags . "개")
+            parts.Push(ul.Tr("dom.tidyTags", res.Tags))
         out := ""
         for p in parts
             out .= (out = "" ? "" : " · ") . p

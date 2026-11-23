@@ -34,7 +34,7 @@ class ModelUtil {
             return true
         if (v = "0" || v = "n" || v = "no" || v = "false" || v = "off")
             return false
-        throw Error("참/거짓 값이 아닙니다: '" . value . "'")
+        throw I18n.Err("dom.mdBadBool", value)
     }
 
     static IsPositiveInteger(value) {
@@ -74,10 +74,10 @@ class RowMapper {
             raw := hasCol ? ModelUtil.NormalizeToken(rawMap[field.col]) : ""
 
             if (!hasCol && field.required)
-                throw Error(this.Where(obj) . "필수 열 '" . field.col . "' 가 없습니다.")
+                throw I18n.Err("dom.mdColMissing", this.Where(obj), field.col)
 
             if (hasCol && field.required && raw = "" && !field.HasProp("derive"))
-                throw Error(this.Where(obj) . "필수 열 '" . field.col . "' 가 비어 있습니다.")
+                throw I18n.Err("dom.mdColEmpty", this.Where(obj), field.col)
 
             value := (raw = "") ? field.default : raw
             ; 비워 둔 칸을 같은 행의 앞선 열로 채우는 스키마 (file_name <- body_id).
@@ -89,7 +89,7 @@ class RowMapper {
                 try {
                     value := (field.transform)(value)
                 } catch as err {
-                    throw Error(this.Where(obj) . "열 '" . field.col . "' 값이 올바르지 않습니다: " . err.Message)
+                    throw I18n.Err("dom.mdColBad", this.Where(obj), field.col, err.Message)
                 }
             }
 
@@ -177,7 +177,9 @@ class RowMapper {
         return { Rows: rows, Errors: errors }
     }
 
-    static Where(obj) {
+    ; useLang: 줄 번호 글자의 언어(Lang). 안 주면 한국어 ("14행").
+    static Where(obj, useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         file := ""
         try file := obj.SourceFile
         line := 0
@@ -189,7 +191,7 @@ class RowMapper {
             parts := name
         }
         if (line)
-            parts .= (parts != "" ? " " : "") . line . "행"
+            parts .= (parts != "" ? " " : "") . ul.Tr("dom.locLine", line)
         return (parts != "") ? ("[" . parts . "] ") : ""
     }
 }
@@ -426,12 +428,14 @@ class ValidationResult {
         return this
     }
 
-    Report() {
+    ; useLang: 머리말("오류: " · "경고: ")의 언어(Lang). 안 주면 한국어.
+    Report(useLang := "") {
+        ul := IsObject(useLang) ? useLang : Lang("ko")
         out := ""
         for e in this.Errors
-            out .= "오류: " . e . "`n"
+            out .= ul.Tr("dom.repError") . e . "`n"
         for w in this.Warnings
-            out .= "경고: " . w . "`n"
+            out .= ul.Tr("dom.repWarn") . w . "`n"
         return out
     }
 }

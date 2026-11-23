@@ -1499,7 +1499,7 @@ class SettingsWindow {
     static ImportPreviewText(bid, name, full, exists, currentHtml, saveDoc, removed, currentNote := "", textOnly := false, useLang := 0) {
         tr := SettingsWindow.PickLang(useLang)
         rule := "━━━━━━━━━━━━━━━━━━━━"
-        gone := IsObject(removed) ? HtmlTidy.RemovedText(removed) : ""
+        gone := IsObject(removed) ? HtmlTidy.RemovedText(removed, tr) : ""
         head := (exists ? tr.Tr("settings.impHeadOverwrite", bid, name) : tr.Tr("settings.impHeadCreate", bid, name))
             . tr.Tr("settings.impFile", full)
             . (exists ? tr.Tr("settings.impBackup") : "")
@@ -1895,7 +1895,7 @@ class SettingsWindow {
     _ShowValidation() {
         res := ""
         try {
-            res := this._ses.Validate()
+            res := this._ses.Validate(this._lang)
         } catch as err {
             MsgBox(this._lang.Tr("settings.valCrashed", err.Message), this._lang.Tr("settings.btnValidate"), "Icon!")
             return
@@ -2177,7 +2177,7 @@ class SettingsWindow {
         ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
         diff := ""
         try {
-            diff := TableDiff.Compare(this._repo.Parts(), got.Parts)
+            diff := TableDiff.Compare(this._repo.Parts(), got.Parts, this._lang)
         } catch as err {
             this._Note(this._lang.Tr("settings.diffCrashed", err.Message))
             return

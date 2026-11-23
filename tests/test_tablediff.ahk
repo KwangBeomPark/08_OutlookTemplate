@@ -17,6 +17,14 @@
 ; ==============================================================================
 
 #Include TestHarness.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
@@ -398,5 +406,15 @@ CaseLayerRules() {
     }
 }
 T.Case("TableDiff 는 순수 도메인이다", "DIFF-09", CaseLayerRules)
+
+; 언어를 주면 그 언어로 말한다 (안 주면 위의 시험들처럼 한국어)
+T.Case("언어를 주면 요약 · 줄이 그 언어로 나온다", "DIFF-10", (*) => (
+    p := TwoCopies(),
+    p.B.Groups.RemoveAt(p.B.Groups.Length),
+    res := TableDiff.Compare(p.A, p.B, Lang("en")),
+    T.Contains(res.Summary, "Recipients"),
+    T.False(RegExMatch(res.Summary, "[\x{AC00}-\x{D7A3}]") > 0, "영어 요약에 한글이 남았습니다: " . res.Summary),
+    T.Contains(res.Lines[1], "[Rows that will be removed]")
+))
 
 ExitApp T.Summary()

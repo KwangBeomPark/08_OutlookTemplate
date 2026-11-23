@@ -24,40 +24,46 @@
 
 class TableDiff {
     ; 화면에 보여줄 열 이름. 영어 열 이름을 그대로 띄우면 비 IT 팀원이 읽지 못한다.
+    ; (열 이름 -> StringsDomain 키. 글자는 표에 있다)
     static ColumnLabels := Map(
-        "seq", "누름 횟수",
-        "level_name", "단계 이름",
-        "level1", "1단 메뉴",
-        "level2", "2단 메뉴",
-        "to_groups", "받는 사람",
-        "cc_groups", "참조",
-        "body_id", "본문",
-        "action", "동작",
-        "target", "대상",
-        "enabled", "사용",
-        "note", "비고",
-        "group_id", "그룹",
-        "email", "이메일",
-        "person_name", "이름",
-        "body_name", "이름",
-        "file_name", "파일",
-        "description", "설명"
+        "seq", "dom.colSeq",
+        "level_name", "dom.colLevelName",
+        "level1", "dom.colLevel1",
+        "level2", "dom.colLevel2",
+        "to_groups", "dom.colToGroups",
+        "cc_groups", "dom.colCcGroups",
+        "body_id", "dom.colBodyId",
+        "action", "dom.colAction",
+        "target", "dom.colTarget",
+        "enabled", "dom.colEnabled",
+        "note", "dom.colNote",
+        "group_id", "dom.colGroupId",
+        "email", "dom.colEmail",
+        "person_name", "dom.colName",
+        "body_name", "dom.colName",
+        "file_name", "dom.colFileName",
+        "description", "dom.colDescription"
     )
 
     static TableLabels := Map(
-        "levels", "단계",
-        "menus", "메뉴",
-        "groups", "수신자",
-        "bodies", "본문"
+        "levels", "dom.tblLevels",
+        "menus", "dom.tblMenus",
+        "groups", "dom.tblGroups",
+        "bodies", "dom.tblBodies"
     )
 
-    static ColumnLabel(col) {
-        c := Trim(col)
-        return TableDiff.ColumnLabels.Has(c) ? TableDiff.ColumnLabels[c] : c
+    ; 언어를 안 주면 한국어 (예전 부르는 곳 · 시험은 그대로 한국어를 받는다)
+    static _L(useLang) {
+        return IsObject(useLang) ? useLang : Lang("ko")
     }
 
-    static TableLabel(name) {
-        return TableDiff.TableLabels.Has(name) ? TableDiff.TableLabels[name] : name
+    static ColumnLabel(col, useLang := "") {
+        c := Trim(col)
+        return TableDiff.ColumnLabels.Has(c) ? TableDiff._L(useLang).Tr(TableDiff.ColumnLabels[c]) : c
+    }
+
+    static TableLabel(name, useLang := "") {
+        return TableDiff.TableLabels.Has(name) ? TableDiff._L(useLang).Tr(TableDiff.TableLabels[name]) : name
     }
 
     ; --------------------------------------------------------------------------
@@ -72,7 +78,8 @@ class TableDiff {
     ;     Lines:          화면에 그대로 뿌릴 줄 목록
     ;     Flags:          "이건 실수로 보입니다" 수준의 경고 (빈 수신자, 깨진 이메일 등)
     ; --------------------------------------------------------------------------
-    static Compare(before, after) {
+    static Compare(before, after, useLang := "") {
+        ul := TableDiff._L(useLang)
         out := {
             HasChanges: false,
             Added: [], Removed: [], Changed: [], Moved: [],
@@ -87,17 +94,17 @@ class TableDiff {
         ]
 
         for job in jobs
-            TableDiff._CompareTable(job, out)
+            TableDiff._CompareTable(job, out, ul)
 
         out.HasChanges := (out.Added.Length > 0 || out.Removed.Length > 0
             || out.Changed.Length > 0 || out.Moved.Length > 0)
-        out.Summary := TableDiff._Summarize(out)
-        out.Lines := TableDiff._BuildLines(out)
+        out.Summary := TableDiff._Summarize(out, ul)
+        out.Lines := TableDiff._BuildLines(out, ul)
         return out
     }
 
     ; 한 표를 비교한다.
-    static _CompareTable(job, out) {
+    static _CompareTable(job, out, ul) {
         keysA := TableDiff._KeyedRows(job.A, job.Name)
         keysB := TableDiff._KeyedRows(job.B, job.Name)
 
@@ -105,7 +112,7 @@ class TableDiff {
         for key, entA in keysA.Map {
             if !keysB.Map.Has(key) {
                 out.Removed.Push({ Table: job.Name, Key: key,
-                    Label: TableDiff._Describe(job.Name, entA.Row) })
+                    Label: TableDiff._Describe(job.Name, entA.Row, ul) })
             }
         }
 
@@ -113,8 +120,8 @@ class TableDiff {
         for key, entB in keysB.Map {
             if !keysA.Map.Has(key) {
                 out.Added.Push({ Table: job.Name, Key: key,
-                    Label: TableDiff._Describe(job.Name, entB.Row) })
-                TableDiff._FlagRow(job.Name, entB.Row, out)
+                    Label: TableDiff._Describe(job.Name, entB.Row, ul) })
+                TableDiff._FlagRow(job.Name, entB.Row, out, ul)
             }
         }
 
@@ -126,8 +133,8 @@ class TableDiff {
             fields := TableDiff._FieldDiff(entA.Row, entB.Row, job.Cls)
             if (fields.Length > 0) {
                 out.Changed.Push({ Table: job.Name, Key: key,
-                    Label: TableDiff._Describe(job.Name, entB.Row), Fields: fields })
-                TableDiff._FlagRow(job.Name, entB.Row, out)
+                    Label: TableDiff._Describe(job.Name, entB.Row, ul), Fields: fields })
+                TableDiff._FlagRow(job.Name, entB.Row, out, ul)
             }
         }
 
@@ -234,15 +241,16 @@ class TableDiff {
     ; --------------------------------------------------------------------------
     ; 사람이 읽는 줄
     ; --------------------------------------------------------------------------
-    static _Describe(tableName, row) {
+    static _Describe(tableName, row, ul) {
         if (tableName = "levels")
-            return String(row.Seq) . "번 누름 - " . row.Name
+            return ul.Tr("dom.descPress", String(row.Seq)) . " - " . row.Name
         if (tableName = "menus") {
+            press := ul.Tr("dom.descPress", String(row.Seq))
             if (row.IsGroupSeparator)
-                return String(row.Seq) . "번 누름 · ---- 구분선 ----"
+                return press . " · ---- " . ul.Tr("dom.descSep") . " ----"
             if (row.IsItemSeparator)
-                return String(row.Seq) . "번 누름 · " . row.Level1 . " > ---- 구분선 ----"
-            return String(row.Seq) . "번 누름 · " . row.Level1 . " > " . row.Level2
+                return press . " · " . row.Level1 . " > ---- " . ul.Tr("dom.descSep") . " ----"
+            return press . " · " . row.Level1 . " > " . row.Level2
         }
         if (tableName = "groups") {
             who := Trim(row.PersonName)
@@ -252,7 +260,7 @@ class TableDiff {
         return Trim(row.BodyId) . (Trim(row.Name) != "" ? " - " . Trim(row.Name) : "")
     }
 
-    static _Summarize(out) {
+    static _Summarize(out, ul) {
         counts := Map()
         counts.CaseSense := "Off"
         for name in ["levels", "menus", "groups", "bodies"]
@@ -272,73 +280,73 @@ class TableDiff {
                 continue
             bits := []
             if (c.Add > 0)
-                bits.Push("추가 " . c.Add)
+                bits.Push(ul.Tr("dom.sumAdd", c.Add))
             if (c.Del > 0)
-                bits.Push("삭제 " . c.Del)
+                bits.Push(ul.Tr("dom.sumDel", c.Del))
             if (c.Mod > 0)
-                bits.Push("수정 " . c.Mod)
+                bits.Push(ul.Tr("dom.sumMod", c.Mod))
             txt := ""
             for b in bits
                 txt .= (txt = "" ? "" : " · ") . b
-            parts.Push(TableDiff.TableLabel(name) . " " . txt)
+            parts.Push(TableDiff.TableLabel(name, ul) . " " . txt)
         }
 
         for name in out.Moved
-            parts.Push(TableDiff.TableLabel(name) . " 순서 바뀜")
+            parts.Push(ul.Tr("dom.sumMoved", TableDiff.TableLabel(name, ul)))
 
         if (parts.Length = 0)
-            return "달라진 것이 없습니다."
+            return ul.Tr("dom.sumNone")
         joined := ""
         for p in parts
             joined .= (joined = "" ? "" : "   |   ") . p
         return joined
     }
 
-    static _BuildLines(out) {
+    static _BuildLines(out, ul) {
         lines := []
         if (out.Removed.Length > 0) {
-            lines.Push("[없어지는 줄]")
+            lines.Push(ul.Tr("dom.hdrRemoved"))
             for e in out.Removed
-                lines.Push("  - " . TableDiff.TableLabel(e.Table) . "  " . e.Label)
+                lines.Push("  - " . TableDiff.TableLabel(e.Table, ul) . "  " . e.Label)
             lines.Push("")
         }
         if (out.Added.Length > 0) {
-            lines.Push("[새로 생기는 줄]")
+            lines.Push(ul.Tr("dom.hdrAdded"))
             for e in out.Added
-                lines.Push("  + " . TableDiff.TableLabel(e.Table) . "  " . e.Label)
+                lines.Push("  + " . TableDiff.TableLabel(e.Table, ul) . "  " . e.Label)
             lines.Push("")
         }
         if (out.Changed.Length > 0) {
-            lines.Push("[내용이 바뀌는 줄]")
+            lines.Push(ul.Tr("dom.hdrChanged"))
             for e in out.Changed {
-                lines.Push("  ~ " . TableDiff.TableLabel(e.Table) . "  " . e.Label)
+                lines.Push("  ~ " . TableDiff.TableLabel(e.Table, ul) . "  " . e.Label)
                 for f in e.Fields {
-                    lines.Push("      " . TableDiff.ColumnLabel(f.Column) . ": "
-                        . TableDiff._Show(f.From) . "  ->  " . TableDiff._Show(f.To))
+                    lines.Push("      " . TableDiff.ColumnLabel(f.Column, ul) . ": "
+                        . TableDiff._Show(f.From, ul) . "  ->  " . TableDiff._Show(f.To, ul))
                 }
             }
             lines.Push("")
         }
         if (out.Moved.Length > 0) {
             for name in out.Moved
-                lines.Push("[" . TableDiff.TableLabel(name) . " 표의 줄 순서가 바뀌었습니다]")
-            lines.Push("  메뉴에서는 줄 순서가 곧 화면에 보이는 순서입니다.")
+                lines.Push(ul.Tr("dom.hdrMoved", TableDiff.TableLabel(name, ul)))
+            lines.Push("  " . ul.Tr("dom.moveNote"))
             lines.Push("")
         }
         if (out.Flags.Length > 0) {
-            lines.Push("[실수로 보이는 것]")
+            lines.Push(ul.Tr("dom.hdrFlags"))
             for f in out.Flags
                 lines.Push("  ! " . f)
             lines.Push("")
         }
         if (lines.Length = 0)
-            lines.Push("달라진 것이 없습니다.")
+            lines.Push(ul.Tr("dom.sumNone"))
         return lines
     }
 
-    static _Show(value) {
+    static _Show(value, ul) {
         v := Trim(value)
-        return (v = "") ? "(빈 칸)" : v
+        return (v = "") ? ul.Tr("dom.showEmpty") : v
     }
 
     ; --------------------------------------------------------------------------
@@ -347,31 +355,30 @@ class TableDiff {
     ; 검증(Catalog.Validate)은 저장을 막는다. 여기서 보는 것은 **막히지는 않지만
     ; 거의 틀림없이 의도가 아닌 것**이다. 엑셀이 조용히 하는 일이 주로 여기 걸린다.
     ; --------------------------------------------------------------------------
-    static _FlagRow(tableName, row, out) {
+    static _FlagRow(tableName, row, out, ul) {
         if (tableName = "groups") {
             if (!row.IsValidEmail)
-                out.Flags.Push("이메일 형식이 아닙니다: " . Trim(row.GroupId) . " / " . Trim(row.Email))
+                out.Flags.Push(ul.Tr("dom.flagEmail", Trim(row.GroupId), Trim(row.Email)))
             if (RegExMatch(Trim(row.Email), "^['=+]"))
-                out.Flags.Push("엑셀이 앞에 기호를 붙인 것 같습니다: " . Trim(row.Email))
+                out.Flags.Push(ul.Tr("dom.flagExcelPrefix", Trim(row.Email)))
             return
         }
         if (tableName = "menus") {
             if (row.IsSeparator)
                 return
             if (row.IsEnabled && row.IsForward && Trim(row.ToGroups) = "")
-                out.Flags.Push("전달 줄인데 받는 사람이 비었습니다: " . TableDiff._Describe("menus", row))
+                out.Flags.Push(ul.Tr("dom.flagFwdNoTo", TableDiff._Describe("menus", row, ul)))
             if (!row.IsForward && Trim(row.ToGroups) != "")
-                out.Flags.Push("메일을 만들지 않는 줄에 받는 사람이 적혀 있습니다: "
-                    . TableDiff._Describe("menus", row))
+                out.Flags.Push(ul.Tr("dom.flagNoFwdTo", TableDiff._Describe("menus", row, ul)))
             if (!ModelUtil.IsPositiveInteger(Trim(row.Seq)))
-                out.Flags.Push("누름 횟수가 숫자가 아닙니다: " . Trim(row.Seq))
+                out.Flags.Push(ul.Tr("dom.flagSeq", Trim(row.Seq)))
             return
         }
         if (tableName = "bodies") {
             if (!row.IsSafeRelativePath)
                 out.Flags.Push(Trim(row.FileName) = ""
-                    ? "파일 이름이 비었는데 본문 ID 로 이름을 만들 수 없습니다: " . Trim(row.BodyId)
-                    : "bodies 폴더 밖을 가리키는 파일 이름입니다: " . Trim(row.FileName))
+                    ? ul.Tr("dom.flagFileEmpty", Trim(row.BodyId))
+                    : ul.Tr("dom.flagFileOutside", Trim(row.FileName)))
             return
         }
     }

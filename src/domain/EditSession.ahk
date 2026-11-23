@@ -61,8 +61,8 @@ class EditSession {
         return Catalog(this._levels, this._menus, this._groups, this._bodies)
     }
 
-    Validate() {
-        return this.Snapshot().Validate()
+    Validate(useLang := "") {
+        return this.Snapshot().Validate(useLang)
     }
 
     LevelIndexBySeq(seq) {

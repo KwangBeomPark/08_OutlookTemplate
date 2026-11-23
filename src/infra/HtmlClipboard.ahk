@@ -12,7 +12,7 @@ class HtmlClipboard {
                 return
 
             if (A_TickCount - started >= timeoutMs)
-                throw Error("클립보드를 열 수 없습니다 (Timeout/사용 중).")
+                throw I18n.Err("dom.clipOpen")
 
             Sleep 10
         }
@@ -29,7 +29,7 @@ class HtmlClipboard {
             
             Sleep 10
         }
-        throw Error("클립보드 스냅샷을 캡처하는 동안 내용이 변경되었습니다.")
+        throw I18n.Err("dom.clipChanged")
     }
 
     ; 클립보드가 이미 Open 상태인 것으로 가정
@@ -39,20 +39,20 @@ class HtmlClipboard {
 
         h := DllCall("GlobalAlloc", "UInt", 0x42, "UPtr", size, "Ptr")
         if !h
-            throw Error("GlobalAlloc 메모리 할당 실패")
+            throw Error("GlobalAlloc failed (memory allocation)")
 
         p := 0
         try {
             p := DllCall("GlobalLock", "Ptr", h, "Ptr")
             if !p
-                throw Error("GlobalLock 메모리 잠금 실패")
+                throw Error("GlobalLock failed (memory lock)")
 
             StrPut(text, p, count, encoding)
             DllCall("GlobalUnlock", "Ptr", h)
             p := 0
 
             if !DllCall("SetClipboardData", "UInt", formatId, "Ptr", h, "Ptr")
-                throw Error("SetClipboardData 클립보드 데이터 설정 실패")
+                throw Error("SetClipboardData failed (could not set clipboard data)")
 
             h := 0 ; Windows가 메모리 소유권을 가져감
         } finally {
@@ -72,7 +72,7 @@ class HtmlClipboard {
             htmlText := this.BuildClipboardHtml(htmlFragment)
             htmlFormat := DllCall("RegisterClipboardFormatW", "Str", "HTML Format", "UInt")
             if !htmlFormat
-                throw Error("RegisterClipboardFormat 실패")
+                throw Error("RegisterClipboardFormat failed")
         }
 
         oldCritical := A_IsCritical
@@ -85,7 +85,7 @@ class HtmlClipboard {
             opened := true
 
             if !DllCall("EmptyClipboard", "Int")
-                throw Error("EmptyClipboard 실패")
+                throw Error("EmptyClipboard failed")
 
             changed := true
             session.Changed := true

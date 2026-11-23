@@ -63,7 +63,7 @@ class UpdatePlan {
     static NormalizeVersion(tagName) {
         t := Trim(String(tagName))
         if !RegExMatch(t, "^v?([0-9]+\.[0-9]+\.[0-9]+)$", &m)
-            throw Error("지원하지 않는 버전 표기입니다: " . t)
+            throw I18n.Err("dom.upBadVersion", t)
         return m[1]
     }
 
@@ -133,7 +133,7 @@ class UpdatePlan {
     static ValidateRepository(spec) {
         s := Trim(String(spec))
         if !RegExMatch(s, "^([A-Za-z0-9](?:[A-Za-z0-9-]{0,38})?)/([A-Za-z0-9._-]{1,100})$", &m)
-            throw Error("저장소는 소유자/이름 형태여야 합니다: " . s)
+            throw I18n.Err("dom.upBadRepo", s)
         return { Owner: m[1], Name: m[2] }
     }
 
@@ -188,9 +188,9 @@ class UpdatePlan {
     static ParseRelease(jsonText) {
         doc := ReleaseJson.Parse(jsonText)
         if !(doc is Map)
-            throw Error("릴리즈 응답의 모양이 맞지 않습니다.")
+            throw I18n.Err("dom.upRelShape")
         if (!doc.Has("tag_name") || Type(doc["tag_name"]) != "String")
-            throw Error("릴리즈 응답에 tag_name 이 없습니다.")
+            throw I18n.Err("dom.upRelNoTag")
 
         version := UpdatePlan.NormalizeVersion(doc["tag_name"])
 
@@ -199,14 +199,14 @@ class UpdatePlan {
         seen.CaseSense := "On"
         if doc.Has("assets") {
             if !(doc["assets"] is Array)
-                throw Error("릴리즈 응답의 assets 가 목록이 아닙니다.")
+                throw I18n.Err("dom.upRelAssetsNotList")
             for entry in doc["assets"] {
                 if !(entry is Map) || !entry.Has("name") || Type(entry["name"]) != "String"
                     || !entry.Has("id") || Type(entry["id"]) != "Integer"
-                    throw Error("릴리즈 자산의 모양이 맞지 않습니다.")
+                    throw I18n.Err("dom.upRelAssetShape")
                 name := entry["name"]
                 if seen.Has(name)
-                    throw Error("릴리즈에 같은 이름의 자산이 둘 있습니다: " . name)
+                    throw I18n.Err("dom.upRelAssetDup", name)
                 seen[name] := true
                 assets.Push({ Id: entry["id"], Name: name
                     , Size: (entry.Has("size") && Type(entry["size"]) = "Integer") ? entry["size"] : 0 })
@@ -223,11 +223,11 @@ class UpdatePlan {
             if (one.Name !== wantedName)        ; 대소문자까지 같아야 한다
                 continue
             if IsObject(found)
-                throw Error("같은 이름의 자산이 둘입니다: " . wantedName)
+                throw I18n.Err("dom.upAssetDup", wantedName)
             found := one
         }
         if !IsObject(found)
-            throw Error("릴리즈에 " . wantedName . " 이(가) 없습니다.")
+            throw I18n.Err("dom.upAssetMissing", wantedName)
         return found
     }
 
@@ -240,12 +240,12 @@ class UpdatePlan {
                 if (one.Name !== wanted)
                     continue
                 if IsObject(found)
-                    throw Error("설치 파일로 보이는 자산이 둘입니다.")
+                    throw I18n.Err("dom.upInstallerTwo")
                 found := one
             }
         }
         if !IsObject(found)
-            throw Error("릴리즈에 승인된 설치 파일이 없습니다 (v" . version . ").")
+            throw I18n.Err("dom.upInstallerNone", version)
         return found
     }
 
@@ -261,29 +261,29 @@ class UpdatePlan {
     static ParseManifest(manifestText, expectedVersion := "") {
         doc := ReleaseJson.Parse(manifestText)
         if !(doc is Map)
-            throw Error("build-manifest.json 의 모양이 맞지 않습니다.")
+            throw I18n.Err("dom.upManShape")
 
         if (!doc.Has("application") || Type(doc["application"]) != "String"
             || doc["application"] !== "OutlookTemplate")
-            throw Error("이 매니페스트는 다른 프로그램의 것입니다.")
+            throw I18n.Err("dom.upManForeign")
 
         if (!doc.Has("version") || Type(doc["version"]) != "String")
-            throw Error("build-manifest.json 에 version 이 없습니다.")
+            throw I18n.Err("dom.upManNoVersion")
         version := UpdatePlan.NormalizeVersion(doc["version"])
 
         if (expectedVersion != "") {
             want := UpdatePlan.NormalizeVersion(expectedVersion)
             if (version !== want)
-                throw Error("릴리즈 태그(v" . want . ")와 매니페스트 버전(v" . version . ")이 다릅니다.")
+                throw I18n.Err("dom.upManTagMismatch", want, version)
         }
 
         ; ★ 서명되지 않은 빌드는 받지 않는다. 개발 중 빌드가 실수로 올라가도
         ;   자동으로 설치되지 않게 하는 마지막 문이다.
         if (!doc.Has("signed") || doc["signed"] !== 1)
-            throw Error("서명되지 않은 릴리즈입니다. 자동으로 설치하지 않습니다.")
+            throw I18n.Err("dom.upUnsigned")
 
         if (!doc.Has("artifacts") || !(doc["artifacts"] is Array))
-            throw Error("build-manifest.json 에 artifacts 가 없습니다.")
+            throw I18n.Err("dom.upManNoArtifacts")
 
         approved := UpdatePlan.ApprovedInstallerNames(version)
         selected := ""
@@ -291,10 +291,10 @@ class UpdatePlan {
         seen.CaseSense := "On"
         for entry in doc["artifacts"] {
             if !(entry is Map) || !entry.Has("name") || Type(entry["name"]) != "String"
-                throw Error("build-manifest.json 의 artifact 모양이 맞지 않습니다.")
+                throw I18n.Err("dom.upManArtifactShape")
             name := entry["name"]
             if seen.Has(name)
-                throw Error("build-manifest.json 에 같은 자산이 둘 있습니다: " . name)
+                throw I18n.Err("dom.upManArtifactDup", name)
             seen[name] := true
 
             isApproved := false
@@ -305,21 +305,21 @@ class UpdatePlan {
             if !isApproved
                 continue
             if IsObject(selected)
-                throw Error("build-manifest.json 에 설치 파일이 둘입니다.")
+                throw I18n.Err("dom.upManInstallerTwo")
             selected := entry
         }
 
         if !IsObject(selected)
-            throw Error("build-manifest.json 에 승인된 설치 파일이 없습니다 (v" . version . ").")
+            throw I18n.Err("dom.upManInstallerNone", version)
         if (!selected.Has("sha256") || Type(selected["sha256"]) != "String"
             || !RegExMatch(selected["sha256"], "^[0-9a-fA-F]{64}$"))
-            throw Error("설치 파일의 SHA-256 이 없거나 모양이 틀렸습니다.")
+            throw I18n.Err("dom.upBadHash")
         if (!selected.Has("bytes") || Type(selected["bytes"]) != "Integer")
-            throw Error("설치 파일의 크기가 없습니다.")
+            throw I18n.Err("dom.upNoSize")
 
         size := selected["bytes"]
         if (size < UpdatePlan.MinInstallerBytes || size > UpdatePlan.MaxInstallerBytes)
-            throw Error("설치 파일 크기가 허용 범위를 벗어났습니다: " . size . " 바이트")
+            throw I18n.Err("dom.upSizeRange", size)
 
         return {
             Version: version,

@@ -121,6 +121,14 @@ KeysUsedIn(src) {
         found[m[1] != "" ? m[1] : m[2]] := true
         pos := m.Pos + m.Len
     }
+    ; P2: 던지는 오류(I18n.Err), 오류에 달아 두는 키(MsgKey := ...), 표 이름 · 열 이름 지도의 dom. 키
+    for pat in ['\bI18n\.Err\(\s*"([^"]+)"', '\bMsgKey\s*:=\s*"([^"]+)"', '"(dom\.[A-Za-z0-9]+)"'] {
+        pos := 1
+        while RegExMatch(code, pat, &m, pos) {
+            found[m[1]] := true
+            pos := m.Pos + m.Len
+        }
+    }
     if RegExMatch(code, 's)Keys\s*:=\s*\[(.*?)\]', &arr) {
         pos := 1
         while RegExMatch(arr[1], '"([^"]+)"', &m, pos) {
@@ -231,7 +239,11 @@ T.Case("★ 키가 겹치지 않는다", "F-231", CaseNoDuplicateKeys)
 ; 쓰는 키는 표에 있고, 표의 키는 어딘가에서 쓰인다. 오타와 죽은 글자를 같이 잡는다.
 CaseKeysMatchUsage() {
     used := Map()
-    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk", "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk"] {
+    for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"
+        , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk"
+        , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk"
+        , "infra\HttpClient.ahk", "infra\ShellRunner.ahk", "infra\FileHasher.ahk", "infra\SignatureVerifier.ahk"
+        , "infra\WindowDriver.ahk", "infra\HtmlClipboard.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }

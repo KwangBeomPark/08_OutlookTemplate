@@ -45,7 +45,7 @@ class HttpClient {
     static AssertHttps(url) {
         u := Trim(String(url))
         if !RegExMatch(u, "i)^https://[^\s]+$")
-            throw Error("https 주소만 받을 수 있습니다.")
+            throw I18n.Err("dom.httpHttpsOnly")
         return u
     }
 
@@ -93,7 +93,7 @@ class HttpClient {
             location := ""
             try location := req.GetResponseHeader("Location")
             if (Trim(String(location)) = "")
-                throw Error("서버가 " . status . " 로 되돌렸지만 갈 곳을 알려주지 않았습니다.")
+                throw I18n.Err("dom.httpNoLocation", status)
 
             ; ★ 2단계: 토큰을 **빼고** 간다. 스토리지 서버는 URL 안의 서명으로
             ;   인증하므로, Authorization 이 함께 가면 "인증이 둘" 이라며 거부된다.
@@ -103,13 +103,13 @@ class HttpClient {
             if (status = 401 || status = 403)
                 throw this._AuthError(status)
             if this._IsRedirect(status)
-                throw Error("서버가 계속 다른 곳으로 되돌립니다. 중단했습니다.")
+                throw I18n.Err("dom.httpLoop")
         }
 
         if (status != 200) {
             ; 상태 번호를 달아 둔다. 404 의 뜻은 부르는 쪽이 안다
             ; (릴리즈가 아직 없다 / 비공개 저장소다).
-            err := Error("서버가 HTTP " . status . " 를 돌려줬습니다.")
+            err := I18n.Err("dom.httpStatus", status)
             err.Status := status
             throw err
         }
@@ -135,10 +135,7 @@ class HttpClient {
         try {
             req.Option[HttpClient.OptEnableRedirects] := false
         } catch as optErr {
-            throw Error("안전하게 요청할 수 없어 중단했습니다."
-                . "`n`n자동 리다이렉트를 끄지 못했습니다. 그대로 보내면 인증 토큰이"
-                . " 다른 서버로 전달될 수 있습니다."
-                . "`n`n" . optErr.Message)
+            throw I18n.Err("dom.httpNoSafeSend", optErr.Message)
         }
 
         req.SetRequestHeader("User-Agent", this._userAgent)
@@ -154,7 +151,7 @@ class HttpClient {
             req.Send()
         } catch as err {
             ; 여기에는 헤더를 넣지 않는다. 토큰이 메시지에 섞이면 안 된다.
-            throw Error("서버에 연결하지 못했습니다. 네트워크나 VPN 을 확인해 주세요.")
+            throw I18n.Err("dom.httpConnect")
         }
     }
 
@@ -181,7 +178,7 @@ class HttpClient {
     ; 거절(401 · 403)은 상태 번호를 달아 던진다. 무슨 뜻인지는 부르는 쪽이 안다 -
     ; GitHub 에서 인증 없이 받은 403 은 대개 횟수 제한이다 (UpdateManager).
     _AuthError(status) {
-        err := Error("서버가 요청을 거절했습니다 (HTTP " . status . ").")
+        err := I18n.Err("dom.httpDenied", status)
         err.Status := status
         return err
     }

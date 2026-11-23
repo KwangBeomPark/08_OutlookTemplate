@@ -174,7 +174,7 @@ class WindowDriver {
 
         if (InStr(text, "`n") || InStr(text, "`r"))
             this._BlockSafety("SendText", hwnd, text
-                , "INV-07 위반: 줄바꿈이 든 텍스트는 보낼 수 없습니다. {Raw} 에서 줄바꿈은 Enter 입력이 됩니다")
+                , "INV-07 violation: text containing line breaks cannot be sent. In {Raw} a line break becomes an Enter keystroke")
 
         if !this.IsActive(hwnd)
             this._BlockFocus("SendText", hwnd, text)
@@ -196,7 +196,7 @@ class WindowDriver {
 
         if !this.WaitModifiersReleased()
             this._BlockSafety("SendCommit", hwnd, "{Enter}"
-                , "INV-06 위반: 수정키(Ctrl/Alt/Shift/Win)가 눌려 있어 Enter 를 보내지 않았습니다")
+                , "INV-06 violation: a modifier key (Ctrl/Alt/Shift/Win) is held down, so Enter was not sent")
 
         this.ReleaseModifiers()
 
@@ -214,9 +214,9 @@ class WindowDriver {
         if WindowDriver.IsSendKeystroke(checkStr) {
             if WindowDriver.ContainsBareEnter(checkStr)
                 this._BlockSafety(op, hwnd, checkStr
-                    , "INV-01 위반: Enter 는 SendKeys 로 보낼 수 없습니다. 수신자 확정은 SendCommit 을 쓰십시오 - " . checkStr)
+                    , "INV-01 violation: Enter cannot be sent with SendKeys. Use SendCommit to confirm a recipient - " . checkStr)
             this._BlockSafety(op, hwnd, checkStr
-                , "INV-01 위반: 발송 키를 차단했습니다 - " . checkStr)
+                , "INV-01 violation: a send keystroke was blocked - " . checkStr)
         }
 
         if !this.IsActive(hwnd)
@@ -233,7 +233,10 @@ class WindowDriver {
 
     _BlockFocus(op, hwnd, arg) {
         this._Record("Blocked:" . op, hwnd, arg)
-        throw FocusLostError("[FocusLostError] 대상 창이 활성이 아니어서 입력을 중단했습니다(재활성화하지 않음) - hwnd " . hwnd)
+        e := FocusLostError("[FocusLostError] " . Lang("ko").Tr("dom.wdFocusLostSend", hwnd))
+        e.MsgKey := "dom.wdFocusLostSend"
+        e.MsgArgs := [hwnd]
+        throw e
     }
 
     ; ==========================================================================
@@ -248,10 +251,18 @@ class WindowDriver {
         start := this._Now()
         this._Record("Wait", guardHwnd, ms)
         while true {
-            if (guardHwnd && !this.IsActive(guardHwnd))
-                throw FocusLostError("[FocusLostError] 대기 중 대상 창이 활성에서 벗어났습니다 - hwnd " . guardHwnd)
-            if (this.EscCancels && this._KeyPressed("Esc"))
-                throw CancelledError("[CancelledError] 대기 중 Esc 로 취소되었습니다")
+            if (guardHwnd && !this.IsActive(guardHwnd)) {
+                e := FocusLostError("[FocusLostError] " . Lang("ko").Tr("dom.wdFocusLostWait", guardHwnd))
+                e.MsgKey := "dom.wdFocusLostWait"
+                e.MsgArgs := [guardHwnd]
+                throw e
+            }
+            if (this.EscCancels && this._KeyPressed("Esc")) {
+                e := CancelledError("[CancelledError] " . Lang("ko").Tr("dom.wdCancelled"))
+                e.MsgKey := "dom.wdCancelled"
+                e.MsgArgs := []
+                throw e
+            }
 
             remaining := ms - (this._Now() - start)
             if (remaining <= 0)

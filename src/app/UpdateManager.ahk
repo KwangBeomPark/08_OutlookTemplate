@@ -41,7 +41,7 @@ class UpdateManager {
     ;         Http?, Hasher?, Verifier?, Launch? }
     __New(opts) {
         if !IsObject(opts)
-            throw Error("UpdateManager: 설정이 필요합니다.")
+            throw Error("UpdateManager: settings are required.")
 
         this._settings := opts.HasProp("Settings") ? opts.Settings : 0
         this._version := opts.HasProp("CurrentVersion") ? Trim(String(opts.CurrentVersion)) : ""

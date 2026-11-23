@@ -23,14 +23,14 @@ class FileHasher {
     ; 대문자 16진수 64글자를 돌려준다.
     static Sha256(filePath) {
         if (FileExist(filePath) = "")
-            throw Error("해시를 구할 파일이 없습니다: " . filePath)
+            throw I18n.Err("dom.fhNoFile", filePath)
 
         hAlgorithm := 0
         hHash := 0
         status := DllCall("bcrypt\BCryptOpenAlgorithmProvider", "Ptr*", &hAlgorithm
             , "WStr", "SHA256", "Ptr", 0, "UInt", 0, "UInt")
         if (status != 0)
-            throw Error("SHA-256 을 열지 못했습니다 (" . status . ").")
+            throw Error("Could not open SHA-256 (" . status . ").")
 
         try {
             objectLen := Buffer(4, 0)
@@ -39,22 +39,22 @@ class FileHasher {
             status := DllCall("bcrypt\BCryptGetProperty", "Ptr", hAlgorithm, "WStr", "ObjectLength"
                 , "Ptr", objectLen.Ptr, "UInt", objectLen.Size, "UInt*", &got, "UInt", 0, "UInt")
             if (status != 0)
-                throw Error("SHA-256 작업 크기를 읽지 못했습니다 (" . status . ").")
+                throw Error("Could not read the SHA-256 object size (" . status . ").")
             status := DllCall("bcrypt\BCryptGetProperty", "Ptr", hAlgorithm, "WStr", "HashDigestLength"
                 , "Ptr", digestLen.Ptr, "UInt", digestLen.Size, "UInt*", &got, "UInt", 0, "UInt")
             if (status != 0)
-                throw Error("SHA-256 결과 크기를 읽지 못했습니다 (" . status . ").")
+                throw Error("Could not read the SHA-256 digest size (" . status . ").")
 
             hashObject := Buffer(NumGet(objectLen, 0, "UInt"), 0)
             digest := Buffer(NumGet(digestLen, 0, "UInt"), 0)
             status := DllCall("bcrypt\BCryptCreateHash", "Ptr", hAlgorithm, "Ptr*", &hHash
                 , "Ptr", hashObject.Ptr, "UInt", hashObject.Size, "Ptr", 0, "UInt", 0, "UInt", 0, "UInt")
             if (status != 0)
-                throw Error("SHA-256 을 시작하지 못했습니다 (" . status . ").")
+                throw Error("Could not start SHA-256 (" . status . ").")
 
             file := FileOpen(filePath, "r")
             if !file
-                throw Error("해시를 구하려고 파일을 열지 못했습니다: " . filePath)
+                throw I18n.Err("dom.fhOpenFail", filePath)
             try {
                 ; ★★ **BOM 을 빠뜨리고 해시하고 있었다.**
                 ;
@@ -76,7 +76,7 @@ class FileHasher {
                     status := DllCall("bcrypt\BCryptHashData", "Ptr", hHash, "Ptr", chunk.Ptr
                         , "UInt", read, "UInt", 0, "UInt")
                     if (status != 0)
-                        throw Error("SHA-256 계산이 실패했습니다 (" . status . ").")
+                        throw Error("SHA-256 computation failed (" . status . ").")
                 }
             } finally {
                 file.Close()
@@ -85,7 +85,7 @@ class FileHasher {
             status := DllCall("bcrypt\BCryptFinishHash", "Ptr", hHash, "Ptr", digest.Ptr
                 , "UInt", digest.Size, "UInt", 0, "UInt")
             if (status != 0)
-                throw Error("SHA-256 을 끝내지 못했습니다 (" . status . ").")
+                throw Error("Could not finish SHA-256 (" . status . ").")
 
             out := ""
             loop digest.Size
