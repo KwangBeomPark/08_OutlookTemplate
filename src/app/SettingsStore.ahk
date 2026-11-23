@@ -173,7 +173,7 @@ class SettingsStore {
     static Describe(key) {
         item := SettingsStore._FindItem(key)
         if !IsObject(item)
-            throw Error("알 수 없는 설정 키: " . key)
+            throw Error("Unknown setting key: " . key)
         copy := item.Clone()
         if item.HasProp("options")
             copy.options := item.options.Clone()
@@ -208,7 +208,7 @@ class SettingsStore {
     Get(key) {
         item := SettingsStore._FindItem(key)
         if !IsObject(item)
-            throw Error("알 수 없는 설정 키: " . key)
+            throw Error("Unknown setting key: " . key)
         return this._values[item.key]
     }
 
@@ -216,10 +216,10 @@ class SettingsStore {
     Set(key, value) {
         item := SettingsStore._FindItem(key)
         if !IsObject(item)
-            throw Error("알 수 없는 설정 키: " . key)
+            throw Error("Unknown setting key: " . key)
         res := SettingsStore._Coerce(item, value, true)
         if !res.ok
-            throw Error(item.key . ": " . res.msg)
+            throw I18n.Err(res.rk, item.key, res.ra*)
         this._values[item.key] := res.value
     }
 
@@ -241,7 +241,7 @@ class SettingsStore {
     ; Save 후 호출할 콜백 등록. 콜백은 (settingsStore) 를 받는다.
     OnChanged(callback) {
         if !HasMethod(callback)
-            throw Error("OnChanged: 호출할 수 있는 콜백이 아닙니다.")
+            throw Error("OnChanged: the callback is not callable.")
         this._listeners.Push(callback)
     }
 
@@ -370,7 +370,7 @@ class SettingsStore {
             res := SettingsStore._Coerce(item, v, false)
             this._values[item.key] := res.value
             if (res.msg != "")
-                this._warnings.Push("[" . item.section . "] " . item.key . ": " . res.msg)
+                this._warnings.Push("[" . item.section . "] " . res.msg)     ; msg 가 "설정이름: 이유" 다
         }
     }
 
@@ -388,7 +388,7 @@ class SettingsStore {
                 cb.Call(this)
             } catch as err {
                 ; 콜백 실패가 저장 자체를 깨면 안 된다. 조용히 넘기지 않고 경고로 남긴다.
-                this._warnings.Push("OnChanged 콜백 오류: " . err.Message)
+                this._warnings.Push("OnChanged callback error: " . err.Message)
             }
         }
     }
@@ -480,19 +480,34 @@ class SettingsStore {
             return SettingsStore._CoerceKey(item, raw, strict)
         if (kind = "string")
             return SettingsStore._CoerceString(item, raw, strict)
-        throw Error("스키마 오류: 알 수 없는 type '" . kind . "' (" . item.key . ")")
+        throw Error("Schema error: unknown type '" . kind . "' (" . item.key . ")")
     }
 
-    static _Reject(item, strict, msg) {
+    ; 이유(rk = 표의 열쇠, ra = 설정 이름 뒤에 오는 인자들). 글은 "설정이름: 이유" 모양이다.
+    ; ★ strict(Set)는 rk · ra 로 I18n.Err 를 던져 화면이 자기 언어로 보이게 하고,
+    ;   Load 의 경고(msg)는 로그용이라 한국어로 남긴다.
+    static _Why(item, rk, ra) {
+        return SettingsStore._Ko(rk, item.key, ra*)
+    }
+
+    ; 로그용 한국어 글 (Load 의 경고). 화면에 보이는 글은 I18n.Err 가 맡는다.
+    static _Ko(key, args*) {
+        code := "ko"
+        return I18n.Tr(code, key, args*)
+    }
+
+    static _Reject(item, strict, rk, ra*) {
+        msg := SettingsStore._Why(item, rk, ra)
         if strict
-            return { ok: false, value: item.default, msg: msg }
-        return { ok: true, value: item.default, msg: msg . " - 기본값 '" . SettingsStore._Format(item, item.default) . "' 사용" }
+            return { ok: false, value: item.default, msg: msg, rk: rk, ra: ra }
+        return { ok: true, value: item.default, msg: msg . SettingsStore._Ko("data.valDefaulted"
+            , SettingsStore._Format(item, item.default)), rk: rk, ra: ra }
     }
 
     static _CoerceInt(item, raw, strict) {
         s := Trim(String(raw))
         if !RegExMatch(s, "^[+-]?\d+$")
-            return SettingsStore._Reject(item, strict, "숫자가 아닌 값 '" . s . "'")
+            return SettingsStore._Reject(item, strict, "data.valNotNumber", s)
 
         neg := (SubStr(s, 1, 1) = "-")
         digits := LTrim(s, "+-")
@@ -513,10 +528,12 @@ class SettingsStore {
 
         if (tooLong || val < lo || val > hi) {
             clamped := (val < lo) ? lo : (val > hi ? hi : val)
-            msg := "범위(" . lo . "~" . hi . ")를 벗어난 값 '" . s . "'"
+            ra := [lo, hi, s]
+            msg := SettingsStore._Why(item, "data.valRange", ra)
             if strict
-                return { ok: false, value: item.default, msg: msg }
-            return { ok: true, value: clamped, msg: msg . " - " . clamped . " 로 조정" }
+                return { ok: false, value: item.default, msg: msg, rk: "data.valRange", ra: ra }
+            return { ok: true, value: clamped, msg: msg . SettingsStore._Ko("data.valClamped", clamped)
+                , rk: "data.valRange", ra: ra }
         }
         return { ok: true, value: val, msg: "" }
     }
@@ -527,7 +544,7 @@ class SettingsStore {
             return { ok: true, value: true, msg: "" }
         if (s = "0" || s = "false" || s = "no")
             return { ok: true, value: false, msg: "" }
-        return SettingsStore._Reject(item, strict, "true/false 로 읽을 수 없는 값 '" . s . "'")
+        return SettingsStore._Reject(item, strict, "data.valNotBool", s)
     }
 
     static _CoerceEnum(item, raw, strict) {
@@ -540,27 +557,27 @@ class SettingsStore {
         ;   경고 없이 받는다 - 사용자가 잘못한 것이 아니다. 다음 저장 때 새 이름으로 쓰인다.
         if (item.HasProp("aliases") && item.aliases.Has(StrLower(s)))
             return { ok: true, value: item.aliases[StrLower(s)], msg: "" }
-        return SettingsStore._Reject(item, strict, "허용 목록에 없는 값 '" . s . "'")
+        return SettingsStore._Reject(item, strict, "data.valNotInList", s)
     }
 
     ; ★ 안전: 발송 키는 무조건 거부하고, 허용 목록 밖도 거부한다.
     static _CoerceKey(item, raw, strict) {
         s := Trim(String(raw))
         if WindowDriver.IsSendKeystroke(s)
-            return SettingsStore._Reject(item, strict, "발송 키로 해석되는 값 '" . s . "' (거부)")
+            return SettingsStore._Reject(item, strict, "data.valSendKey", s)
         low := StrLower(s)
         for allowed in SettingsStore.AllowedKeys {
             if (low = allowed)
                 return { ok: true, value: allowed, msg: "" }
         }
-        return SettingsStore._Reject(item, strict, "허용되지 않는 키 '" . s . "'")
+        return SettingsStore._Reject(item, strict, "data.valKeyNotAllowed", s)
     }
 
     static _CoerceString(item, raw, strict) {
         s := Trim(String(raw))
         ; 줄바꿈이 들어가면 INI 구조가 깨진다
         if (InStr(s, "`n") || InStr(s, "`r"))
-            return SettingsStore._Reject(item, strict, "줄바꿈이 들어 있는 값")
+            return SettingsStore._Reject(item, strict, "data.valNewline")
         return { ok: true, value: s, msg: "" }
     }
 }

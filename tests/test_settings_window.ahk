@@ -856,7 +856,11 @@ CaseCloseAnswersDoWhatTheySay() {
         st.Load()
         before := st.Get("CcToBodyTabs")
         asked := []
+        notes := []
+        ; ★ Notify 를 꼭 준다: [예] 는 저장하고 "저장했습니다" 를 알린다 - 주지 않으면 진짜 MsgBox 가 떠서
+        ;   시험이 누군가 [확인] 을 누를 때까지 멈춘다 (2026-11-22, 몇 시간 멈춘 실행 넷).
         mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, Composer: "", OnApplied: ""
+            , Notify: (text) => notes.Push(text)
             , Choose: (text, title, labels, defIdx, cancelIdx) => (asked.Push({ Labels: labels, Cancel: cancelIdx })
                 , choice = 0 ? cancelIdx : choice) })
         try {

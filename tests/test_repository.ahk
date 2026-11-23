@@ -17,6 +17,14 @@
 
 #Include TestHarness.ahk
 #Include ..\src\infra\CsvStore.ahk
+#Include ..\src\domain\I18n.ahk
+#Include ..\src\domain\StringsCore.ahk
+#Include ..\src\domain\StringsSettings.ahk
+#Include ..\src\domain\StringsPreview.ahk
+#Include ..\src\domain\StringsRoot.ahk
+#Include ..\src\domain\StringsWorkbook.ahk
+#Include ..\src\domain\StringsData.ahk
+#Include ..\src\domain\StringsDomain.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
@@ -174,7 +182,7 @@ AppendBodyRow(dir, bodyId, fileName) {
 CaseOpenDraftBeforeLoadThrows() {
     dir := NewDataDir()
     repo := Repository(dir)
-    T.Throws(() => repo.OpenDraft(), "먼저 Load")
+    T.Throws(() => repo.OpenDraft(), "Call Load() first")
 }
 T.Case("읽기 전에 고치려 하면 막는다", "F-146", CaseOpenDraftBeforeLoadThrows)
 
@@ -289,7 +297,7 @@ CaseCopyLiveSetRefusesAnImpossibleTarget() {
     FileAppend("나는 폴더가 아니다", blocked, "UTF-8")
     T.Throws(() => repo.CopyLiveSet(blocked . "\inside"),
         "", "★ 남길 수 없는데 던지지 않았습니다")
-    T.Throws(() => repo.CopyLiveSet(""), "지정되지",
+    T.Throws(() => repo.CopyLiveSet(""), "was given",
         "폴더를 안 줬는데 던지지 않았습니다")
 }
 T.Case("★ 남길 수 없으면 조용히 넘어가지 않는다", "F-149",
