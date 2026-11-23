@@ -33,7 +33,9 @@ class AskDialog {
             ownerHwnd := AskDialog.ActiveAppWindow()
         g := Gui((ownerHwnd ? "+Owner" . ownerHwnd . " " : "") . "-MinimizeBox -MaximizeBox", title)
         g.SetFont("s9", "Segoe UI")
-        tc := g.Add("Text", "x20 y16 w460", text)       ; 높이를 주지 않으면 줄바꿈만큼 자란다
+        ; 높이를 주지 않으면 줄바꿈만큼 자란다. ★ 0x80 = SS_NOPREFIX: 없으면 & 가 단축키 표시로 먹혀
+        ;   "a && b" 가 "a & b" 로 보인다 - 실행할 명령을 다르게 보이고 승인받게 된다.
+        tc := g.Add("Text", "x20 y16 w460 +0x80", text)
         px := 0, py := 0, pw := 0, ph := 0
         tc.GetPos(&px, &py, &pw, &ph)
         ; GetPos · 칸 크기는 GUI 단위(배율 적용 전)이고 A_ScreenHeight 는 픽셀이다 - 단위로 바꿔 비교한다.
@@ -59,11 +61,16 @@ class AskDialog {
         g.OnEvent("Escape", (*) => g.Destroy())
         dlgHwnd := g.Hwnd                     ; 보이기 전에 받아 둔다 (뜨자마자 닫히면 g.Hwnd 가 예외다)
         locked := AskDialog.LockAppWindows(dlgHwnd)
+        ; ★ 주인 창을 최소화하면 질문 창이 **숨는다**. 숨은 창을 못 보는 채로 기다리면 닫힌 것으로 보고
+        ;   [아니요] 로 끝나 버린다 (창을 되살려 [예] 를 눌러도 아무 일이 없다). 숨은 창도 보며 기다린다.
+        prevHidden := A_DetectHiddenWindows
         try {
             g.Show("w500 h" . (by + 50))
             try btns[defaultIdx].Focus()
+            DetectHiddenWindows(true)
             WinWaitClose("ahk_id " . dlgHwnd)
         } finally {
+            DetectHiddenWindows(prevHidden)
             for h in locked
                 try WinSetEnabled(1, "ahk_id " . h)
             if (ownerHwnd && WinExist("ahk_id " . ownerHwnd))

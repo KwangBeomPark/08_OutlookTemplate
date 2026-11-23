@@ -196,7 +196,12 @@ function Get-HangulLiterals {
                 if ($t -eq '') { continue }
                 $line = $line -replace '^\s*["'']', ''
             } else {
-                if ($contComments -and $t.StartsWith(';')) { continue }
+                if ($contComments) {
+                    # with the Comments option AHK drops ';' comments inside the section: whole lines and
+                    # ' ;' line endings (the section is raw text - no quotes to respect)
+                    if ($t.StartsWith(';')) { continue }
+                    $line = $line -replace '\s;.*$', ''
+                }
                 if ($line -match 'i18n-keep') { $found.Add("i18n-keep marker inside a string: $t") }
                 elseif (-not $keep -and $line -match $hangulLiteral) { $found.Add($t) }
                 continue
@@ -210,7 +215,8 @@ function Get-HangulLiterals {
         }
         if ($t.StartsWith('(') -and $prevCode -match '["'']\s*$') {
             $inCont = $true
-            $contComments = ($t.Substring(1) -match '(?i)(^|\s)(Comments|C)(\s|$)')
+            # the option may be written Comments, Comment, Com or C
+            $contComments = ($t.Substring(1) -match '(?i)(^|\s)C(om(ments?)?)?(\s|$)')
             continue
         }
         $code = Remove-TrailingComment -Line $line

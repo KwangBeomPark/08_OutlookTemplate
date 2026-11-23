@@ -29,7 +29,12 @@ $cases = @(
     @{ Name = 'code after */';              Want = 1; Text = "/*`nnote`n*/ s := $q$k$q" },
     @{ Name = '*/ mid-line does not close'; Want = 0; Text = "/*`nExample */ in the middle`nMsgBox($q$k$q)`n*/" },
     @{ Name = 'marker in a plain string';   Want = 1; Text = "MsgBox(${q}Save; i18n-keep$q)" },
-    @{ Name = 'marker in string in keep';   Want = 1; Text = "; i18n-keep-begin`nMsgBox($q$k; i18n-keep$q)`n; i18n-keep-end" }
+    @{ Name = 'marker in string in keep';   Want = 1; Text = "; i18n-keep-begin`nMsgBox($q$k; i18n-keep$q)`n; i18n-keep-end" },
+    # round 3: line-end comments in a Comments section, and the short option spellings
+    @{ Name = '(Comments line-end comment'; Want = 0; Text = "t := $q`n(Comments`nEnglish text ; $k`n)$q" },
+    @{ Name = '(Comment option spelling';   Want = 0; Text = "t := $q`n(Comment`n; $k`n)$q" },
+    @{ Name = '(Com option spelling';       Want = 0; Text = "t := $q`n(Com`n; $k`n)$q" },
+    @{ Name = 'no Comments: ; is text';     Want = 1; Text = "t := $q`n(`nEnglish text ; $k`n)$q" }
 )
 $bad = 0
 foreach ($c in $cases) {

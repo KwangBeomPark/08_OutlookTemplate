@@ -307,6 +307,10 @@ CaseInstallBlockerRules() {
     iAsk := InStr(src, "blocker := this.InstallBlocker()")
     iPrep := InStr(src, "this._mgr.PrepareInstall()")
     T.True(iAsk > 0 && iAsk < iPrep, "★ 내려받은 뒤에야 막을지 묻습니다")
+    ; ★ 넘기기(HandOffTo) 직전에도 한 번 더 본다 - 묻는 동안 · 내려받는 동안 설정 창을 열 수 있다
+    iAgain := InStr(src, "blocker := this.InstallBlocker()", , iAsk + 1)
+    iHand := InStr(src, "this._mgr.HandOffTo(")
+    T.True(iAgain > iPrep && iAgain < iHand, "★ 설치로 넘기기 직전에 다시 확인하지 않습니다 (저장 안 한 설정이 사라질 수 있습니다)")
 }
 T.Case("★ 설치 전에 잃을 것이 있는지 묻는다", "F-212", CaseInstallBlockerRules)
 

@@ -412,6 +412,14 @@ class UpdateWindow {
         }
         this._busy := false
 
+        ; ★ 넘기기 **직전에** 한 번 더 본다. 묻는 동안 · 내려받는 동안 트레이에서 설정 창을 열 수 있다
+        ;   (질문 창은 그때 있던 창만 잠근다). 그대로 넘기면 설치가 앱을 닫아 저장하지 않은 입력이 사라진다.
+        blocker := this.InstallBlocker()
+        if (blocker != "") {
+            this._Note(blocker)
+            return
+        }
+
         try {
             this._mgr.HandOffTo(path)
         } catch as err {
