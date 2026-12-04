@@ -996,7 +996,7 @@ TwoParams(a, b) {
 ; ★ 예시 주소(@corp.example 등 예약 도메인)가 남아 있으면 경고한다 - 오류는 아니다 (시험할 때 쓴다).
 ;   처음 설치한 설정이 이 주소로 시작한다. 그대로 전달하면 아무에게도 가지 않는다 (1.5.1).
 CaseExampleAddressesWarn() {
-    for addr in ["a@corp.example", "b@example.com", "c@x.example.org", "d@host.test", "e@foo.invalid", "f@localhost", "g@EXAMPLE.NET"]
+    for addr in ["a@corp.example", "b@example.com", "c@x.example.org", "d@host.test", "e@foo.invalid", "f@localhost", "g@EXAMPLE.NET", "h@example.com."]
         T.True(Catalog.IsExampleAddress(addr), "★ 예시 주소로 보지 않았습니다: " . addr)
     ; (공개 저장소라 실제 도메인을 적지 않는다 - static-check 가 막는다. 예약됐지만 "예시" 는 아닌 .internal 로 본다:
     ;  이름에 example · test 가 들어 있어도 끝이 예시 도메인이 아니면 실제 주소다)

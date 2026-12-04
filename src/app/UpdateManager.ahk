@@ -32,6 +32,7 @@ class UpdateManager {
     _verifier := ""
     _launch := ""
     _appDir := ""
+    _appDirGiven := false
     _version := ""
     _statePath := ""
     _exePath := ""
@@ -55,8 +56,10 @@ class UpdateManager {
         this._hasher := opts.HasProp("Hasher") ? opts.Hasher : FileHasher
         this._verifier := opts.HasProp("Verifier") ? opts.Verifier : SignatureVerifier
         this._launch := opts.HasProp("Launch") ? opts.Launch : ""
-        ; AppDir: 지금 설치된 폴더 (시험이 준다). 없으면 InstalledAppDir() 가 찾는다.
-        this._appDir := opts.HasProp("AppDir") ? opts.AppDir : UpdateManager.InstalledAppDir()
+        ; AppDir: 지금 설치된 폴더 (시험이 준다). 없으면 넘기는 순간 InstalledAppDir() 가 찾는다 -
+        ;   앱을 켠 뒤 제거 기록이 바뀔 수 있으므로 미리 정해 두지 않는다.
+        this._appDir := opts.HasProp("AppDir") ? opts.AppDir : ""
+        this._appDirGiven := opts.HasProp("AppDir")
         ; 확인하러 가는 저장소 (조립 루트의 DefaultRepository - 이 앱이 사는 곳).
         ; 설정으로 바꾸지 않는다. 다른 저장소를 보는 것은 포크가 상수를 바꿔 빌드할 일이다.
         this._defaultRepo := opts.HasProp("DefaultRepository")
@@ -279,8 +282,10 @@ class UpdateManager {
             exeName := A_ScriptName
         if !compiled || (StrLower(exeName) != "outlooktemplate.exe")
             return ""
+        ; Inno 가 지난 폴더를 찾는 것은 이 키의 "Inno Setup: App Path" 값이다 - 키가 남아 있어도
+        ; 그 값이 비면 기본 폴더에 깐다. 그래서 키가 아니라 그 값을 본다.
         if (hasUninstallKey = "")
-            hasUninstallKey := UpdateManager.RegKeyExists(UpdateManager.UninstallKey)
+            hasUninstallKey := UpdateManager.RecordedAppPath() != ""
         if hasUninstallKey
             return ""
         loop files RTrim(exeDir, "\/") . "\unins*.exe"
@@ -288,20 +293,17 @@ class UpdateManager {
         return ""
     }
 
-    ; 키가 있는가 (값이 하나라도 있거나 하위 키가 있으면). 값 하나를 읽어 보면 그 값만 빠진 키를 없다고 본다.
-    static RegKeyExists(key) {
-        try {
-            loop reg key, "KV"
-                return true
-        }
-        return false
+    ; 제거 기록에 적힌 설치 폴더 (Inno 가 업데이트 때 쓰는 값). 없으면 "".
+    static RecordedAppPath() {
+        try return Trim(RegRead(UpdateManager.UninstallKey, "Inno Setup: App Path"))
+        return ""
     }
 
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.
     HandOffTo(installerPath) {
         if (FileExist(installerPath) = "")
             throw UpdateManager.Fail("err.installerMissing", "설치 파일이 없습니다: " . installerPath, installerPath)  ; i18n-keep
-        args := UpdateManager.InstallerArgsFor(this._appDir)
+        args := UpdateManager.InstallerArgsFor(this._appDirGiven ? this._appDir : UpdateManager.InstalledAppDir())
         if IsObject(this._launch) {
             this._launch.Call(installerPath, args)
             return true

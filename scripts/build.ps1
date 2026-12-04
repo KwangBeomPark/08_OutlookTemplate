@@ -64,6 +64,9 @@ if (-not $SkipTests) {
             throw "AHK test $test did not finish within $TestTimeoutSeconds s and was stopped. A dialog was probably waiting for a click (a MsgBox without an injected Notify/Confirm, or an AutoHotkey error window)."
         }
         if ($run.ExitCode -ne 0) { throw "AHK test $test failed with exit code $($run.ExitCode). $($run.Text)" }
+        # Output still open after the test ended (a child process kept it): what came later - a warning,
+        # a failure line - was not read. Do not count that as a pass.
+        if (-not $run.Drained) { throw "AHK test $test ended but its output was still held open by another process; the result cannot be trusted." }
         # TestHarness routes #Warn to stdout instead of a modal dialog. A warning there is
         # almost always a missing #Include, which used to block the build on a dialog box
         # until someone clicked it. Fail on it instead of letting it scroll past.

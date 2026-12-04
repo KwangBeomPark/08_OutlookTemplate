@@ -95,7 +95,10 @@ $mailPattern = '[A-Za-z0-9._%+-]+@([\p{L}\p{N}.-]+\.[\p{L}]{2,})(?![\p{L}\p{N}-]
 #   check Catalog.IsExampleAddress and a warning-free configuration.
 $reservedMailSuffixes = @('.example', '.test', '.invalid', '.localhost',
     '.example.com', '.example.org', '.example.net')
-$allowedMailDomains += @('corp.internal', 'example.internal', 'myexample.internal', 'test.internal', 'x.example.internal')
+#   They are allowed ONLY in tests\ - a real company may use corp.internal for its staff, and such an
+#   address in a shipped table or a document would pass otherwise.
+$testOnlyMailDomains = @('corp.internal', 'example.internal', 'myexample.internal', 'test.internal', 'x.example.internal')
+$testsRoot = (Join-Path $repoRoot 'tests') + [IO.Path]::DirectorySeparatorChar
 function Test-ReservedMailDomain([string]$domain) {
     foreach ($s in $reservedMailSuffixes) {
         if ($domain.EndsWith($s) -or ('.' + $domain) -eq $s) { return $true }
@@ -114,7 +117,9 @@ $leaks = @($trackedFiles |
         foreach ($h in $hits) {
             foreach ($m in $h.Matches) {
                 $domain = $m.Groups[1].Value.ToLowerInvariant()
-                if ($allowedMailDomains -notcontains $domain -and -not (Test-ReservedMailDomain $domain)) {
+                $inTests = ([IO.Path]::GetFullPath($pathToCheck)).StartsWith($testsRoot, [StringComparison]::OrdinalIgnoreCase)
+                $testOnly = $inTests -and ($testOnlyMailDomains -contains $domain)
+                if ($allowedMailDomains -notcontains $domain -and -not (Test-ReservedMailDomain $domain) -and -not $testOnly) {
                     "{0}:{1}  {2}" -f (Resolve-Path -Relative $pathToCheck), $h.LineNumber, $m.Value
                 }
             }

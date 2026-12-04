@@ -91,10 +91,17 @@ function Invoke-NativeWithTimeout {
         $null = $proc.WaitForExit(10000)
     }
     $drained = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$copies, $PipeDrainSeconds * 1000)
-    foreach ($c in $copies) {
-        if ($c.IsFaulted) { throw "Could not read the output of ${FilePath}: $($c.Exception.InnerException.Message)" }
+    if ($drained) {
+        foreach ($c in $copies) {
+            if ($c.IsFaulted) { throw "Could not read the output of ${FilePath}: $($c.Exception.InnerException.Message)" }
+        }
+    } else {
+        # A child still holds the pipes. Close our ends so the copies STOP (no more writes into the
+        # buffers while we read them, no growth after we return); the caller sees Drained = false.
+        try { $proc.StandardOutput.Close() } catch { }
+        try { $proc.StandardError.Close() } catch { }
+        try { $null = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$copies, 2000) } catch { }
     }
-    # The buffers may still be written by an unfinished copy - read a snapshot.
     $utf8 = [Text.UTF8Encoding]::new($false)
     $text = $utf8.GetString($outBuf.ToArray()) + "`n" + $utf8.GetString($errBuf.ToArray())
     $all = @(($text -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })

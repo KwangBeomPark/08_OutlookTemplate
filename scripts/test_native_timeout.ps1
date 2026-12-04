@@ -40,6 +40,17 @@ Check (-not $r.TimedOut) 'a parent that finished was flagged as timed out'
 Check ($secs -lt 12) "a lingering child stretched the wait to $([int]$secs) s"
 Check ($r.Text -match 'parent-done') 'the parent output was lost'
 
+# A child that inherits the pipes and keeps them open: the run returns, and says it is not complete
+# (build.ps1 fails on Drained = false - later output such as a warning would not have been read)
+$t0 = Get-Date
+#   (ping inherits the pipes from cmd and keeps writing to them for about 15 s after cmd has exited)
+$r = Invoke-NativeWithTimeout 'cmd.exe' @('/c', 'echo', 'parent', '&', 'start', '/b', 'ping', '-n', '15', '127.0.0.1') 30 -PipeDrainSeconds 2
+$secs = ((Get-Date) - $t0).TotalSeconds
+Check (-not $r.TimedOut) 'a parent that finished was flagged as timed out (inherited pipes)'
+Check ($secs -lt 10) "a child holding the pipes stretched the wait to $([int]$secs) s"
+Check (-not $r.Drained) 'output held open by a child was reported as complete'
+Check ($r.Text -match 'parent') 'the parent output was lost (inherited pipes)'
+
 # Arguments ending in a backslash, with quotes, or empty stay separate
 $echo2 = Join-Path ([IO.Path]::GetTempPath()) ('echo-args-' + [guid]::NewGuid().ToString('N') + '.ps1')
 [IO.File]::WriteAllText($echo2, '$args | ForEach-Object { Write-Output ("<" + $_ + ">") }')
@@ -67,4 +78,4 @@ $r = Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'Start-Sleep -Seco
 Check $r.TimedOut 'timeout not reported under ErrorActionPreference Stop'
 
 if ($bad -gt 0) { throw "Invoke-NativeWithTimeout cases failed: $bad" }
-Write-Host 'PASS: Invoke-NativeWithTimeout cases (8).'
+Write-Host 'PASS: Invoke-NativeWithTimeout cases (9).'

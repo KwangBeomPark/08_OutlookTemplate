@@ -731,8 +731,12 @@ CaseInstallerArgsKeepInstallFolder() {
     ; 제거 기록이 있으면 넘기지 않는다 - 설치 프로그램이 그 폴더를 쓴다 (다른 앱 폴더의 복사본이 이기지 않게)
     T.Equal(UpdateManager.InstalledAppDir(inst, true, "OutlookTemplate.exe", true), "", "★ 제거 기록이 있는데 /DIR 을 넘깁니다")
     T.Equal(UpdateManager.InstalledAppDir(inst, true, "Other.exe", false), "", "우리 exe 가 아닌데 넘깁니다")
-    T.True(UpdateManager.RegKeyExists("HKCU\Software\Microsoft\Windows\CurrentVersion"), "있는 키를 없다고 봅니다")
-    T.False(UpdateManager.RegKeyExists("HKCU\Software\App08-NoSuchKey-" . A_TickCount), "없는 키를 있다고 봅니다")
+    ; 제거 기록 판단은 Inno 가 읽는 값(Inno Setup: App Path)으로 한다 - 키만 남고 값이 빠진 경우도 "없음"
+    src := FileRead(A_ScriptDir . "\..\src\app\UpdateManager.ahk", "UTF-8")
+    T.True(InStr(src, 'RegRead(UpdateManager.UninstallKey, "Inno Setup: App Path")') > 0
+        , "★ 제거 기록을 Inno 가 쓰는 값이 아닌 것으로 판단합니다")
+    T.True(InStr(src, "this._appDirGiven ? this._appDir : UpdateManager.InstalledAppDir()") > 0
+        , "★ 설치 폴더를 넘기는 순간이 아니라 미리 정해 둡니다 (켠 뒤 기록이 바뀌면 틀린다)")
     iss := FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8")
     T.True(InStr(UpdateManager.UninstallKey, "{20A6D8AC-9FED-4282-9292-31F27A293EAE}_is1")
         && InStr(iss, "AppId={{20A6D8AC-9FED-4282-9292-31F27A293EAE}"), "★ 제거 기록 키가 setup.iss 의 AppId 와 다릅니다")

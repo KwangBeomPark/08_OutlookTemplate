@@ -856,7 +856,7 @@ class Catalog {
         at := InStr(addr, "@", , -1)
         if !at
             return false
-        dom := StrLower(Trim(SubStr(addr, at + 1)))
+        dom := RTrim(StrLower(Trim(SubStr(addr, at + 1))), ".")      ; "example.com." (끝의 점) 도 같은 이름이다
         for base in ["example.com", "example.net", "example.org"] {
             if (dom = base || SubStr(dom, -(StrLen(base) + 1)) = "." . base)
                 return true
