@@ -169,7 +169,10 @@ end;
   app installs them itself, so this has to follow the user's current choice. }
 function WantStartupShortcut: Boolean;
 begin
-  if StartupStateKnown and WasInstalled then
+  { An in-app update (/UPDATE=1) always follows the current state, even when the uninstall key
+    went missing and the install looks like a first one: the startupicon task is on by default,
+    so a user who had turned autostart off in the tray would get it back after an update. }
+  if StartupStateKnown and (WasInstalled or IsInAppUpdate) then
     Result := HadStartupShortcut
   else
     Result := WizardIsTaskSelected('startupicon');

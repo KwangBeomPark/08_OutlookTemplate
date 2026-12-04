@@ -4,7 +4,9 @@ param(
     [string]$CompilerPath = "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe",
     [string]$BaseAhk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe",
     [switch]$SkipTests,
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    # The slowest file (test_settings_window) takes about a minute; five gives room on a slow PC.
+    [int]$TestTimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -24,6 +26,7 @@ if (-not $SkipTests) {
     & (Join-Path $PSScriptRoot 'test_release_safety.ps1')
     & (Join-Path $PSScriptRoot 'test_user_data_backup.ps1')
     & (Join-Path $PSScriptRoot 'test_hangul_check.ps1')
+    & (Join-Path $PSScriptRoot 'test_native_timeout.ps1')
     $check = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-File', ('"' + (Join-Path $PSScriptRoot 'static-check.ps1') + '"')) -Wait -PassThru -WindowStyle Hidden
     if ($check.ExitCode -ne 0) { throw 'Static checks failed.' }
     # All test writes and GUI fixtures operate on this new isolated copy.
@@ -53,7 +56,14 @@ if (-not $SkipTests) {
     foreach ($test in (@('src\OutlookTemplate.ahk') + $discovered)) {
         $arguments = @('/ErrorStdOut=UTF-8', (Join-Path $quality $test))
         if ($test -eq 'src\OutlookTemplate.ahk') { $arguments += '--self-test' }
-        $run = Invoke-NativeChecked $BaseAhk $arguments "AHK test $test"
+        # Each file gets a time limit: an error or message dialog in an unattended run waits forever
+        # (it happened twice on 2026-11-22). Fail the build instead, and say why.
+        $run = Invoke-NativeWithTimeout $BaseAhk $arguments $TestTimeoutSeconds
+        $run.Lines | ForEach-Object { Write-Host "  $_" }
+        if ($run.TimedOut) {
+            throw "AHK test $test did not finish within $TestTimeoutSeconds s and was stopped. A dialog was probably waiting for a click (a MsgBox without an injected Notify/Confirm, or an AutoHotkey error window)."
+        }
+        if ($run.ExitCode -ne 0) { throw "AHK test $test failed with exit code $($run.ExitCode). $($run.Text)" }
         # TestHarness routes #Warn to stdout instead of a modal dialog. A warning there is
         # almost always a missing #Include, which used to block the build on a dialog box
         # until someone clicked it. Fail on it instead of letting it scroll past.

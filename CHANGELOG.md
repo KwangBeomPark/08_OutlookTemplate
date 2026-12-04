@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 다음 판 — 아직 내지 않음
+
+- **예시 주소가 남아 있으면 알려 줍니다.** 처음 설치한 설정은 `@corp.example` 같은 예시 주소로 시작합니다. 그대로 두면 [검증] · 설정 창 상태 줄 · 전달 미리보기에 "예시 주소가 N개 남아 있습니다" 경고가 나옵니다 (막지는 않습니다). 예약된 예시 도메인(`example.com/net/org`, `.example` · `.test` · `.invalid` · `.localhost`)만 봅니다.
+- **앱 안 업데이트가 지금 설치 폴더에 그대로 설치합니다.** Windows 의 제거 기록이 사라진 드문 경우에도 기본 폴더에 새로 깔려 설정을 못 찾는 일이 없습니다. 트레이에서 꺼 둔 Windows 자동 실행도 업데이트 뒤 다시 켜지지 않습니다.
+- 개발: 시험 파일마다 시간 제한(5분)을 둡니다. 오류 · 알림 창이 떠서 누를 사람이 없으면 빌드가 끝없이 멈추던 것을, 이유를 적고 실패하게 했습니다.
+
 ## 1.5.0 — 화면 언어: 한국어 · English · Polski
 
 릴리즈 노트: [docs/release-notes/v1.5.0.md](docs/release-notes/v1.5.0.md)

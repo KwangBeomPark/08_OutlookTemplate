@@ -54,6 +54,44 @@ function Invoke-Native {
     }
 }
 
+# Same result shape as Invoke-Native (stdout and stderr merged), but the process gets a time limit.
+# A GUI program (AutoHotkey) that shows a modal dialog waits for a click that never comes in an
+# unattended run - a test once hung for hours on such a dialog, and a release build would hang the
+# same way. On timeout the whole process tree is killed and TimedOut is true.
+function Invoke-NativeWithTimeout {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds
+    )
+    $quoted = foreach ($a in $Arguments) {
+        if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
+    }
+    $psi = [Diagnostics.ProcessStartInfo]::new($FilePath, ($quoted -join ' '))
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+    $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+    $proc = [Diagnostics.Process]::Start($psi)
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $errTask = $proc.StandardError.ReadToEndAsync()
+    $timedOut = -not $proc.WaitForExit($TimeoutSeconds * 1000)
+    if ($timedOut) {
+        & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null
+        $null = $proc.WaitForExit(10000)
+    } else {
+        $proc.WaitForExit()      # flush the redirected streams
+    }
+    $all = @((($outTask.Result + "`n" + $errTask.Result) -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    return [pscustomobject]@{
+        ExitCode = $(if ($timedOut) { -1 } else { $proc.ExitCode })
+        TimedOut = $timedOut
+        Lines    = $all
+        Text     = ($all -join "`n")
+    }
+}
+
 function Invoke-Git {
     param(
         [Parameter(Mandatory = $true)][string]$RepoRoot,

@@ -993,6 +993,43 @@ CaseOldFourArgValidatorsStillRun() {
 TwoParams(a, b) {
     return a + b
 }
+; ★ 예시 주소(@corp.example 등 예약 도메인)가 남아 있으면 경고한다 - 오류는 아니다 (시험할 때 쓴다).
+;   처음 설치한 설정이 이 주소로 시작한다. 그대로 전달하면 아무에게도 가지 않는다 (1.5.1).
+CaseExampleAddressesWarn() {
+    for addr in ["a@corp.example", "b@example.com", "c@x.example.org", "d@host.test", "e@foo.invalid", "f@localhost", "g@EXAMPLE.NET"]
+        T.True(Catalog.IsExampleAddress(addr), "★ 예시 주소로 보지 않았습니다: " . addr)
+    ; (공개 저장소라 실제 도메인을 적지 않는다 - static-check 가 막는다. 예약됐지만 "예시" 는 아닌 .internal 로 본다:
+    ;  이름에 example · test 가 들어 있어도 끝이 예시 도메인이 아니면 실제 주소다)
+    for addr in ["a@corp.internal", "b@example.internal", "c@myexample.internal", "d@test.internal", "e@x.example.internal", "no-at-sign"]
+        T.False(Catalog.IsExampleAddress(addr), "★ 실제 주소를 예시로 봤습니다: " . addr)
+
+    ul := Lang("en")
+    res := Fx.Standard().Validate(ul)
+    T.True(res.IsValid, "예시 주소는 오류가 아닙니다 (막지 않는다)")
+    hits := []
+    for w in res.Warnings {
+        if InStr(w, "example address")
+            hits.Push(w)
+    }
+    T.Equal(hits.Length, 1, "★ 예시 주소 경고가 한 번 나오지 않습니다")
+    T.Contains(hits.Length ? hits[1] : "", "@corp.example", "어떤 주소인지 보이지 않습니다")
+    T.Contains(hits.Length ? hits[1] : "", ", ...", "4개 넘으면 줄여 보이지 않습니다")
+
+    ; 바꾸면 사라진다. 끈 그룹 · 끈 메뉴 행의 주소는 세지 않는다
+    p := Fx.StandardParts()
+    for g in p.Groups
+        g.Email := StrReplace(g.Email, "@corp.example", "@corp.internal")
+    for m in p.Menus {
+        m.ToGroups := StrReplace(m.ToGroups, "@corp.example", "@corp.internal")
+        m.CcGroups := StrReplace(m.CcGroups, "@corp.example", "@corp.internal")
+    }
+    p.Groups[1].Email := "left@corp.example", p.Groups[1].Enabled := "0"
+    clean := Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)
+    for w in clean.Warnings
+        T.False(InStr(w, "example address") > 0, "★ 실제 주소 · 끈 그룹인데 예시 주소 경고가 남았습니다: " . w)
+}
+T.Case("★ 예시 주소가 남아 있으면 경고한다 (막지는 않는다)", "CAT-EX", CaseExampleAddressesWarn)
+
 ValidatorThatFails(this, row, cat, res, level, lg) {
     throw ValueError("validator broke")
 }

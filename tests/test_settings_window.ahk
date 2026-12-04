@@ -62,14 +62,34 @@ global MgrSrc := A_ScriptDir . "\..\src\ui\SettingsWindow.ahk"
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
 
 NewSession() {
-    p := Fx.StandardParts()
+    p := WithoutExampleDomain(Fx.StandardParts())
     return EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
+}
+
+; 공용 픽스처의 @corp.example 을 사내용 도메인(.internal)으로 바꾼 사본 - 이 창의 시험은 경고 없는
+; 깨끗한 설정을 전제로 한다 (예시 주소 경고는 1.5.1 에 생겼고, tests\test_catalog.ahk 가 본다).
+WithoutExampleDomain(p) {
+    for g in p.Groups
+        g.Email := StrReplace(g.Email, "@corp.example", "@corp.internal")
+    for m in p.Menus {
+        m.ToGroups := StrReplace(m.ToGroups, "@corp.example", "@corp.internal")
+        m.CcGroups := StrReplace(m.CcGroups, "@corp.example", "@corp.internal")
+    }
+    return p
 }
 
 ; 실제 .tsv 네 개가 있는 임시 폴더
 NewDataDir() {
     dir := T.TempDir()
     FileCopy(SchemaDir . "\*.tsv", dir . "\")
+    ; 예시 자료의 @corp.example 은 예약된 예시 도메인이라 검증이 "예시 주소" 경고를 낸다 (1.5.1).
+    ;   이 창의 시험은 **깨끗한 설정**을 전제로 하므로 사내용 도메인(.internal, 예시가 아님)으로 바꾼다.
+    ;   경고 자체는 tests\test_catalog.ahk 가 본다.
+    loop files dir . "\*.tsv" {
+        txt := CsvStore.ReadText(A_LoopFileFullPath)
+        if InStr(txt, "@corp.example")
+            CsvStore.WriteTextAtomic(A_LoopFileFullPath, StrReplace(txt, "@corp.example", "@corp.internal"))
+    }
     DirCreate(dir . "\bodies")
     ; ★ 본문 표가 가리키는 HTML 을 실제로 만든다.
     ;
@@ -422,7 +442,7 @@ CaseWindowSurvivesEmptyBodies() {
         "seq`tlevel1`tlevel2`tto_groups`tcc_groups`tbody_id`taction`ttarget`tenabled`tnote`r`n"
         . "1`t보고`t승인자`tEmailTo1`t`t`tforward`t`t1`t`r`n")
     CsvStore.WriteTextAtomic(dir . "\emailGroup_current.tsv",
-        "group_id`temail`tperson_name`tnote`tenabled`r`nEmailTo1`tapprover1@corp.example`t승인자`t`t1`r`n")
+        "group_id`temail`tperson_name`tnote`tenabled`r`nEmailTo1`tapprover1@corp.internal`t승인자`t`t1`r`n")
     CsvStore.WriteTextAtomic(dir . "\bodies_current.tsv",
         "body_id`tbody_name`tfile_name`tdescription`tenabled`r`n")
 
@@ -1964,7 +1984,7 @@ CaseEmptyBodyShowsWarningInListAndStatus() {
 T.Case("★ 보이는 글자가 없는 본문은 파일 칸과 상태 줄에 경고한다", "MGR-39", CaseEmptyBodyShowsWarningInListAndStatus)
 
 CaseStatusLineEmptyBodyWording() {
-    p := Fx.StandardParts()
+    p := WithoutExampleDomain(Fx.StandardParts())
     ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
     ok := ses.Validate()
     T.Equal(SettingsWindow.StatusLine(ok, 0), "문제 없습니다.")

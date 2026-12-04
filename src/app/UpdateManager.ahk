@@ -248,15 +248,31 @@ class UpdateManager {
     ; 전에는 인자 없이 마법사를 띄웠다. 마법사에서 [취소] 를 누르면 앱이 꺼진 채였다.
     static InstallerArgs := "/SILENT /NOCANCEL /NORESTART /UPDATE=1"
 
+    ; 설치 프로그램에 넘길 인자. appDir 가 있으면 /DIR="..." 로 **지금 설치된 폴더**를 준다.
+    ;   설치 프로그램은 보통 Windows 의 제거 기록에서 지난 폴더를 찾는다(UsePreviousAppDir). 그 기록이
+    ;   사라지면 기본 폴더에 새로 깔아, 지난 폴더의 UserSetting(설정 · 본문)을 못 찾는 앱이 켜졌다.
+    static InstallerArgsFor(appDir := "") {
+        dir := RTrim(Trim(String(appDir)), "\/")
+        if (dir = "" || InStr(dir, '"'))
+            return UpdateManager.InstallerArgs
+        return UpdateManager.InstallerArgs . ' /DIR="' . dir . '"'
+    }
+
+    ; 지금 설치된 폴더. 컴파일된 앱만 - 소스로 돌릴 때는 저장소 폴더라 넘기면 안 된다.
+    static InstalledAppDir() {
+        return A_IsCompiled ? A_ScriptDir : ""
+    }
+
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.
     HandOffTo(installerPath) {
         if (FileExist(installerPath) = "")
             throw UpdateManager.Fail("err.installerMissing", "설치 파일이 없습니다: " . installerPath, installerPath)  ; i18n-keep
+        args := UpdateManager.InstallerArgsFor(UpdateManager.InstalledAppDir())
         if IsObject(this._launch) {
-            this._launch.Call(installerPath, UpdateManager.InstallerArgs)
+            this._launch.Call(installerPath, args)
             return true
         }
-        Run('"' . installerPath . '" ' . UpdateManager.InstallerArgs)
+        Run('"' . installerPath . '" ' . args)
         return true
     }
 

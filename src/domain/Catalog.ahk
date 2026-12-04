@@ -680,6 +680,21 @@ class Catalog {
             }
         }
 
+        ; [경고 14b] 예시 주소가 남아 있다. 처음 설치한 설정(시드)은 @corp.example 같은 예약된 예시
+        ;   도메인을 쓴다 - 그대로 전달하면 아무에게도 가지 않는다. 막지는 않는다(시험할 때 쓴다).
+        examples := Catalog.ExampleAddresses(this._allRecipients, this._allMenuRows, this._SplitList.Bind(this))
+        if (examples.Length > 0) {
+            shown := ""
+            for i, addr in examples {
+                if (i > 3)
+                    break
+                shown .= (shown = "" ? "" : ", ") . addr
+            }
+            if (examples.Length > 3)
+                shown .= ", ..."
+            res.AddWarning("emailGroup_current.tsv", ul.Tr("dom.catExampleAddr", examples.Length, shown))
+        }
+
         ; [경고 15] 참조되지 않는 본문 존재 여부
         usedBodyMap := Map()
         usedBodyMap.CaseSense := "Off"
@@ -825,6 +840,47 @@ class Catalog {
             hintMsg := ul.Tr("dom.catSuggestHint", suggestion)
         }
         res.AddError(this._Loc(sourceObj, fallbackFile, ul), msg, hintMsg)
+    }
+
+    ; 예약된 예시 도메인인가 (RFC 2606 / 6761): example · example.com/net/org 와 그 아래,
+    ;   최상위 .example · .test · .invalid · .localhost. 그런 주소로는 메일이 가지 않는다.
+    static IsExampleAddress(addr) {
+        at := InStr(addr, "@", , -1)
+        if !at
+            return false
+        dom := StrLower(Trim(SubStr(addr, at + 1)))
+        for base in ["example.com", "example.net", "example.org"] {
+            if (dom = base || SubStr(dom, -(StrLen(base) + 1)) = "." . base)
+                return true
+        }
+        for tld in ["example", "test", "invalid", "localhost"] {
+            if (dom = tld || SubStr(dom, -(StrLen(tld) + 1)) = "." . tld)
+                return true
+        }
+        return false
+    }
+
+    ; 켜진 수신자 그룹 주소와 켜진 메뉴 행의 To · Cc 에 바로 적은 주소 중 예시 주소 (겹치지 않게, 처음 나온 순서).
+    static ExampleAddresses(recipients, menuRows, splitter) {
+        seen := Map()
+        seen.CaseSense := "Off"
+        out := []
+        for r in recipients {
+            if (HasProp(r, "IsEnabled") && !r.IsEnabled)
+                continue
+            addr := Trim(r.Email)
+            if (addr != "" && Catalog.IsExampleAddress(addr) && !seen.Has(addr))
+                seen[addr] := true, out.Push(addr)
+        }
+        for m in menuRows {
+            if (!m.IsEnabled || m.IsSeparator)
+                continue
+            for t in splitter.Call(m.ToGroups . ";" . m.CcGroups) {
+                if (InStr(t, "@") && Catalog.IsExampleAddress(t) && !seen.Has(t))
+                    seen[t] := true, out.Push(t)
+            }
+        }
+        return out
     }
 
     ; 동작 검증기를 부른다. P2 에서 다섯째 인자(화면 언어)가 생겼지만, 그 전에 ActionRegistry.Register 로

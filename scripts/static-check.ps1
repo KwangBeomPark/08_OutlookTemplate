@@ -84,6 +84,19 @@ $allowedMailDomains = @(
 )
 $mailPattern = '[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})'
 
+# Reserved names that can never be a real organisation's public mail domain, with any subdomain:
+# RFC 2606 / 6761 (.example .test .invalid .localhost, example.com/net/org) and ICANN's private-use
+# .internal (2024). Tests need a few of these: "is this an example address?" (Catalog.IsExampleAddress)
+# must be checked against names that are reserved but NOT example names (*.internal).
+$reservedMailSuffixes = @('.example', '.test', '.invalid', '.localhost', '.internal',
+    '.example.com', '.example.org', '.example.net')
+function Test-ReservedMailDomain([string]$domain) {
+    foreach ($s in $reservedMailSuffixes) {
+        if ($domain.EndsWith($s) -or ('.' + $domain) -eq $s) { return $true }
+    }
+    return $false
+}
+
 $leaks = @($trackedFiles |
     Where-Object {
         (Test-Path -LiteralPath $_ -PathType Leaf) -and
@@ -95,7 +108,7 @@ $leaks = @($trackedFiles |
         foreach ($h in $hits) {
             foreach ($m in $h.Matches) {
                 $domain = $m.Groups[1].Value.ToLowerInvariant()
-                if ($allowedMailDomains -notcontains $domain) {
+                if ($allowedMailDomains -notcontains $domain -and -not (Test-ReservedMailDomain $domain)) {
                     "{0}:{1}  {2}" -f (Resolve-Path -Relative $pathToCheck), $h.LineNumber, $m.Value
                 }
             }

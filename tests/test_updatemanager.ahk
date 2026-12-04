@@ -713,4 +713,20 @@ CaseHandOffPassesSilentRelaunchArgs() {
 }
 T.Case("★ 설치는 조용히, 취소 없이, 끝나면 다시 켠다", "F-214", CaseHandOffPassesSilentRelaunchArgs)
 
+; ★ 앱 안 업데이트는 지금 설치된 폴더를 /DIR 로 넘긴다 - 제거 기록이 사라져도 엉뚱한 폴더에 새로
+;   깔려 설정(UserSetting)을 못 찾는 일이 없게. 소스로 돌릴 때(시험 포함)는 넘기지 않는다.
+CaseInstallerArgsKeepInstallFolder() {
+    T.Equal(UpdateManager.InstallerArgsFor(""), UpdateManager.InstallerArgs, "폴더가 없는데 /DIR 을 붙였습니다")
+    got := UpdateManager.InstallerArgsFor("D:\Apps\Outlook Template\")
+    T.True(InStr(got, UpdateManager.InstallerArgs) = 1, "기본 인자가 빠졌습니다")
+    T.True(InStr(got, '/DIR="D:\Apps\Outlook Template"') > 0, "★ 설치 폴더를 넘기지 않았습니다 (공백 · 끝의 \ 처리): " . got)
+    T.Equal(UpdateManager.InstallerArgsFor('C:\bad"dir'), UpdateManager.InstallerArgs, "따옴표가 든 경로를 그대로 넘겼습니다")
+    T.Equal(UpdateManager.InstalledAppDir(), A_IsCompiled ? A_ScriptDir : "", "소스 실행에서 저장소 폴더를 설치 폴더로 넘깁니다")
+    ; 설치 스크립트: 앱 안 업데이트는 처음 설치처럼 보여도 자동 실행을 지금 상태대로 둔다
+    iss := FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8")
+    T.True(InStr(iss, "if StartupStateKnown and (WasInstalled or IsInAppUpdate) then") > 0
+        , "★ 앱 안 업데이트가 꺼 둔 자동 실행을 다시 켤 수 있습니다")
+}
+T.Case("★ 앱 안 업데이트는 설치 폴더 · 자동 실행을 지금 그대로 둔다", "F-214", CaseInstallerArgsKeepInstallFolder)
+
 ExitApp T.Summary()
