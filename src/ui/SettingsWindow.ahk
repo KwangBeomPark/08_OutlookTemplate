@@ -228,9 +228,13 @@ class SettingsWindow {
         return txt
     }
 
-    ; "20261108143000" -> "2026-11-08 14:30"
+    ; "20261108143000" -> "2026-11-08 14:30",  백업 폴더 이름 "20261108-143025(-2)" -> "2026-11-08 14:30:25 (2)"
+    ;   (같은 초에 두 벌이면 뒤에 번호가 붙는다 - 목록에서 둘을 가를 수 있게 초와 번호까지 보인다)
     static StampText(stamp, useLang := 0) {
         s := Trim(String(stamp))
+        if RegExMatch(s, "^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(\d{1,3}))?$", &m)
+            return m[1] . "-" . m[2] . "-" . m[3] . " " . m[4] . ":" . m[5] . ":" . m[6]
+                . (m[7] != "" ? " (" . m[7] . ")" : "")
         if (StrLen(s) < 12)
             return (s = "") ? SettingsWindow.PickLang(useLang).Tr("settings.stampUnknown") : s
         return SubStr(s, 1, 4) . "-" . SubStr(s, 5, 2) . "-" . SubStr(s, 7, 2)

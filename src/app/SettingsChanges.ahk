@@ -357,11 +357,15 @@ class SettingsChanges {
             if (FileExist(p) != "")
                 return ui.Tr("settings.bodyIsFolder", p)
             try {
-                if CsvStore.CreateTextIfAbsent(p, empty)
+                if this._CreateNewBody(p, empty)
                     created.Push(p)
             } catch as err {
                 return ui.Tr("settings.bodyCreateFailed", ui.ErrText(err))
             }
+            ; ★ 만들지 못했으면(그 사이 같은 이름이 생겼다) 그것이 **파일**인지 다시 본다. 폴더가 생겼으면
+            ;   본문 파일이 없는 채로 표를 들여놓게 된다 - 멈춘다.
+            if !CsvStore.IsRegularFile(p)
+                return ui.Tr("settings.bodyIsFolder", p)
         }
         return ""
     }

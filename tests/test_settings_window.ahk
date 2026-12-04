@@ -489,6 +489,8 @@ T.Case("모르는 키는 이름을 그대로 보여준다", "MGR-14", (*) => (
 
 T.Case("스냅샷 시각을 사람이 읽는 꼴로 보여준다", "MGR-15", (*) => (
     T.Equal(SettingsWindow.StampText("20261108143022"), "2026-11-08 14:30"),
+    T.Equal(SettingsWindow.StampText("20261204-143025"), "2026-12-04 14:30:25", "★ 백업 폴더 이름의 시각이 틀립니다"),
+    T.Equal(SettingsWindow.StampText("20261204-143025-2"), "2026-12-04 14:30:25 (2)", "★ 같은 초의 두 벌을 가를 수 없습니다"),
     T.Equal(SettingsWindow.StampText(""), "(시간 모름)")
 ))
 

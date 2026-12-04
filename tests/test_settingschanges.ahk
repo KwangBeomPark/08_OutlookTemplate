@@ -478,6 +478,31 @@ CaseApplyImportSameTablesOnlyCreatesFiles() {
 }
 T.Case("★ 적용: 표가 같으면 승인된 빈 파일만 만들고 발행하지 않는다", "CHG-08", CaseApplyImportSameTablesOnlyCreatesFiles)
 
+; ★★ 빈 본문을 만드는 사이에 같은 이름의 **폴더**가 생기면 멈춘다 - 파일이 이미 있는 것처럼 넘어가면
+;   본문 파일 없는 표를 들여놓는다 (3라운드 리뷰).
+class FolderRacingChanges extends SettingsChanges {
+    _CreateNewBody(full, text) {
+        DirCreate(full)
+        return super._CreateNewBody(full, text)
+    }
+}
+CaseApplyImportStopsWhenAFolderTakesTheBodyName() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    FileDelete(dir . "\bodies\body1.html")
+    sameParts := repo.Parts()
+    sameParts.Warnings := []
+    ch := FolderRacingChanges({ Repo: repo, DataDir: dir, Workbook: FakeWorkbook(sameParts, true) })
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    T.Equal(plan.ToCreate.Length, 1, "전제가 깨졌습니다")
+    res := ch.ApplyImport(plan)
+    T.False(res.Ok, "★★ 본문 자리에 폴더가 생겼는데 적용을 계속했습니다")
+    T.False(res.HasProp("Published") && res.Published, "★★ 본문 파일 없이 발행했습니다")
+    T.True(DirExist(dir . "\bodies\body1.html") != "", "전제: 폴더가 생겼어야 합니다")
+}
+T.Case("★★ 적용: 빈 본문 자리에 폴더가 생기면 멈춘다", "CHG-11", CaseApplyImportStopsWhenAFolderTakesTheBodyName)
+
 CaseApplyImportFailureCleansOnlyWithoutPending() {
     for pending in [false, true] {
         withPending := pending

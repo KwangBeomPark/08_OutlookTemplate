@@ -342,4 +342,20 @@ CaseFailedLiveLeavesNoRestoreCandidate() {
 T.Case("★★ 실패한 백업은 폴더를 치우고, 못 치워도 되돌릴 후보에서 빠진다", "SNAP-07", CaseFailedLiveLeavesNoRestoreCandidate)
 T.Case("★★ 빼지 못했으면 Ok 가 아니고, 옛 벌을 밀어내지도 않는다", "SNAP-06", CaseExcludeThatCannotHoldIsNotOkAndDoesNotPrune)
 
+; ★★ 치우기는 **우리가 이름을 바꾼** 실패한 벌(_incomplete- + 백업 시각)만 지운다. 사람이 _incomplete- 로
+;   시작하는 이름으로 따로 둔 폴더는 그대로 둔다 - 지우면 휴지통에도 남지 않는다 (3라운드 리뷰).
+CaseSweepLeavesFoldersItDidNotName() {
+    dir := NewDir()
+    snaps := NewSnaps(dir)
+    root := AppPaths.SnapshotsDir(dir)
+    ours := root . "\" . AppPaths.IncompletePrefix . "20261204-143025"
+    users := root . "\" . AppPaths.IncompletePrefix . "manual"
+    DirCreate(ours), DirCreate(users)
+    FileAppend("kept body", users . "\body1.html", "UTF-8")
+    snaps.Prune()
+    T.False(DirExist(ours) != "", "우리가 이름을 바꾼 실패한 벌을 치우지 않았습니다")
+    T.True(DirExist(users) != "" && FileExist(users . "\body1.html") != "", "★★ 사람이 둔 폴더를 지웠습니다")
+}
+T.Case("★★ 치우기는 우리가 이름 붙인 실패한 벌만 지운다", "SNAP-09", CaseSweepLeavesFoldersItDidNotName)
+
 ExitApp T.Summary()

@@ -184,8 +184,13 @@ class SettingsSnapshots {
         root := AppPaths.SnapshotsDir(this._dataDir)
         if (root = "" || !DirExist(root))
             return
-        loop files root . "\" . AppPaths.IncompletePrefix . "*", "D"
-            this._Remove(A_LoopFileFullPath)
+        ; ★ 우리가 붙인 이름(_incomplete- + 백업 시각 모양)만 지운다. 사람이 _incomplete-로 시작하는
+        ;   이름의 폴더를 따로 두었다면 건드리지 않는다 - 지우면 휴지통에도 남지 않는다.
+        loop files root . "\" . AppPaths.IncompletePrefix . "*", "D" {
+            rest := SubStr(A_LoopFileName, StrLen(AppPaths.IncompletePrefix) + 1)
+            if AppPaths.IsSnapshotName(rest)
+                this._Remove(A_LoopFileFullPath)
+        }
     }
 
     ; 뜬 한 벌에서 exclude 의 파일을 뺀다. 빼지 못한 것의 이름(쉼표로 이은 글)을 돌려준다 - 다 뺐으면 "".

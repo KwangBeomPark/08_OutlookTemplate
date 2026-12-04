@@ -80,8 +80,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `scripts/test_hangul_check.ps1` pins the scanner's cases.
 - `src/app/` (L2): `SettingsStore.ahk` validated `settings.ini` (`Language` is read early by
   `PeekLanguage`, before any dialog can appear),
-  `Repository.ahk` the four-table reader (format check; `Load`/`Reload` validate before they
-  commit; `Parts` and `OpenDraft` give the settings screen its copy; `WriteParts` is the only
+  `Repository.ahk` the four-table reader (format check; `Reload` validates before it commits,
+  `Load` does not - its caller validates: the root before it turns the engine on, so a broken
+  config can still be opened in the settings screen to repair it; `Parts` and `OpenDraft` give the settings screen its copy; `WriteParts` is the only
   table writer, and it is handed to `SettingsPublisher` as the stage step; `.csv` is not read),
   `SettingsPublisher.ahk` writes the four tables together and recovers after an interruption
   (`pending.tsv` / `applied.tsv`), `WorkbookService.ahk` the Excel workbook path, create and read,
