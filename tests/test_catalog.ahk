@@ -1042,6 +1042,19 @@ CaseExampleAddressesWarn() {
     p.Groups[2].GroupId := "reviewers@example.com", p.Groups[2].Email := "reviewer@corp.internal"
     p.Menus[1].CcGroups := "reviewers@example.com"
     T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 그룹 ID 를 예시 주소로 셉니다")
+    ; 그 그룹의 줄이 모두 꺼지면 그 글자는 주소다 - 센다
+    for g in p.Groups {
+        if (g.GroupId = "reviewers@example.com")
+            g.Enabled := "0"
+    }
+    T.Contains(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "reviewers@example.com"
+        , "★ 꺼진 그룹의 ID(그대로 주소가 됨)를 세지 않습니다")
+    ; 같은 주소가 그룹과 메뉴 둘 다에 있으면 위치에 두 표 모두
+    p.Groups[3].Email := "both@example.com", p.Groups[3].Enabled := "1"
+    p.Menus[1].CcGroups := "both@example.com"
+    hit := ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul))
+    T.Contains(hit, "emailGroup_current.tsv", "그룹 쪽 위치가 빠졌습니다")
+    T.Contains(hit, "menus_current.tsv", "★ 같은 주소가 그룹에도 있으면 메뉴 쪽 위치가 빠집니다")
 }
 ExampleWarningOf(res) {
     for w in res.Warnings {

@@ -878,7 +878,7 @@ RunSelfTest() {
 
         res := cat.Validate()
         if !res.IsValid {
-            try FileAppend "Validation Failed:`n" . res.Report() . "`n", "*"
+            try FileAppend "Validation Failed:`n" . res.Report() . "`n", "*", "UTF-8"
             return 1
         }
 
@@ -899,10 +899,10 @@ RunSelfTest() {
         }
 
         try FileAppend "Self-test passed. levels=" . cat.Levels.Length
-            . " drafts=" . drafts . " bodies=" . cat.Bodies.Length . "`n", "*"
+            . " drafts=" . drafts . " bodies=" . cat.Bodies.Length . "`n", "*", "UTF-8"
         return 0
     } catch as err {
-        try FileAppend "Self-test exception: " . err.Message . "`n", "*"
+        try FileAppend "Self-test exception: " . err.Message . "`n", "*", "UTF-8"
         return 2
     }
 }

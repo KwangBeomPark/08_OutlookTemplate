@@ -59,23 +59,28 @@ function Invoke-Native {
 # unattended run - a test once hung for hours on such a dialog, and a release build would hang the
 # same way. On timeout the whole process tree is killed and TimedOut is true.
 #
-# Output goes to two temporary FILES, not pipes: with pipes, a child process that inherited them
-# keeps the read open after the parent exits, and the wait ignored the time limit (P1.5.1 review).
+# The process is started with Process.Start (it owns its handle from the start, so ExitCode is never
+# lost - Start-Process can lose it when the program exits very fast, PowerShell issue 20400). Both
+# pipes are copied asynchronously into memory buffers. The wait is on the PROCESS, never on the pipes:
+# a child that inherited the pipes keeps them open after the parent exits, so after the exit we give
+# the copies at most PipeDrainSeconds and then take what has arrived.
 function Invoke-NativeWithTimeout {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$Arguments = @(),
-        [Parameter(Mandatory = $true)][int]$TimeoutSeconds
+        [Parameter(Mandatory = $true)][int]$TimeoutSeconds,
+        [int]$PipeDrainSeconds = 5
     )
-    $base = Join-Path ([IO.Path]::GetTempPath()) ('native-' + [guid]::NewGuid().ToString('N'))
-    $outFile = $base + '.out'
-    $errFile = $base + '.err'
+    if ($TimeoutSeconds -lt 1) { throw "TimeoutSeconds must be at least 1 (got $TimeoutSeconds)." }
     $argLine = (@($Arguments) | ForEach-Object { ConvertTo-WindowsArgument $_ }) -join ' '
-    $start = @{ FilePath = $FilePath; NoNewWindow = $true; PassThru = $true
-        RedirectStandardOutput = $outFile; RedirectStandardError = $errFile }
-    if ($argLine -ne '') { $start.ArgumentList = $argLine }
-    $proc = Start-Process @start
-    $null = $proc.Handle          # Windows PowerShell 5.1 only keeps ExitCode if the handle was opened
+    $psi = [Diagnostics.ProcessStartInfo]::new($FilePath, $argLine)
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $proc = [Diagnostics.Process]::Start($psi)
+    $outBuf = [IO.MemoryStream]::new()
+    $errBuf = [IO.MemoryStream]::new()
+    $copies = @($proc.StandardOutput.BaseStream.CopyToAsync($outBuf), $proc.StandardError.BaseStream.CopyToAsync($errBuf))
     $timedOut = -not $proc.WaitForExit($TimeoutSeconds * 1000)
     if ($timedOut) {
         $previous = $ErrorActionPreference
@@ -85,18 +90,18 @@ function Invoke-NativeWithTimeout {
         $ErrorActionPreference = $previous
         $null = $proc.WaitForExit(10000)
     }
-    $text = ''
-    foreach ($f in @($outFile, $errFile)) {
-        try {
-            $fs = [IO.FileStream]::new($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
-            try { $text += [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() + "`n" } finally { $fs.Dispose() }
-        } catch { }
-        Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue
+    $drained = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$copies, $PipeDrainSeconds * 1000)
+    foreach ($c in $copies) {
+        if ($c.IsFaulted) { throw "Could not read the output of ${FilePath}: $($c.Exception.InnerException.Message)" }
     }
+    # The buffers may still be written by an unfinished copy - read a snapshot.
+    $utf8 = [Text.UTF8Encoding]::new($false)
+    $text = $utf8.GetString($outBuf.ToArray()) + "`n" + $utf8.GetString($errBuf.ToArray())
     $all = @(($text -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     return [pscustomobject]@{
         ExitCode = $(if ($timedOut) { -1 } else { $proc.ExitCode })
         TimedOut = $timedOut
+        Drained  = $drained
         Lines    = $all
         Text     = ($all -join "`n")
     }

@@ -57,7 +57,7 @@ THarnessFatal(err, mode) {
         text .= "`n  추가: " . err.Extra
     if (T.CurrentCase != "")
         text .= "`n  마지막 사례: " . T.CurrentCase
-    FileAppend(text . "`n", "*")
+    FileAppend(text . "`n", "*", "UTF-8")      ; 빌드는 표준 출력을 UTF-8 로 읽는다 (기본 ANSI 면 한글이 깨진다)
     try T.Cleanup()
     ExitApp 3
 }

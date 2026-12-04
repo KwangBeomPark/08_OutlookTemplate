@@ -688,7 +688,8 @@ class Catalog {
             shown := ""
             files := Map()
             for i, one in examples {
-                files[one.File] := true
+                for f, _ in one.Files
+                    files[f] := true
                 if (i <= 3)
                     shown .= (shown = "" ? "" : ", ") . one.Addr
             }
@@ -868,22 +869,31 @@ class Catalog {
     }
 
     ; 켜진 수신자 그룹 주소와 켜진 메뉴 행의 To · Cc 에 바로 적은 주소 중 예시 주소
-    ;   [{ Addr, File }] (겹치지 않게, 처음 나온 순서).
-    ; ★ 메뉴 칸의 글자가 그룹 ID 이면 주소가 아니다 - 그룹 ID 에 @ 가 들어 있어도 실제 받는 사람은
-    ;   그 그룹의 주소다 (그 주소는 위 수신자 그룹에서 이미 본다).
+    ;   [{ Addr, Files: Map(표 이름) }] - 주소는 한 번만, 그 주소가 있는 표는 모두 (같은 주소가 그룹과
+    ;   메뉴 둘 다에 있으면 둘 다 고쳐야 한다).
+    ; ★ 메뉴 칸의 글자가 **켜진** 그룹의 ID 이면 주소가 아니다 - 받는 사람은 그 그룹의 주소다. 줄이 모두
+    ;   꺼진 그룹의 ID 는 그룹으로 풀리지 않고 그 글자 그대로 주소가 되므로 센다.
     static ExampleAddresses(recipients, menuRows, splitter) {
-        seen := Map()
-        seen.CaseSense := "Off"
+        byAddr := Map()
+        byAddr.CaseSense := "Off"
         groupIds := Map()
         groupIds.CaseSense := "Off"
         out := []
+        add(addr, file) {
+            if !byAddr.Has(addr) {
+                one := { Addr: addr, Files: Map() }
+                byAddr[addr] := one
+                out.Push(one)
+            }
+            byAddr[addr].Files[file] := true
+        }
         for r in recipients {
-            groupIds[Trim(r.GroupId)] := true
             if (HasProp(r, "IsEnabled") && !r.IsEnabled)
                 continue
+            groupIds[Trim(r.GroupId)] := true
             addr := Trim(r.Email)
-            if (addr != "" && Catalog.IsExampleAddress(addr) && !seen.Has(addr))
-                seen[addr] := true, out.Push({ Addr: addr, File: "emailGroup_current.tsv" })
+            if (addr != "" && Catalog.IsExampleAddress(addr))
+                add(addr, "emailGroup_current.tsv")
         }
         for m in menuRows {
             if (!m.IsEnabled || m.IsSeparator)
@@ -891,8 +901,8 @@ class Catalog {
             for t in splitter.Call(m.ToGroups . ";" . m.CcGroups) {
                 if groupIds.Has(t)
                     continue
-                if (InStr(t, "@") && Catalog.IsExampleAddress(t) && !seen.Has(t))
-                    seen[t] := true, out.Push({ Addr: t, File: "menus_current.tsv" })
+                if (InStr(t, "@") && Catalog.IsExampleAddress(t))
+                    add(t, "menus_current.tsv")
             }
         }
         return out

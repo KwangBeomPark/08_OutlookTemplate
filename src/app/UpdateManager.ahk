@@ -265,16 +265,36 @@ class UpdateManager {
     ;   ★ 소스로 돌릴 때는 저장소 폴더이고, 설치본을 다른 곳(내려받기 폴더 등)에 복사해 켰을 때는
     ;     그 복사본 자리다. 그런 곳을 /DIR 로 주면 업데이트가 거기에 새로 설치된다 - 그래서 넘기지 않는다
     ;     (설치 프로그램이 제거 기록의 지난 폴더를 쓴다).
-    static InstalledAppDir(exeDir := "", compiled := "") {
+    ;   ★ 그리고 **제거 기록이 없을 때만**이다. 기록이 있으면 설치 프로그램이 그 폴더를 쓰므로 넘길 까닭이
+    ;     없다 - 넘기면 오히려 (다른 앱의 unins000.exe 가 있는 폴더로 복사한 exe 처럼) 엉뚱한 자리가 이긴다.
+    ;     exe 이름도 우리 것(OutlookTemplate.exe)이어야 한다.
+    static UninstallKey := "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{20A6D8AC-9FED-4282-9292-31F27A293EAE}_is1"
+
+    static InstalledAppDir(exeDir := "", compiled := "", exeName := "", hasUninstallKey := "") {
         if (compiled = "")
             compiled := A_IsCompiled
         if (exeDir = "")
             exeDir := A_ScriptDir
-        if !compiled
+        if (exeName = "")
+            exeName := A_ScriptName
+        if !compiled || (StrLower(exeName) != "outlooktemplate.exe")
+            return ""
+        if (hasUninstallKey = "")
+            hasUninstallKey := UpdateManager.RegKeyExists(UpdateManager.UninstallKey)
+        if hasUninstallKey
             return ""
         loop files RTrim(exeDir, "\/") . "\unins*.exe"
             return exeDir
         return ""
+    }
+
+    ; 키가 있는가 (값이 하나라도 있거나 하위 키가 있으면). 값 하나를 읽어 보면 그 값만 빠진 키를 없다고 본다.
+    static RegKeyExists(key) {
+        try {
+            loop reg key, "KV"
+                return true
+        }
+        return false
     }
 
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.

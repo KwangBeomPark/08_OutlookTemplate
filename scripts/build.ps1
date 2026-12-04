@@ -6,7 +6,7 @@ param(
     [switch]$SkipTests,
     [switch]$SkipInstaller,
     # The slowest file (test_settings_window) takes about a minute; five gives room on a slow PC.
-    [int]$TestTimeoutSeconds = 300
+    [ValidateRange(1, 86400)][int]$TestTimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest

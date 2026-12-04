@@ -82,7 +82,10 @@ $allowedMailDomains = @(
     'example.com', 'example.org', 'example.net', 'example.invalid',
     'corp.example', 'probe.invalid'
 )
-$mailPattern = '[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})'
+# The domain must end where the address ends: a letter, digit or hyphen right after it (including
+# non-ASCII, "billing.example.comé.pl") means the real domain continues - take it all so a cut-off
+# part cannot look like an allowed example name. A sentence-ending "." is fine.
+$mailPattern = '[A-Za-z0-9._%+-]+@([\p{L}\p{N}.-]+\.[\p{L}]{2,})(?![\p{L}\p{N}-]|\.[\p{L}\p{N}])'
 
 # Reserved names that can never be a real organisation's mail domain, with any subdomain:
 # RFC 2606 / 6761 (.example .test .invalid .localhost, example.com/net/org).

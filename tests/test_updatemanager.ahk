@@ -725,9 +725,17 @@ CaseInstallerArgsKeepInstallFolder() {
     ; 설치 폴더 = 제거 프로그램이 옆에 있는 폴더만. 복사본(내려받기 폴더 등)은 넘기지 않는다
     inst := T.TempDir(), copy := T.TempDir()
     FileAppend("x", inst . "\unins000.exe", "UTF-8-RAW")
-    T.Equal(UpdateManager.InstalledAppDir(inst, true), inst, "★ 설치 폴더를 알아보지 못했습니다")
-    T.Equal(UpdateManager.InstalledAppDir(copy, true), "", "★ 복사본 자리를 설치 폴더로 넘깁니다 (거기에 새로 설치됩니다)")
-    T.Equal(UpdateManager.InstalledAppDir(inst, false), "", "소스 실행인데 넘겼습니다")
+    T.Equal(UpdateManager.InstalledAppDir(inst, true, "OutlookTemplate.exe", false), inst, "★ 제거 기록이 없을 때 설치 폴더를 알아보지 못했습니다")
+    T.Equal(UpdateManager.InstalledAppDir(copy, true, "OutlookTemplate.exe", false), "", "★ 복사본 자리를 설치 폴더로 넘깁니다 (거기에 새로 설치됩니다)")
+    T.Equal(UpdateManager.InstalledAppDir(inst, false, "OutlookTemplate.exe", false), "", "소스 실행인데 넘겼습니다")
+    ; 제거 기록이 있으면 넘기지 않는다 - 설치 프로그램이 그 폴더를 쓴다 (다른 앱 폴더의 복사본이 이기지 않게)
+    T.Equal(UpdateManager.InstalledAppDir(inst, true, "OutlookTemplate.exe", true), "", "★ 제거 기록이 있는데 /DIR 을 넘깁니다")
+    T.Equal(UpdateManager.InstalledAppDir(inst, true, "Other.exe", false), "", "우리 exe 가 아닌데 넘깁니다")
+    T.True(UpdateManager.RegKeyExists("HKCU\Software\Microsoft\Windows\CurrentVersion"), "있는 키를 없다고 봅니다")
+    T.False(UpdateManager.RegKeyExists("HKCU\Software\App08-NoSuchKey-" . A_TickCount), "없는 키를 있다고 봅니다")
+    iss := FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8")
+    T.True(InStr(UpdateManager.UninstallKey, "{20A6D8AC-9FED-4282-9292-31F27A293EAE}_is1")
+        && InStr(iss, "AppId={{20A6D8AC-9FED-4282-9292-31F27A293EAE}"), "★ 제거 기록 키가 setup.iss 의 AppId 와 다릅니다")
     ; ★ HandOffTo 가 실제로 그 폴더를 설치 프로그램에 넘긴다 (인자 만들기만 보면 고정 인자로 돌아가도 통과했다)
     got := []
     mgr := UpdateManager({ Settings: FakeSettings(Map("Channel", "GitHub")), CurrentVersion: "1.0.1",

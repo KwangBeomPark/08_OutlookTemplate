@@ -52,10 +52,19 @@ try {
     Remove-Item -LiteralPath $echo2 -ErrorAction SilentlyContinue
 }
 
+# A program that exits at once still reports its exit code (Start-Process could lose it)
+$codes = foreach ($i in 1..5) { (Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'exit 7') 30).ExitCode }
+Check (@($codes | Where-Object { $_ -ne 7 }).Count -eq 0) "a fast exit lost its exit code: $($codes -join ',')"
+
+# A time limit below 1 s is refused before anything starts
+$threw = $false
+try { $null = Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'exit 0') 0 } catch { $threw = $true }
+Check $threw 'a zero time limit was accepted'
+
 # The timeout is still reported when the kill step itself fails (Stop preference, process already gone)
 $ErrorActionPreference = 'Stop'
 $r = Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30') 2
 Check $r.TimedOut 'timeout not reported under ErrorActionPreference Stop'
 
 if ($bad -gt 0) { throw "Invoke-NativeWithTimeout cases failed: $bad" }
-Write-Host 'PASS: Invoke-NativeWithTimeout cases (6).'
+Write-Host 'PASS: Invoke-NativeWithTimeout cases (8).'
