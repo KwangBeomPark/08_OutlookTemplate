@@ -53,6 +53,7 @@
 #Include ..\src\app\WorkbookService.ahk
 #Include ..\src\app\SnapshotRestore.ahk
 #Include ..\src\app\SettingsSnapshots.ahk
+#Include ..\src\app\SettingsChanges.ahk
 #Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
@@ -843,9 +844,14 @@ CasePublishKeepsUnsavedSettings() {
         w._UpdateSaveButton()
         T.True(w.SettingsDirty, "준비가 잘못됐습니다")
 
-        src := Map()
-        src["kind"] := "workbook"
-        w._PublishParts(h.R.Parts(), src, "workbook-import", "시험")
+        ; 통합문서 읽어오기 길로 발행한다 (확인은 [예])
+        cand := h.R.Parts()
+        cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+        cand.Warnings := []
+        fake := FakeWorkbook(cand)
+        w.DefineProp("_Workbook", { Call: (self) => fake })
+        w._confirm := (text, title) => true
+        w._ImportFromExcel()
         T.True(notes.Length > 0, "발행 결과를 알리지 않았습니다")
         T.Contains(notes[notes.Length], "들여놓았습니다", "발행이 끝나지 않았습니다: " . notes[notes.Length])
         T.Equal(w._setCtrls["CcToBodyTabs"].Value, "6", "★ 발행이 저장하지 않은 설정을 덮었습니다")
@@ -1136,15 +1142,20 @@ T.Case("읽기만 하는 길은 막지 않는다", "MGR-30", CaseReadOnlyPathIsN
 
 ; ★ 막을 때 **무엇을 하라는지** 말해야 한다. 막기만 하면 사람은 갇힌다.
 CaseBlockMessageSaysWhatToDo() {
-    src := MgrCode()
-    body := FuncBody(src, "_BlockedByPending(what)")
-    T.Contains(body, "HasPending(", "끝나지 않은 적용을 보지 않습니다")
-    ; (글자는 표에 있다 - 한국어 표의 글자를 본다)
-    msg := Lang("ko").Tr("settings.pendingBlocked", "x", "p")
-    T.Contains(body, "settings.pendingBlocked", "차단 안내를 글자 표에서 가져오지 않습니다")
+    ; 동작으로 본다: 하던 일이 없으면 막지 않고 말도 없다. 있으면 막고, 무엇을 못 했는지 · 왜 · 무엇을 하면 되는지 · 어느 파일인지 말한다.
+    dir := NewDataDir()
+    notes := []
+    mw := OpenWindowRaw(dir, notes, (text, title) => true)
+    T.False(mw._BlockedByPending("무엇"), "하던 일이 없는데 막았습니다")
+    T.Equal(notes.Length, 0, "막지 않았는데 말했습니다")
+    CsvStore.WriteTextAtomic(SettingsPublisher.PendingPathFor(dir), "operationId`tx`n")
+    T.True(mw._BlockedByPending("무엇"), "끝나지 않은 적용을 보지 않습니다")
+    T.Equal(notes.Length, 1)
+    msg := notes[1]
+    T.Contains(msg, "무엇", "무엇을 하지 못했는지 말하지 않습니다")
     T.Contains(msg, "다시 켜", "무엇을 하면 되는지 말하지 않습니다")
     T.Contains(msg, "덮어쓸 수 있습니다", "왜 막는지 말하지 않습니다")
-    T.Contains(body, "PendingPathFor(", "어느 파일인지 보여주지 않습니다")
+    T.Contains(msg, SettingsPublisher.PendingPathFor(dir), "어느 파일인지 보여주지 않습니다")
 }
 T.Case("★ 막을 때 이유와 할 일을 말한다", "MGR-30", CaseBlockMessageSaysWhatToDo)
 
@@ -1607,13 +1618,15 @@ class FakeWorkbook {
     }
 }
 
-OpenWindowWith(dir, clip, confirm, notes) {
+OpenWindowWith(dir, clip, confirm, notes, publisher := "") {
     global OpenWindows
     repo := Repository(dir)
     repo.Load()
     deps := { Repo: repo, DataDir: dir, Clip: clip, Shell: "", OnApplied: "" }
     deps.Confirm := confirm
     deps.Notify := (text) => notes.Push(text)
+    if IsObject(publisher)
+        deps.Publisher := publisher
     mw := SettingsWindow(deps)
     mw.Show(false)
     OpenWindows.Push(mw)
@@ -1798,17 +1811,15 @@ T.Case("상태 줄과 파일 칸 문구", "MGR-39", CaseStatusLineEmptyBodyWordi
 ; 리뷰 반영 - 읽어오기가 만든 빈 파일의 뒷정리 · 덮어쓰지 않기 · 폴더 · 새로 고침
 ; ==============================================================================
 
-; 읽어오기를 [예] [예] 로 끝까지 태우되 발행은 가짜로 바꾼다. 발행 횟수를 센다.
+; 읽어오기를 [예] [예] 로 끝까지 태우되 발행기는 가짜로 바꾼다 (SettingsChanges 가 받는 Publisher). 발행 횟수를 센다.
 ImportWithFakePublish(dir, publishResult, &publishCalls, notes := "", onPublish := "") {
     publishCalls := 0
-    counter := { N: 0 }
-    mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [])
+    pub := FakePublisher(publishResult ? FakePublished() : FakeRefused(), onPublish)
+    mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [], pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw.DefineProp("_Workbook", { Call: (self) => fake })
-    mw.DefineProp("_PublishParts", { Call: (self, *) => (counter.N++
-        , IsObject(onPublish) ? onPublish.Call() : 0, publishResult) })
     mw._ImportFromExcel()
-    publishCalls := counter.N
+    publishCalls := pub.Calls
     return mw
 }
 
@@ -1841,15 +1852,14 @@ T.Case("★ 발행이 실패하면 방금 만든 빈 파일을 남기지 않는�
 CaseLaterCreateFailureRemovesEarlierFiles() {
     dir := NewDataDir()
     notes := []
-    published := { N: 0 }
-    mw := OpenWindowWith(dir, "", (body, title) => true, notes)
+    pub := FakePublisher(FakePublished())
+    mw := OpenWindowWith(dir, "", (body, title) => true, notes, pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw.DefineProp("_Workbook", { Call: (self) => fake })
-    mw.DefineProp("_PublishParts", { Call: (self, *) => (published.N++, true) })
     ; 첫 파일은 진짜로 만들고, 둘째는 실패한다 (둘째 자리에 같은 이름의 폴더가 있다)
     DirCreate(dir . "\bodies\sub\eight.html")
     mw._ImportFromExcel()
-    T.Equal(published.N, 0, "★ 파일을 못 만들었는데 표를 들여놓았습니다")
+    T.Equal(pub.Calls, 0, "★ 파일을 못 만들었는데 표를 들여놓았습니다")
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 먼저 만든 빈 파일이 남았습니다")
 }
 T.Case("★ 뒤 파일을 못 만들면 먼저 만든 파일도 지운다", "MGR-41", CaseLaterCreateFailureRemovesEarlierFiles)
@@ -1860,10 +1870,9 @@ CaseCreateNeverOverwritesAFileThatAppearedMeanwhile() {
     n := { N: 0 }
     ; 첫 질문(빈 파일 만들기) 뒤, 차이 확인 때 누군가 body9.html 을 만들어 둔다
     confirm := (body, title) => (++n.N = 2 ? (CsvStore.WriteTextAtomic(nine, "<p>먼저 있던 글</p>"), true) : true)
-    mw := OpenWindowWith(dir, "", confirm, [])
+    mw := OpenWindowWith(dir, "", confirm, [], FakePublisher(FakeRefused()))   ; 실패해도 이 파일은 우리가 만든 것이 아니다
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw.DefineProp("_Workbook", { Call: (self) => fake })
-    mw.DefineProp("_PublishParts", { Call: (self, *) => false })   ; 실패해도 이 파일은 우리가 만든 것이 아니다
     mw._ImportFromExcel()
     T.Contains(CsvStore.ReadText(nine), "먼저 있던 글", "★ 이미 있는 파일을 덮어썼거나 지웠습니다")
     T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "우리가 만든 파일은 실패 뒤 지워야 합니다")
@@ -1873,9 +1882,9 @@ T.Case("★ 만들 때 그사이 생긴 파일은 덮어쓰지 않는다", "MGR-
 CaseUnchangedTablesStillCreateApprovedFiles() {
     dir := NewDataDir()
     notes := []
-    published := { N: 0 }
+    pub := FakePublisher(FakePublished())
     asked := { N: 0 }
-    mw := OpenWindowWith(dir, "", (body, title) => (asked.N++, true), notes)
+    mw := OpenWindowWith(dir, "", (body, title) => (asked.N++, true), notes, pub)
     bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
     full := mw._BodyFullPath(bod.FileName)
     FileDelete(full)
@@ -1883,10 +1892,9 @@ CaseUnchangedTablesStillCreateApprovedFiles() {
     cand.Warnings := []
     fake := FakeWorkbook(cand)
     mw.DefineProp("_Workbook", { Call: (self) => fake })
-    mw.DefineProp("_PublishParts", { Call: (self, *) => (published.N++, true) })
     mw._ImportFromExcel()
     T.Equal(asked.N, 1, "표가 같은데 차이 확인까지 물었습니다")
-    T.Equal(published.N, 0, "★ 표가 같은데 발행했습니다")
+    T.Equal(pub.Calls, 0, "★ 표가 같은데 발행했습니다")
     T.True(FileExist(full) != "", "★ 승인한 빈 본문 파일을 만들지 않았습니다")
     T.True(notes.Length > 0 && InStr(notes[notes.Length], "빈 본문 파일 1개를 만들었습니다. 본문 탭에서 채워 주세요") > 0
         , "만든 개수를 알리지 않았습니다: " . (notes.Length ? notes[notes.Length] : "(알림 없음)"))
@@ -2002,6 +2010,37 @@ T.Case("★ 저장한 뒤 본문 목록과 상태 줄을 바로 새로 고친다
 ; 깨지고, 글자만 남기면 동작이 틀려도 통과한다. 여기서는 디스크 · 알림 · 질문으로 본다.
 ; ==============================================================================
 
+; 통합문서에서 그룹 하나가 더해진 후보를 읽어와 (확인은 [예]) 끝까지 들여놓는다. 창의 Confirm 이 [예] 여야 한다.
+ImportLateGroup(mw) {
+    cand := mw._repo.Parts()
+    cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+    cand.Warnings := []
+    fake := FakeWorkbook(cand)
+    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._ImportFromExcel()
+}
+
+; 발행기 대신 정해 둔 결과를 돌려주는 가짜 (읽어오기가 만든 빈 파일의 뒷정리를 시험한다)
+class FakePublisher {
+    __New(result, onPublish := "") {
+        this.Result := result
+        this.OnPublish := onPublish
+        this.Calls := 0
+    }
+    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "") {
+        this.Calls++
+        if IsObject(this.OnPublish)
+            this.OnPublish.Call()
+        return this.Result
+    }
+}
+FakePublished() {
+    return { Ok: true, Written: [], SnapshotDir: "" }
+}
+FakeRefused() {
+    return { Ok: false, Problem: "가짜 발행 거절" }
+}
+
 class FakeShell {
     __New(log) {
         this.Log := log
@@ -2062,11 +2101,7 @@ CasePublishGoesThroughPendingAndAppliedWithSnapshot() {
     dir := NewDataDir()
     notes := []
     mw := OpenWindowRaw(dir, notes, (text, title) => true)
-    cand := mw._repo.Parts()
-    cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
-    src := Map()
-    src["kind"] := "workbook"
-    T.True(mw._PublishParts(cand, src, "workbook-import", "시험"), "발행이 끝나지 않았습니다")
+    ImportLateGroup(mw)
     T.Contains(CsvStore.ReadText(dir . "\" . RecipientEntry.TableName), "late@corp.internal", "새 표가 디스크에 없습니다")
     T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "", "★ applied 기록이 없습니다")
     T.False(SettingsPublisher.HasPending(dir), "★ 끝났는데 pending 이 남았습니다")
@@ -2078,45 +2113,7 @@ CasePublishGoesThroughPendingAndAppliedWithSnapshot() {
 }
 T.Case("★★ 발행은 pending 을 거쳐 applied 를 남기고, 덮어쓰기 전에 한 벌을 남긴다", "MGR-50", CasePublishGoesThroughPendingAndAppliedWithSnapshot)
 
-; ★★ 되돌리기도 같은 발행이다. 덮어쓸 파일을 **전부** 백업에 알려 준다 - 표가 참조하지 않는 본문도.
-;   (전에는 "_SnapshotLiveWithout(files, 가 소스에 있다" 로 보았다.)
-CaseRestorePublishBacksUpEveryFileItOverwrites() {
-    dir := NewDataDir()
-    notes := []
-    mw := OpenWindowRaw(dir, notes, (text, title) => true)
-    snap := T.TempDir()
-    files := []
-    for name in AppPaths.NewTables {
-        FileCopy(dir . "\" . name, snap . "\" . name)
-        files.Push(name)
-    }
-    ; 표가 참조하지 않는 본문: 복원이 덮어쓴다
-    DirCreate(snap . "\bodies")
-    FileAppend("<html>복원될 글</html>", snap . "\bodies\loose.html", "UTF-8")
-    FileAppend("<html>지금 글</html>", dir . "\bodies\loose.html", "UTF-8")
-    files.Push("bodies\loose.html")
-    ; bodies\ 밖의 본문 (옛 배치). 표가 참조하지 않으면 한 벌에 **알려 줘야만** 들어간다.
-    DirCreate(snap . "\extra")
-    FileAppend("<html>복원될 글</html>", snap . "\extra\loose.html", "UTF-8")
-    DirCreate(dir . "\extra")
-    FileAppend("<html>지금 글</html>", dir . "\extra\loose.html", "UTF-8")
-    files.Push("extra\loose.html")
-
-    src := Map()
-    src["kind"] := "snapshot"
-    mw._PublishFiles(files, snap, src, "snapshot-restore", "시험")
-
-    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "", "★ applied 기록이 없습니다")
-    sets := AppPaths.SnapshotSets(dir)
-    T.Equal(sets.Length, 1, "★ 덮어쓰기 전에 한 벌을 남기지 않았습니다")
-    for rel in ["bodies\loose.html", "extra\loose.html"] {
-        T.Contains(CsvStore.ReadText(dir . "\" . rel), "복원될 글", rel . ": 복원이 되지 않았습니다")
-        T.True(FileExist(sets[1].Path . "\" . rel) != ""
-            , "★★ 덮어쓴 파일이 되돌릴 자리 없이 사라졌습니다 (표가 참조하지 않는 본문): " . rel)
-        T.Contains(CsvStore.ReadText(sets[1].Path . "\" . rel), "지금 글", "★ 뜬 것이 덮어쓰기 전 내용이 아닙니다: " . rel)
-    }
-}
-T.Case("★★ 되돌리기 발행: 덮어쓸 파일 전부(참조되지 않는 본문까지)를 백업에 넘긴다", "MGR-50", CaseRestorePublishBacksUpEveryFileItOverwrites)
+; (되돌리기 발행이 덮어쓸 파일 전부를 백업에 넘기는지는 L2 시험이다 - tests\test_settingschanges.ahk)
 
 ; ★★ 검사는 **닫히는 쪽으로** 실패한다. (전에는 소스에 "try refusal :=" 가 없는지 보았다.)
 CaseImportRefusedCandidatePublishesNothing() {
@@ -2217,13 +2214,9 @@ CaseActivationFailureIsReportedSeparatelyAndKeepsUnsavedValues() {
         mw._UpdateSaveButton()
         T.True(mw.SettingsDirty, "준비가 잘못됐습니다")
 
-        cand := repo.Parts()
-        cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
         if useLoad
             repo.Fail := true
-        src := Map()
-        src["kind"] := "workbook"
-        mw._PublishParts(cand, src, "workbook-import", "시험")
+        ImportLateGroup(mw)
 
         T.Contains(CsvStore.ReadText(dir . "\" . RecipientEntry.TableName), "late@corp.internal"
             , kind . ": 기록은 디스크에 되어 있어야 합니다")
@@ -2267,16 +2260,10 @@ CaseEveryWritePathIsBlockedWhilePending() {
     T.Equal(asked.Length, 0, "★ 막을 일을 묻고 나서 막았습니다 (답한 뒤에 거절당하면 헛일입니다)")
     T.Equal(opened.Length, 0, "★ pending 중에 통합문서를 열었습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★ 막았는데 백업을 떴습니다")
-
-    ; 표 발행도 막는다 (발행기가 하던 일이 있으면 시작하지 않는다)
-    cand := mw._repo.Parts()
-    cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
-    src := Map()
-    src["kind"] := "workbook"
-    T.False(mw._PublishParts(cand, src, "workbook-import", "시험"), "★★ pending 중에 표를 발행했습니다")
     T.Equal(TablesText(dir), tablesBefore, "★★ pending 중에 표가 바뀌었습니다")
+    ; (발행기가 pending 을 보고 시작하지 않는 것은 L2 시험이다 - tests\test_settingschanges.ahk)
 }
-T.Case("★★ 쓰는 길 전부가 끝나지 않은 적용 중에는 아무것도 바꾸지 않는다 (본문 · 클립보드 · 엑셀 · 복원 · 발행)", "MGR-50", CaseEveryWritePathIsBlockedWhilePending)
+T.Case("★★ 쓰는 길 전부가 끝나지 않은 적용 중에는 아무것도 바꾸지 않는다 (본문 · 클립보드 · 엑셀 · 복원)", "MGR-50", CaseEveryWritePathIsBlockedWhilePending)
 
 ; ★ 통합문서를 여는 두 길은 옛 이름(설정.xlsx)부터 챙긴다: 먼저 묻고, [아니요] 면 아무것도 하지 않는다.
 ;   (전에는 소스에서 _AdoptLegacyWorkbook 호출이 PathFor 보다 앞에 있는지 보았다.)
@@ -2500,8 +2487,8 @@ CaseStaticTextsFollowLang() {
     T.Equal(SettingsWindow.BuildMenuTable(NewSession(), "3", en)[1].Body, "(no body)")
 
     ; 되돌릴 파일이 없다는 글 (CopyInto 가 던진다)
-    T.Throws(() => SettingsWindow.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir(), pl), "Nie znaleziono pliku do przywrócenia: nope.tsv")
-    T.Throws(() => SettingsWindow.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir()), "되돌릴 파일이 없습니다: nope.tsv")
+    T.Throws(() => SettingsChanges.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir(), pl), "Nie znaleziono pliku do przywrócenia: nope.tsv")
+    T.Throws(() => SettingsChanges.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir()), "되돌릴 파일이 없습니다: nope.tsv")
 }
 T.Case("★ static 글 만들기 함수는 언어를 따르고 기본은 한국어다", "I18N-P1", CaseStaticTextsFollowLang)
 

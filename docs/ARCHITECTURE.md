@@ -169,13 +169,15 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 ```
 [엑셀에서 편집하기]   AppSetting.xlsx 를 연다. 없으면 확인을 받고 지금 설정으로 만든 뒤 연다
 [엑셀에서 읽어오기]   WorkbookService.ReadCandidate → CandidateCheck (검증) → TableDiff (무엇이 달라지는지)
-                      → [예] → SettingsWindow._Publish
-[자동 백업 되돌리기]  SnapshotRestore.Plan → Summary → [예] → SettingsWindow._Publish
+                      → [예] → SettingsChanges.PublishParts
+[자동 백업 되돌리기]  SettingsChanges.PlanRestore (= SnapshotRestore.Plan) → Summary → [예] → SettingsChanges.Restore
 ```
 
-`_Publish` 는 **덮어쓸 파일 전부**를 자동 백업(`SettingsSnapshots.Live`)한 뒤 `SettingsPublisher.Publish` 를 부른다. `SettingsPublisher` 는 네 표를 스테이징에 쓰고, 의도를 `pending.tsv` 에 먼저 적은 다음 파일을 하나씩 옮긴다. 해시를 확인하고 `applied.tsv` 를 남긴 뒤 `pending.tsv` 를 지운다.
+`SettingsChanges.Publish` (위 두 길이 함께 지나는 하나) 는 **덮어쓸 파일 전부**를 자동 백업(`SettingsSnapshots.Live`)한 뒤 `SettingsPublisher.Publish` 를 부른다. `SettingsPublisher` 는 네 표를 스테이징에 쓰고, 의도를 `pending.tsv` 에 먼저 적은 다음 파일을 하나씩 옮긴다. 해시를 확인하고 `applied.tsv` 를 남긴 뒤 `pending.tsv` 를 지운다.
 
 중간에 끊기면 다음 시작 때 같은 자리에서 **앞으로** 마친다. 자동으로 되돌리지 않는다. 스테이징의 네 장은 이미 검증되고 승인된 것이어서, 뒤로 돌리면 그 승인을 버리는 것이다. 스테이징이 깨졌을 때만 멈추고 어느 백업을 쓸지 알려준다.
+
+`SettingsChanges` 는 화면을 모른다(`MsgBox` · `Gui` · `ToolTip` 없음). 기록과 저장소 다시 읽기까지 하고 `{Ok, Written, SnapshotName, Session, Activated, ActivateProblem}` 를 돌려준다 — 디스크에는 들어갔는데 다시 읽지 못하면 `Ok` 이되 `Activated=false` 다. 창은 그 결과를 받아 화면을 새로 고치고 사람에게 말한다.
 
 적용되면 `SettingsWindow` 의 `OnApplied` 콜백이 루트의 `ApplyManagerChanges` 를 부른다. 그 함수가 `Engine.Catalog` 를 새 스냅샷으로 바꾸고 메뉴와 미리보기를 갱신한다.
 

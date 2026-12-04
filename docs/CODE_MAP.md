@@ -89,6 +89,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `SettingsSnapshots.ahk` the automatic backup taken right before anything on disk is overwritten
   (a complete set or `Ok: false`; a file that must stay out of the set but cannot be removed is a
   failure too),
+  `SettingsChanges.ahk` the order of a settings change — publish (pending -> replace -> applied ->
+  cleanup) and backup restore (plan, then publish); no screen of its own, it returns result
+  objects the window turns into questions and messages,
   `UpdateManager.ahk` the order of an update: pick the channel, fetch, then the **one**
   verification chain both channels share — size, SHA-256, then Authenticode. Every boundary is
   injected, so the refusals are tested with fakes. It never writes to `UserSetting` (the last

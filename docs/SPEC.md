@@ -472,12 +472,14 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
 | 들여놓기 전 검사 | `app/CandidateCheck.ahk` (L2) | **읽어오기와 되돌리기가 같은 검사를 지난다** |
 | 되돌리기 계획 | `app/SnapshotRestore.ahk` (L2) | 자동 백업 한 벌을 무엇으로 바꿀지 정한다 |
 | 네 표를 함께 갈아 끼우기 | `app/SettingsPublisher.ahk` (L2) | 끊겨도 알아보고 다음 시작 때 마저 끝낸다 |
+| 덮어쓰기 직전의 자동 백업 | `app/SettingsSnapshots.ahk` (L2) | 온전한 한 벌만 Ok. 덮어쓸 파일 전부를 알려 받는다 |
+| 설정을 바꾸는 일의 순서 (발행 · 되돌리기) | `app/SettingsChanges.ahk` (L2) | 화면을 모른다. 계획 · 결과 객체를 돌려준다 |
 | 보여주기 | `ui/SettingsWindow.ahk` (L3) | 다시 그려도 위는 그대로 남는다 |
 
 - 화면에는 **`[저장]` 도 되돌리기(undo)도 없다.** 고친 것을 들고 있는 작업 사본이 없기 때문이다.
   창을 열고 닫기만 하면 파일은 한 바이트도 바뀌지 않는다. 그래서 닫을 때 묻지 않는다
 - 표를 바꾸는 길은 **`[엑셀에서 읽어오기]` 와 `[이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기]` 둘뿐이고**, 둘 다
-  `SettingsWindow._Publish` → `SettingsPublisher.Publish` **하나**를 지난다. 길이 둘이면 어긋난다
+  `SettingsChanges.Publish` → `SettingsPublisher.Publish` **하나**를 지난다. 길이 둘이면 어긋난다
 - 본문 HTML 을 디스크에 쓰는 곳은 `SettingsWindow._WriteBodyHtml` **하나**다.
   `[HTML 직접 수정]` 과 `[★ 클립보드에서 본문 가져오기]` 가 함께 그곳을 지난다.
   `test_settings_window.ahk` 가 이 창의 쓰기 호출 수를 **세어서** 지킨다 — 이름 목록으로 지키던

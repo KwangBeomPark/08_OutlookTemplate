@@ -285,6 +285,8 @@ class SettingsWindow {
     _onRestart := ""          ; 화면 언어를 바꿔 저장한 뒤 [지금 다시 시작] 을 고르면 부른다 (루트가 준다)
     _langDD := ""             ; [일반] 탭 화면 언어 고르기. _setCtrls 밖에 둔다 - [기본값으로] 가 건드리지 않게
     _choose := ""
+    _publisher := ""          ; 시험이 끼워 넣는 발행기 (안 주면 진짜 SettingsPublisher)
+    _changesSvc := ""         ; SettingsChanges (설정을 바꾸는 일의 순서 - 발행 · 되돌리기). _Changes() 가 만든다
 
     _gui := ""
     _tab := ""
@@ -322,14 +324,16 @@ class SettingsWindow {
         return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Publisher }
     ;   Confirm · Choose: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호).
+    ;   Publisher: 시험이 끼워 넣는 발행기 (조립 루트는 주지 않는다).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
         this._lang := (deps.HasProp("Lang") && IsObject(deps.Lang)) ? deps.Lang : SettingsWindow.PickLang()
         this._notify := deps.HasProp("Notify") ? deps.Notify : ""
         this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
         this._choose := deps.HasProp("Choose") ? deps.Choose : ""
+        this._publisher := deps.HasProp("Publisher") ? deps.Publisher : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
         this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
@@ -1334,11 +1338,11 @@ class SettingsWindow {
     ;    짚은 자리다. 읽는 길(미리 보기)은 막지 않는다.
     ; ==========================================================================
     _BlockedByPending(what) {
-        if (this._dataDir = "" || !SettingsPublisher.HasPending(this._dataDir))
+        if !this._Changes().HasPending()
             return false
         ; what: 하지 못한 일의 이름 (화면 글자 - 호출하는 쪽이 현재 언어로 넘긴다)
         this._Note(this._lang.Tr("settings.pendingBlocked", String(what)
-            , SettingsPublisher.PendingPathFor(this._dataDir)))
+            , this._Changes().PendingPath()))
         return true
     }
 
@@ -1714,8 +1718,16 @@ class SettingsWindow {
     ; (1.4.1 에 [Tab 이동 테스트] 를 지웠다. 본문까지의 Tab 횟수 하나로 충분하다 -
     ;  본문이 다른 칸에 들어가면 ⑤의 횟수를 하나 늘리거나 줄인다.)
 
+    ; 설정을 바꾸는 일(발행 · 되돌리기)의 판단과 순서와 파일 일은 app\SettingsChanges.ahk 가 한다.
     ; 자동 스냅샷(덮어쓰기 직전에 디스크의 것을 한 벌 남기기)은 app\SettingsSnapshots.ahk 가 한다.
-    ; 여기서는 질문 · 알림만 한다.
+    ; 여기서는 묻고(승인) · 결과를 말하고 · 화면을 새로 고치는 것만 한다.
+    _Changes() {
+        if !IsObject(this._changesSvc)
+            this._changesSvc := SettingsChanges({ Repo: this._repo, DataDir: this._dataDir, Version: this._version
+                , Lang: this._lang, Publisher: this._publisher })
+        return this._changesSvc
+    }
+
     _Snapshots() {
         return SettingsSnapshots(this._repo, this._dataDir, this._lang)
     }
@@ -2032,7 +2044,7 @@ class SettingsWindow {
         ;   채운 본문을 빈 파일로 덮어쓴다.
         ok := false
         try {
-            ok := this._PublishParts(got.Parts, src, "workbook-import", this._lang.Tr("settings.btnImportExcel"), made)
+            ok := this._ShowPublished(this._Changes().PublishParts(got.Parts, src, "workbook-import", made))
         } catch as err {
             this._CleanupAfterFailedImport(made)
             throw err
@@ -2046,7 +2058,7 @@ class SettingsWindow {
     ;   하던 일(pending)이 남고, 다음 시작에 표를 다시 적용한다 - 그때 표는 방금 만든 파일을
     ;   가리킨다. 그러니 pending 이 남아 있으면 파일을 지우지 않는다.
     _CleanupAfterFailedImport(made) {
-        if (this._dataDir != "" && SettingsPublisher.HasPending(this._dataDir))
+        if this._Changes().HasPending()
             return
         this._RemoveCreatedBodies(made)
     }
@@ -2096,8 +2108,7 @@ class SettingsWindow {
         restoreLabel := this._lang.Tr("settings.restoreLabel")
         if this._BlockedByPending(this._lang.Tr("settings.argRestore"))
             return
-        sets := []
-        try sets := AppPaths.SnapshotSets(this._dataDir)
+        sets := this._Changes().ListBackups()
         if (sets.Length = 0) {
             this._Note(this._lang.Tr("settings.restoreNone"))
             return
@@ -2110,7 +2121,7 @@ class SettingsWindow {
         if (pick = 0)
             return
 
-        plan := SnapshotRestore().Plan(this._dataDir, sets[pick].Path, this._lang)
+        plan := this._Changes().PlanRestore(sets[pick].Path)
         if !plan.Ok {
             this._Note(plan.Problem)
             return
@@ -2125,59 +2136,17 @@ class SettingsWindow {
                 , SnapshotRestore.Summary(plan, this._lang)))
             return
 
-        src := Map()
-        src["kind"] := "snapshot"
-        src["path"] := SettingsPublisher.Relative(this._dataDir, sets[pick].Path)
-        this._PublishFiles(plan.Files, sets[pick].Path, src, "snapshot-restore", restoreLabel)
+        this._ShowPublished(this._Changes().Restore(plan, sets[pick].Path))
     }
 
     ; ==========================================================================
-    ; 발행 - 두 길이 같은 함수를 지난다
+    ; 발행 결과를 화면에 반영한다 - 두 길(읽어오기 · 되돌리기)이 같은 함수를 지난다
     ;
-    ; ★ 길이 둘이면 어긋난다. 읽어오기와 되돌리기가 **같은** 발행을 탄다.
+    ; 기록(pending -> 교체 -> applied -> 정리)과 저장소 다시 읽기는 SettingsChanges.Publish 가 끝냈다.
+    ; 여기서는 결과를 받아 화면을 갈아 끼우고, OnApplied 를 부르고, 사람에게 말한다.
+    ; 돌려주는 것: 기록이 됐는가 (갈아 끼우기가 실패했어도 기록은 됐으므로 true).
     ; ==========================================================================
-
-    ; 후보 한 벌(모델 배열)을 기록한다.
-    ; justCreated: 이번 읽어오기가 막 만든 빈 본문 파일. 직전 설정 백업에서 뺀다.
-    _PublishParts(parts, source, operation, title, justCreated := "") {
-        stage := (dir) => this._repo.WriteParts(parts, dir)
-        return this._Publish(AppPaths.NewTables, stage, source, operation, title, justCreated)
-    }
-
-    ; 스냅샷의 파일들을 그대로 기록한다 (표 + 본문 HTML).
-    _PublishFiles(files, fromDir, source, operation, title) {
-        stage := (dir) => SettingsWindow.CopyInto(files, fromDir, dir, this._lang)
-        this._Publish(files, stage, source, operation, title)
-    }
-
-    static CopyInto(files, fromDir, toDir, useLang := 0) {
-        for rel in files {
-            src := RTrim(fromDir, "\/") . "\" . rel
-            dst := RTrim(toDir, "\/") . "\" . rel
-            if (FileExist(src) = "")
-                throw Error(SettingsWindow.PickLang(useLang).Tr("settings.restoreFileMissing", rel))
-            parent := ""
-            SplitPath(dst, , &parent)
-            if (parent != "" && !DirExist(parent))
-                DirCreate(parent)
-            FileCopy(src, dst, true)
-        }
-    }
-
-    _Publish(files, stage, source, operation, title, justCreated := "") {
-        ; ★★ **덮어쓸 파일을 전부 스냅샷에 알려 준다.**
-        ;
-        ;    전에는 스냅샷을 인자 없이 불렀다. 그러면 CopyLiveSet 은
-        ;    표 네 장과 `bodies\` 와 **지금 표가 참조하는** 본문만 뜬다. 복원이
-        ;    덮어쓰는 본문 중 표가 참조하지 않는 것(아직 안 쓰는 새 본문, 뿌리에 떠
-        ;    있는 옛 본문)은 **되돌릴 자리 없이 사라진다.**
-        ;
-        ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
-        ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
-        ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
-        pub := SettingsPublisher({ AppVersion: this._version, Lang: this._lang })
-        res := pub.Publish(this._dataDir, files, stage
-            , () => this._Snapshots().Live(files, justCreated), source, operation)
+    _ShowPublished(res) {
         if !res.Ok {
             this._Note(res.Problem)
             return false
@@ -2189,16 +2158,17 @@ class SettingsWindow {
         ; ★★ 그리고 갈아 끼우다 실패하면 **그 사실을 말한다.** 전에는 바깥을 빈 try 로
         ;    감싸 놓고 "바로 적용됩니다" 라고 말했다. 기록은 됐는데 적용이 안 된 것을
         ;    "됐다" 로 알려 주면, 사용자는 새 설정이 돌고 있다고 믿고 쓴다.
-        activated := true
-        activateProblem := ""
-        try {
-            this._repo.Load()
-            this._ses := this._repo.OpenDraft()
-            ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
-            this.RefreshTablesAndStatus()
-        } catch as err {
-            activated := false
-            activateProblem := this._lang.ErrText(err)
+        activated := res.Activated
+        activateProblem := res.ActivateProblem
+        if activated {
+            try {
+                this._ses := res.Session
+                ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
+                this.RefreshTablesAndStatus()
+            } catch as err {
+                activated := false
+                activateProblem := this._lang.ErrText(err)
+            }
         }
         if (activated && IsObject(this._onApplied)) {
             try this._onApplied.Call()
@@ -2209,11 +2179,8 @@ class SettingsWindow {
         }
 
         tail := ""
-        if (res.SnapshotDir != "") {
-            stampName := ""
-            SplitPath(res.SnapshotDir, &stampName)
-            tail := this._lang.Tr("settings.publishTail", stampName)
-        }
+        if (res.SnapshotName != "")
+            tail := this._lang.Tr("settings.publishTail", res.SnapshotName)
 
         if !activated {
             this._Note(this._lang.Tr("settings.publishNotActive", res.Written.Length, activateProblem, tail

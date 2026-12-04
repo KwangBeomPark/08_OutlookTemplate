@@ -152,7 +152,7 @@ class Repository {
     ;
     ; ★ 통합문서에서 읽어온 후보를 발행 준비 폴더(staging)에 놓는 길이다.
     ;   발행은 **쓰기만** 해야 하고 메모리 상태를 갈아 끼우는 것은 기록이 다 끝난
-    ;   뒤의 일이다 (SettingsWindow._Publish 가 Load 로 한다).
+    ;   뒤의 일이다 (SettingsChanges.Publish 가 Load 로 한다).
     WriteParts(parts, targetDir) {
         dir := RTrim(String(targetDir), " `t\/")
         if (dir = "")

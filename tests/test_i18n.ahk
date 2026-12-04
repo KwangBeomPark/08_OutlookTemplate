@@ -241,7 +241,7 @@ T.Case("★ 키가 겹치지 않는다", "F-231", CaseNoDuplicateKeys)
 CaseKeysMatchUsage() {
     used := Map()
     for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"
-        , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk"
+        , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk", "app\SettingsChanges.ahk"
         , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk"
         , "infra\HttpClient.ahk", "infra\ShellRunner.ahk", "infra\FileHasher.ahk", "infra\SignatureVerifier.ahk"
         , "infra\WindowDriver.ahk", "infra\HtmlClipboard.ahk"] {
