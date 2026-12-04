@@ -235,16 +235,38 @@ class AppPaths {
 
     ; 쌓인 스냅샷 한 벌들. {Stamp, Path} 를 **최신이 먼저** 오도록 돌려준다.
     ; 폴더 이름이 yyyyMMdd-HHmmss 이므로 글자 순서가 그대로 시간 순서다.
-    static IncompleteMarker := ".incomplete"
+    ; ★★ 실패한 백업(온전하지 않은 한 벌)은 되돌릴 후보가 아니다. 이름으로 가린다:
+    ;    - 한 벌의 이름은 SnapshotNamePattern (yyyyMMdd-HHmmss, 같은 초 충돌이면 -2 ..) 뿐이다.
+    ;      실패한 벌은 SettingsSnapshots 가 먼저 IncompletePrefix 로 시작하는 이름으로 **바꾼다** -
+    ;      그 이름은 목록 · 보존 개수 · 되돌리기가 받지 않는다.
+    ;    - 이름조차 못 바꾼 마지막 경우에만 폴더 안에 IncompleteFlag 를 둔다. 본문 · 표 파일 이름이 될 수 없는
+    ;      이름이다 (~ 와 .flag). 있으면 그 한 벌은 후보가 아니다.
+    static IncompletePrefix := "_incomplete-"
+    static IncompleteFlag := "~snapshot-incomplete~.flag"
+    static SnapshotNamePattern := "^\d{8}-\d{6}(-\d{1,3})?$"
+
+    static IsSnapshotName(name) {
+        return RegExMatch(String(name), AppPaths.SnapshotNamePattern) > 0
+    }
+
+    ; 이 폴더가 되돌릴 수 있는 온전한 한 벌 후보인가: 폴더가 있고, 이름이 맞고, 실패 표시가 없다.
+    static IsRestorable(snapshotDir) {
+        p := RTrim(String(snapshotDir), " `t\/")
+        if (p = "" || !DirExist(p))
+            return false
+        leaf := ""
+        SplitPath(p, &leaf)
+        return AppPaths.IsSnapshotName(leaf)
+            && (FileExist(p . "\" . AppPaths.IncompleteFlag) = "")
+    }
 
     static SnapshotSets(dataDir) {
         out := []
         root := this.SnapshotsDir(dataDir)
         if (root = "" || !DirExist(root))
             return out
-        ; ★ 온전하지 않다고 표시된 한 벌(SettingsSnapshots 가 못 지운 실패한 백업)은 되돌릴 후보도, 보존 개수도 아니다.
         loop files root . "\*", "D" {
-            if (FileExist(A_LoopFileFullPath . "\" . AppPaths.IncompleteMarker) != "")
+            if !AppPaths.IsRestorable(A_LoopFileFullPath)
                 continue
             out.Push({ Stamp: A_LoopFileName, Path: A_LoopFileFullPath })
         }
@@ -584,6 +606,7 @@ class AppPaths {
             approval.html
 
 같은 초에 두 번 남으면 뒤의 것에 -2, -3 이 붙습니다 (20261111-063045-2).
+이름이 _incomplete 로 시작하는 폴더는 실패한 백업입니다. 되돌릴 때 복사하지 마십시오.
 
 
 되돌리는 방법

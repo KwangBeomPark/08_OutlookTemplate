@@ -602,6 +602,10 @@ class StringsSettings {
             , "한 벌이 온전하지 않습니다 — {1}"
             , "The backup set is incomplete — {1}"
             , "Komplet kopii jest niekompletny — {1}"],
+        ["settings.restoreStale"
+            , "이 자동 백업은 이제 되돌릴 수 없습니다 (온전하지 않다고 표시됐거나 없어졌습니다). 목록을 다시 열어 다른 백업을 골라 주세요.`n`n    {1}"
+            , "This automatic backup can no longer be restored (it was marked incomplete or is gone). Open the list again and pick another backup.`n`n    {1}"
+            , "Tej kopii automatycznej nie można już przywrócić (oznaczono ją jako niekompletną albo zniknęła). Otwórz listę ponownie i wybierz inną kopię.`n`n    {1}"],
         ["settings.bodyAppeared"
             , "저장하는 사이에 같은 이름의 파일이 생겨서 쓰지 않았습니다. 그 파일은 그대로입니다.`n`n    {1}`n`n그 파일을 확인한 뒤 다시 저장해 주세요."
             , "A file with the same name appeared while saving, so nothing was written. That file is unchanged.`n`n    {1}`n`nCheck that file, then save again."

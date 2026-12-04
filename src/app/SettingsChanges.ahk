@@ -72,13 +72,20 @@ class SettingsChanges {
 
     ; 백업 한 벌로 되돌리는 계획. 아무것도 바꾸지 않는다 (SnapshotRestore.Plan).
     ;   { Ok, Files, Tables, Html, HasChanges, Problem }
+    ;
+    ; ★ 목록은 낡을 수 있다 (고르는 사이에 그 한 벌이 실패로 표시되거나 사라질 수 있다). 계획을 세울 때와
+    ;   적용할 때 **둘 다** 그 폴더가 지금도 온전한 한 벌 후보인지(이름 · 실패 표시) 다시 본다.
     PlanRestore(snapshotDir) {
+        if !AppPaths.IsRestorable(snapshotDir)
+            return { Ok: false, Problem: this._lang.Tr("settings.restoreStale", String(snapshotDir)) }
         return SnapshotRestore().Plan(this._dataDir, snapshotDir, this._lang)
     }
 
     ; 계획대로 되돌린다. 표와 본문을 **한 묶음**으로 발행한다 - 표는 같고 HTML 만 달라도 한다.
     ; 돌려주는 것은 Publish 의 결과다.
     Restore(plan, snapshotDir) {
+        if !AppPaths.IsRestorable(snapshotDir)
+            return { Ok: false, Problem: this._lang.Tr("settings.restoreStale", String(snapshotDir)) }
         src := Map()
         src["kind"] := "snapshot"
         src["path"] := SettingsPublisher.Relative(this._dataDir, snapshotDir)

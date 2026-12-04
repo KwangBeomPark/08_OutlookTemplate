@@ -272,12 +272,14 @@ class CsvStore {
                     h.Close()
                 }
             }
-            try {
-                FileMove(temp, path, 0)
-            } catch as err {
-                ; 그사이 누가 만들었다면 그 파일을 둔다. 다른 이유면 던진다.
+            ; ★★ FileMove 를 쓰지 않는다: 목적지가 **같은 이름의 폴더**면 AutoHotkey 의 FileMove 는 그 폴더
+            ;    안으로 옮기고 성공이라고 한다. MoveFileExW 는 REPLACE_EXISTING 없이(0x8 = WRITE_THROUGH 만)
+            ;    부르므로 같은 이름의 파일이든 폴더든 있으면 실패한다.
+            if !CsvStore.MoveNoReplace(temp, path) {
+                code := A_LastError
+                ; 그사이 누가 만들었다면 그것을 둔다. 다른 이유면 던진다.
                 if (FileExist(path) = "")
-                    throw err
+                    throw OSError(code)
                 try FileDelete(temp)
                 return false
             }
@@ -289,6 +291,13 @@ class CsvStore {
             throw err
         }
         return true
+    }
+
+    ; src 를 dst 로 **덮어쓰지 않고** 옮긴다. dst 에 같은 이름의 파일이든 **폴더**든 있으면 실패(false)하고
+    ; 아무것도 바꾸지 않는다. (AutoHotkey 의 FileMove 는 폴더가 있으면 그 안으로 옮기고 성공이라고 한다.)
+    ; 실패하면 A_LastError 에 이유가 남는다.
+    static MoveNoReplace(src, dst) {
+        return DllCall("MoveFileExW", "Str", src, "Str", dst, "UInt", 0x8) != 0
     }
 
     static CommitTemp(temp, target) {

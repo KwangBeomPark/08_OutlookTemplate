@@ -42,6 +42,14 @@ class StringsWorkbook {
             , "통합문서를 만들지 못했습니다.`n`n    {1}`n`n원래 오류: {2}"
             , "Could not create the workbook.`n`n    {1}`n`nOriginal error: {2}"
             , ""],
+        ["wb.createFailedTemp"
+            , "통합문서를 만들지 못했습니다.`n`n    {1}`n`n원래 오류: {2}`n`n만들다 만 임시 파일을 지우지 못했습니다. 직접 지워 주세요:`n    {3}"
+            , "Could not create the workbook.`n`n    {1}`n`nOriginal error: {2}`n`nThe temporary file could not be removed. Please delete it yourself:`n    {3}"
+            , "Nie udało się utworzyć skoroszytu.`n`n    {1}`n`nPierwotny błąd: {2}`n`nNie udało się usunąć pliku tymczasowego. Usuń go ręcznie:`n    {3}"],
+        ["wb.createTargetExistsTemp"
+            , "통합문서를 만드는 사이에 같은 이름의 파일이 생겼습니다. 덮어쓰지 않았습니다.`n`n    {1}`n`n만들어 둔 임시 파일은 지우지 못했습니다. 직접 지워 주세요:`n    {2}"
+            , "A file with the same name appeared while the workbook was being created. It was not overwritten.`n`n    {1}`n`nThe temporary file could not be removed. Please delete it yourself:`n    {2}"
+            , "W trakcie tworzenia skoroszytu pojawił się plik o tej samej nazwie. Nie został nadpisany.`n`n    {1}`n`nNie udało się usunąć pliku tymczasowego. Usuń go ręcznie:`n    {2}"],
         ["wb.createTargetExists"
             , "통합문서를 만드는 사이에 같은 이름의 파일이 생겼습니다. 덮어쓰지 않았습니다.`n`n    {1}`n`n그 파일이 맞는지 확인하고, 아니면 옮긴 뒤 다시 눌러 주세요."
             , "A file with the same name appeared while the workbook was being created. It was not overwritten.`n`n    {1}`n`nCheck that it is the right file; if not, move it away and try again."

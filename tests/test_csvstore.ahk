@@ -548,4 +548,33 @@ CaseReadTextActuallyUsesThatText() {
 }
 T.Case("읽기를 막는 경로가 그 문구를 쓴다", "CSV-21", CaseReadTextActuallyUsesThatText)
 
+; ★★ 덮어쓰지 않는 이동: 목적지에 같은 이름의 파일이든 **폴더**든 있으면 실패하고 아무것도 바꾸지 않는다.
+;   (AutoHotkey 의 FileMove 는 폴더가 있으면 그 안으로 옮기고 성공이라고 한다.)
+CaseMoveNoReplaceRefusesFilesAndFolders() {
+    d := T.TempDir()
+    src := d . "\src.txt"
+    FileAppend("fresh", src)
+    ; 같은 이름의 폴더
+    DirCreate(d . "\dst")
+    T.False(CsvStore.MoveNoReplace(src, d . "\dst"), "★★ 같은 이름의 폴더가 있는데 옮겼습니다")
+    T.True(FileExist(src) != "", "실패했는데 원본이 사라졌습니다")
+    T.Equal(FileExist(d . "\dst\src.txt"), "", "★★ 폴더 안으로 옮겼습니다")
+    ; 같은 이름의 파일
+    FileAppend("old", d . "\file.txt")
+    T.False(CsvStore.MoveNoReplace(src, d . "\file.txt"))
+    T.Equal(FileRead(d . "\file.txt"), "old", "★★ 있던 파일을 덮어썼습니다")
+    ; 없으면 옮긴다
+    T.True(CsvStore.MoveNoReplace(src, d . "\free.txt"))
+    T.Equal(FileRead(d . "\free.txt"), "fresh")
+    T.Equal(FileExist(src), "")
+    ; CreateTextIfAbsent 도 같은 이름의 폴더가 있으면 만들지 않고 false (임시 파일을 남기지 않는다)
+    T.False(CsvStore.CreateTextIfAbsent(d . "\dst", "text"))
+    T.True(DirExist(d . "\dst") != "")
+    n := 0
+    loop files d . "\*.tmp*", "FR"
+        n++
+    T.Equal(n, 0, "임시 파일이 남았습니다")
+}
+T.Case("★★ 덮어쓰지 않는 이동은 같은 이름의 파일 · 폴더가 있으면 실패한다", "CSV-22", CaseMoveNoReplaceRefusesFilesAndFolders)
+
 ExitApp T.Summary()

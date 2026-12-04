@@ -192,6 +192,7 @@ class ExcelBridge {
         ;    뒤 저장하는 사이에 동기화 폴더가 보낸 파일을 말없이 덮어쓴다. 같은 폴더의 임시 이름으로 저장한 뒤
         ;    **덮어쓰지 않는 이동**으로 놓는다 (MoveIntoPlace). 그 사이 생겼으면 덮어쓰지 않고 말한다.
         tmp := ExcelBridge.TempNameFor(path)
+        saveStarted := false
         app := this._NewExcel()
         book := ""
         try {
@@ -207,10 +208,14 @@ class ExcelBridge {
             this._WriteProvenance(book, spec)
 
             try info.Activate()
+            saveStarted := true
             book.SaveAs(tmp, ExcelBridge.XlOpenXMLWorkbook)
         } catch as err {
             this._TearDown(app, book)
-            try FileDelete(tmp)
+            ; ★ **이번에 저장을 시작했을 때만** 임시 파일을 지운다 (그 이름은 없는 것을 골랐으므로 있다면 우리 것이다).
+            ;   못 지우면 사람이 지울 수 있게 경로를 오류에 담는다.
+            if (saveStarted && !ExcelBridge.RemoveTemp(tmp))
+                throw I18n.Err("wb.createFailedTemp", path, err.Message, tmp)
             throw I18n.Err("wb.createFailed", path, err.Message)
         }
         this._TearDown(app, book)
@@ -218,28 +223,46 @@ class ExcelBridge {
         return path
     }
 
-    ; path 와 같은 폴더의 임시 이름 (같은 폴더여야 이동이 이름만 바꾸는 일이 된다). 확장자는 .xlsx 로 둔다.
-    static TempNameFor(path) {
-        dir := "", stem := ""
-        SplitPath(path, , &dir, , &stem)
-        return (dir = "" ? "" : dir . "\") . stem . ".creating-" . A_TickCount . ".xlsx"
+    ; path 와 같은 폴더의 임시 이름 (같은 폴더여야 이동이 이름만 바꾸는 일이 된다).
+    ; ★ 이름은 "~ot" + 16진 여섯 자리 + ".xlsx" 다 (14자 - 통합문서 이름 AppSetting.xlsx(15자)보다 길지 않다.
+    ;   긴 이름은 경로가 한도를 넘는 폴더에서 저장 자체를 막는다). 이미 있는 이름은 쓰지 않는다 - 있는 파일을
+    ;   덮어쓰거나 지우지 않으려고 다시 뽑는다. picks: 시험이 뽑을 값을 정해 주는 배열 (안 주면 난수).
+    static TempNameFor(path, picks := "") {
+        dir := ""
+        SplitPath(path, , &dir)
+        prefix := (dir = "" ? "" : dir . "\")
+        n := 0
+        loop 50 {
+            hex := (picks is Array && n < picks.Length) ? picks[++n] : Format("{:06x}", Random(0, 0xFFFFFF))
+            cand := prefix . "~ot" . hex . ".xlsx"
+            if (FileExist(cand) = "")
+                return cand
+        }
+        throw I18n.Err("wb.createFailed", path, "No free temporary name")
     }
 
-    ; 임시 파일을 path 로 **덮어쓰지 않고** 옮긴다. path 가 이미 있으면 (그 사이 동기화 · 다른 창이 만들었다)
-    ; 덮어쓰지 않고 임시 파일을 치운 뒤 던진다 - 있던 파일은 그대로다.
+    ; 임시 파일을 지운다. 이제 없으면 true.
+    static RemoveTemp(tmp) {
+        if (FileExist(tmp) = "")
+            return true
+        try FileDelete(tmp)
+        return (FileExist(tmp) = "")
+    }
+
+    ; 임시 파일을 path 로 **덮어쓰지 않고** 옮긴다. path 에 이미 무엇이든(파일 · 폴더) 있으면 (그 사이 동기화 ·
+    ; 다른 창이 만들었다) 덮어쓰지 않고 임시 파일을 치운 뒤 던진다 - 있던 것은 그대로다.
+    ; ★ FileMove 를 쓰지 않는다: 목적지가 같은 이름의 폴더면 그 안으로 옮기고 성공이라고 한다. MoveFileExW 를
+    ;   REPLACE_EXISTING 없이(0x8) 부른다. 임시 파일을 못 지우면 그 경로를 오류에 담는다.
     static MoveIntoPlace(tmp, path) {
-        if (FileExist(path) != "") {
-            try FileDelete(tmp)
-            throw I18n.Err("wb.createTargetExists", path)
-        }
-        try {
-            FileMove(tmp, path, false)
-        } catch as err {
-            try FileDelete(tmp)
-            if (FileExist(path) != "")
-                throw I18n.Err("wb.createTargetExists", path)
-            throw I18n.Err("wb.createFailed", path, err.Message)
-        }
+        moved := (FileExist(path) = "") && DllCall("MoveFileExW", "Str", tmp, "Str", path, "UInt", 0x8)
+        if moved
+            return
+        code := A_LastError
+        exists := (FileExist(path) != "")
+        gone := ExcelBridge.RemoveTemp(tmp)
+        if exists
+            throw gone ? I18n.Err("wb.createTargetExists", path) : I18n.Err("wb.createTargetExistsTemp", path, tmp)
+        throw I18n.Err(gone ? "wb.createFailed" : "wb.createFailedTemp", path, OSError(code).Message, tmp)
     }
 
     ; 새 통합문서에 붙어 오는 여분의 시트를 지운다. 한 장은 남겨야 한다

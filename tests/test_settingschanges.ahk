@@ -319,6 +319,36 @@ CasePlanRestoreRefusesMissingSnapshotAndReportsNoChange() {
 }
 T.Case("없는 백업은 계획을 세우지 않고, 똑같은 한 벌은 바뀔 것이 없다고 한다", "CHG-04", CasePlanRestoreRefusesMissingSnapshotAndReportsNoChange)
 
+; ★★ 목록은 낡을 수 있다: 고른 뒤에 그 한 벌이 실패로 표시되면 계획 · 적용 둘 다 거절한다.
+CaseStaleListIsRefusedAtPlanAndApply() {
+    dir := NewDir()
+    ch := NewChanges(dir)
+    snap := ch.Snapshots().Live()
+    T.True(snap.Ok)
+    CsvStore.WriteTextAtomic(dir . "\bodies\body1.html", "<html>지금 본문</html>")
+    plan := ch.PlanRestore(snap.Dir)
+    T.True(plan.Ok && plan.HasChanges, "전제: 계획이 서야 합니다")
+    ; 목록을 만든 뒤에 표시 파일이 생겼다
+    FileAppend("x", snap.Dir . "\" . AppPaths.IncompleteFlag)
+    res := ch.Restore(plan, snap.Dir)
+    T.False(res.Ok, "★★ 표시된 한 벌을 적용 단계에서 되돌렸습니다")
+    T.Equal(res.Problem, Lang("ko").Tr("settings.restoreStale", snap.Dir))
+    T.Contains(CsvStore.ReadText(dir . "\bodies\body1.html"), "지금 본문", "★★ 거절했는데 파일이 바뀌었습니다")
+    T.Equal(FileExist(SettingsPublisher.AppliedPathFor(dir)), "", "거절했는데 발행 기록이 있습니다")
+    again := ch.PlanRestore(snap.Dir)
+    T.False(again.Ok, "★★ 표시된 한 벌로 계획을 세웠습니다")
+    T.Equal(again.Problem, Lang("ko").Tr("settings.restoreStale", snap.Dir))
+    ; 이름이 한 벌의 이름이 아닌 폴더(실패해 이름을 바꾼 것)도 같다
+    renamed := AppPaths.SnapshotsDir(dir) . "\" . AppPaths.IncompletePrefix . "20261111-063045"
+    DirCreate(renamed)
+    for name in AppPaths.NewTables
+        FileCopy(dir . "\" . name, renamed . "\" . name)
+    T.False(ch.PlanRestore(renamed).Ok, "★★ 이름을 바꾼 실패한 벌로 계획을 세웠습니다")
+    T.False(ch.Restore(plan, renamed).Ok, "★★ 이름을 바꾼 실패한 벌을 되돌렸습니다")
+    T.False(ch.PlanRestore(AppPaths.SnapshotsDir(dir) . "\사라진").Ok)
+}
+T.Case("★★ 낡은 목록: 실패로 표시된 한 벌은 계획 · 적용 둘 다 거절한다", "CHG-10", CaseStaleListIsRefusedAtPlanAndApply)
+
 CaseListBackupsIsNewestFirstAndSafe() {
     dir := NewDir()
     ch := NewChanges(dir)

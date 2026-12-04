@@ -596,6 +596,50 @@ CaseMoveIntoPlaceNeverOverwrites() {
 }
 T.Case("★★ 임시 파일을 제자리로 옮길 때 이미 있는 파일은 덮어쓰지 않는다", "XL-14", CaseMoveIntoPlaceNeverOverwrites)
 
+CaseMoveIntoPlaceRefusesAFolderOfTheTargetName() {
+    d := T.TempDir()
+    tmp := d . "\~ot123456.xlsx"
+    FileAppend("fresh", tmp)
+    DirCreate(d . "\w.xlsx")
+    T.Throws(() => ExcelBridge.MoveIntoPlace(tmp, d . "\w.xlsx"), "덮어쓰지 않았습니다")
+    T.Equal(FileExist(d . "\w.xlsx\~ot123456.xlsx"), "", "★★ 같은 이름의 폴더 안으로 옮겼습니다")
+    T.Equal(FileExist(tmp), "", "임시 파일이 남았습니다")
+}
+T.Case("★★ 같은 이름의 폴더가 있어도 덮어쓰지 않고 그 안으로 옮기지도 않는다", "XL-14", CaseMoveIntoPlaceRefusesAFolderOfTheTargetName)
+
+; 임시 이름: ~ot + 16진 6자리 + .xlsx = 14자 (AppSetting.xlsx 15자보다 길지 않다). 있는 이름은 쓰지도 지우지도 않는다.
+CaseTempNameIsShortAndNeverReusesAnExistingFile() {
+    d := T.TempDir()
+    path := d . "\AppSetting.xlsx"
+    loop 30 {
+        name := ""
+        SplitPath(ExcelBridge.TempNameFor(path), &name)
+        T.True(StrLen(name) <= StrLen("AppSetting.xlsx"), "임시 이름이 통합문서 이름보다 깁니다: " . name)
+        T.True(RegExMatch(name, "^~ot[0-9a-f]{6}\.xlsx$") > 0, "임시 이름 모양이 아닙니다: " . name)
+    }
+    FileAppend("남의 파일", d . "\~ot000000.xlsx", "UTF-8")
+    got := ExcelBridge.TempNameFor(path, ["000000", "111111"])
+    T.Equal(got, d . "\~ot111111.xlsx", "있는 이름을 다시 골랐습니다")
+    T.Contains(FileRead(d . "\~ot000000.xlsx", "UTF-8"), "남의 파일", "★ 있는 파일을 건드렸습니다")
+    ; 못 지우면 경로를 오류에 담는다: 읽기 전용 임시 파일
+    tmp := d . "\~ot222222.xlsx"
+    FileAppend("x", tmp)
+    FileSetAttrib("+R", tmp)
+    ok := ExcelBridge.RemoveTemp(tmp)
+    T.False(ok, "읽기 전용 파일이 지워졌습니다")
+    shown := ""
+    try {
+        FileAppend("x", d . "\target-exists.xlsx")
+        ExcelBridge.MoveIntoPlace(tmp, d . "\target-exists.xlsx")
+    } catch as err {
+        shown := Lang("ko").ErrText(err)
+    }
+    FileSetAttrib("-R", tmp)
+    T.Contains(shown, tmp, "★ 임시 파일을 못 지웠는데 그 경로를 알리지 않았습니다")
+    T.Equal(FileRead(d . "\target-exists.xlsx"), "x")
+}
+T.Case("★ 임시 이름은 짧고, 있는 파일은 쓰지도 지우지도 않으며, 못 지우면 경로를 알린다", "XL-14", CaseTempNameIsShortAndNeverReusesAnExistingFile)
+
 ; ==============================================================================
 ; 5. 실패와 뒷정리
 ; ==============================================================================

@@ -131,6 +131,7 @@ class SettingsSnapshots {
     ; ★ 바로 지우지 않는다. 이것이 마지막 그물이므로, 그물을 치우는 일조차
     ;   되돌릴 수 있어야 한다.
     Prune() {
+        this._SweepIncomplete()
         sets := AppPaths.SnapshotSets(this._dataDir)
         i := SettingsSnapshots.Keep + 1
         while (i <= sets.Length) {
@@ -144,12 +145,47 @@ class SettingsSnapshots {
     ; --------------------------------------------------------------------------
 
     ; ★★ 실패한 백업은 **되돌릴 후보로 남기지 않는다.** 온전하지 않은 한 벌(빈 본문이 들어 있거나 본문이
-    ;    빠진 것)로 나중에 되돌리면 그 사이 채운 본문을 덮어쓸 수 있다. 그래서 폴더를 치운다. 치우지 못해도
-    ;    표시 파일을 먼저 남겨 두어 AppPaths.SnapshotSets(되돌리기 목록 · 보존 개수)가 건너뛴다.
+    ;    빠진 것)로 나중에 되돌리면 그 사이 채운 본문을 덮어쓸 수 있다.
+    ;    순서: 1) 먼저 **이름을 바꾼다** (_incomplete-…) - 한 벌의 이름 모양이 아니므로 목록 · 보존 개수 ·
+    ;    되돌리기가 이름만으로 건너뛴다. 2) 그다음 지운다 (잠긴 파일이 있으면 지워지지 않아도 이미 후보가 아니다).
+    ;    3) 이름조차 못 바꿨을 때만 폴더 안에 표시 파일을 둔다 (표시 파일 하나를 지우는 재귀 삭제가 지우다 만
+    ;    폴더가 도로 후보가 되는 일이 없도록, 이름을 바꾸는 쪽이 먼저다).
     _Failed(dir, reason) {
-        try FileAppend("x", dir . "\" . AppPaths.IncompleteMarker)
-        try DirDelete(dir, true)
+        final := dir
+        parent := "", leaf := ""
+        SplitPath(dir, &leaf, &parent)
+        renamed := parent . "\" . AppPaths.IncompletePrefix . leaf
+        if DirExist(renamed)
+            renamed .= "-" . A_TickCount
+        if this._Rename(dir, renamed)
+            final := renamed
+        if (final = dir || !DirExist(final))
+            try FileAppend("x", dir . "\" . AppPaths.IncompleteFlag)
+        this._Remove(final)
         return { Ok: false, Dir: "", Reason: reason }
+    }
+
+    ; 폴더를 지워 본다 (못 지워도 던지지 않는다 - 잠긴 파일이 있을 수 있다. 시험이 이 자리를 막아 "못 지움" 을 흉내 낸다).
+    _Remove(dir) {
+        try DirDelete(dir, true)
+    }
+
+    ; 폴더 이름 바꾸기. 못 하면 false (시험이 이 자리를 막아 표시 파일 쪽 길을 본다).
+    _Rename(from, to) {
+        try {
+            DirMove(from, to, "R")
+            return true
+        }
+        return false
+    }
+
+    ; 이전에 못 지운 실패한 백업 폴더(_incomplete-…)를 다시 지워 본다. 못 지워도 상관없다 (후보가 아니다).
+    _SweepIncomplete() {
+        root := AppPaths.SnapshotsDir(this._dataDir)
+        if (root = "" || !DirExist(root))
+            return
+        loop files root . "\" . AppPaths.IncompletePrefix . "*", "D"
+            this._Remove(A_LoopFileFullPath)
     }
 
     ; 뜬 한 벌에서 exclude 의 파일을 뺀다. 빼지 못한 것의 이름(쉼표로 이은 글)을 돌려준다 - 다 뺐으면 "".

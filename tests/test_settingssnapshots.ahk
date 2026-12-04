@@ -232,6 +232,100 @@ CaseExcludeThatCannotHoldIsNotOkAndDoesNotPrune() {
     }
 }
 
+; 지워지지 않는 실패한 벌을 만든다: 빈 본문을 뺄 수 없게 읽기 전용으로 두고(빼기 실패), 폴더 지우기는 막는다
+; (잠긴 파일이 있는 경우를 흉내 낸다 - SettingsSnapshots._Remove 를 아무것도 안 하게 바꾼 하위 클래스).
+class UndeletableSnapshots extends SettingsSnapshots {
+    _Remove(dir) {
+    }
+}
+class UndeletableRenameBlockedSnapshots extends UndeletableSnapshots {
+    _Rename(from, to) {
+        return false
+    }
+}
+FailedSetWithLockedFile(dir, snaps) {
+    fresh := dir . "\bodies\fresh.html"
+    FileAppend("<html></html>", fresh, "UTF-8")
+    FileSetAttrib("+R", fresh)
+    r := snaps.Live("", [fresh])
+    return { Result: r, Fresh: fresh }
+}
+UnlockAll(dir, fresh) {
+    try FileSetAttrib("-R", fresh)
+    loop files AppPaths.SnapshotsDir(dir) . "\*", "FR"
+        try FileSetAttrib("-R", A_LoopFileFullPath)
+}
+IncompleteDirs(dir) {
+    out := []
+    loop files AppPaths.SnapshotsDir(dir) . "\" . AppPaths.IncompletePrefix . "*", "D"
+        out.Push(A_LoopFileFullPath)
+    return out
+}
+
+; 이름을 바꾸는 길: 못 지워도 이름이 한 벌의 이름 모양이 아니라 후보 · 보존 개수 · 되돌리기에서 빠진다
+CaseFailedSetIsRenamedAwayFromTheRestoreList() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    snaps := UndeletableSnapshots(repo, dir)
+    MakeOldSets(dir, SettingsSnapshots.Keep)
+    f := FailedSetWithLockedFile(dir, snaps)
+    try {
+        T.False(f.Result.Ok)
+        left := IncompleteDirs(dir)
+        T.Equal(left.Length, 1, "못 지운 실패한 벌이 이름을 바꾼 채 남아야 합니다")
+        T.False(AppPaths.IsSnapshotName(SubStr(left[1], InStr(left[1], "\", , -1) + 1)), "바뀐 이름이 한 벌의 이름 모양입니다")
+        T.False(AppPaths.IsRestorable(left[1]), "★★ 이름을 바꾼 실패한 벌이 되돌릴 수 있다고 나옵니다")
+        T.Equal(AppPaths.SnapshotSets(dir).Length, SettingsSnapshots.Keep, "★★ 실패한 벌이 목록 · 보존 개수에 들어갔습니다")
+        T.Equal(CountOld(dir), SettingsSnapshots.Keep)
+        ; 실패 표시 파일은 필요 없다 (이름으로 가렸다)
+        T.Equal(FileExist(left[1] . "\" . AppPaths.IncompleteFlag), "")
+    } finally {
+        UnlockAll(dir, f.Fresh)
+    }
+}
+T.Case("★★ 실패한 벌은 먼저 이름을 바꿔 목록 · 보존 개수에서 이름만으로 빠진다", "SNAP-08", CaseFailedSetIsRenamedAwayFromTheRestoreList)
+
+; 이름조차 못 바꾸는 마지막 경우: 표시 파일(본문 · 표 이름이 될 수 없는 이름)이 후보에서 뺀다
+CaseFailedSetFallsBackToTheFlagWhenRenameFails() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    snaps := UndeletableRenameBlockedSnapshots(repo, dir)
+    f := FailedSetWithLockedFile(dir, snaps)
+    try {
+        T.False(f.Result.Ok)
+        T.Equal(IncompleteDirs(dir).Length, 0, "이름 바꾸기를 막았는데 바뀌었습니다")
+        T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★★ 이름을 못 바꾼 실패한 벌이 후보로 남았습니다")
+        found := 0
+        loop files AppPaths.SnapshotsDir(dir) . "\*", "D" {
+            found++
+            T.False(AppPaths.IsRestorable(A_LoopFileFullPath))
+            T.True(FileExist(A_LoopFileFullPath . "\" . AppPaths.IncompleteFlag) != "", "표시 파일이 없습니다")
+        }
+        T.Equal(found, 1)
+        ; 표시 파일 이름은 본문 · 표 파일 이름이 될 수 없다
+        T.True(InStr(AppPaths.IncompleteFlag, "~") > 0)
+    } finally {
+        UnlockAll(dir, f.Fresh)
+    }
+}
+T.Case("★★ 이름을 못 바꾸면 표시 파일로 후보에서 뺀다", "SNAP-08", CaseFailedSetFallsBackToTheFlagWhenRenameFails)
+
+CaseSnapshotNamePatternAndBodyNamedLikeAMarker() {
+    for ok in ["20261111-063045", "20261111-063045-2", "20261111-063045-12"]
+        T.True(AppPaths.IsSnapshotName(ok), ok)
+    for bad in ["_incomplete-20261111-063045", "x", "20261111-06304", "20261111-063045-", "20261111-063045.bak", ""]
+        T.False(AppPaths.IsSnapshotName(bad), "한 벌의 이름이 아닌데 받습니다: " . bad)
+    ; 본문 파일 이름이 ".incomplete" 이어도 좋은 백업을 가리지 않는다 (표시는 폴더 이름과 전용 파일 이름이다)
+    dir := NewDir()
+    FileAppend("x", dir . "\bodies\.incomplete", "UTF-8")
+    r := NewSnaps(dir).Live()
+    T.True(r.Ok, r.Reason)
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 1, "★ 이름이 .incomplete 인 본문 때문에 좋은 백업이 가려졌습니다")
+}
+T.Case("한 벌의 이름 모양만 받고, .incomplete 라는 본문이 좋은 백업을 가리지 않는다", "SNAP-08", CaseSnapshotNamePatternAndBodyNamedLikeAMarker)
+
 CaseFailedLiveLeavesNoRestoreCandidate() {
     ; 어떤 실패든(여기서는 표 한 장 없음) 실패한 벌의 폴더를 치운다
     dir := NewDir()
@@ -243,7 +337,7 @@ CaseFailedLiveLeavesNoRestoreCandidate() {
     leftDirs := 0
     loop files AppPaths.SnapshotsDir(dir) . "\*", "D"
         leftDirs++
-    T.Equal(leftDirs, 0, "실패한 백업 폴더를 치우지 않았습니다")
+    T.Equal(leftDirs, 0, "실패한 백업 폴더를 치우지 않았습니다 (이름을 바꾼 뒤 지워야 합니다)")
 }
 T.Case("★★ 실패한 백업은 폴더를 치우고, 못 치워도 되돌릴 후보에서 빠진다", "SNAP-07", CaseFailedLiveLeavesNoRestoreCandidate)
 T.Case("★★ 빼지 못했으면 Ok 가 아니고, 옛 벌을 밀어내지도 않는다", "SNAP-06", CaseExcludeThatCannotHoldIsNotOkAndDoesNotPrune)
