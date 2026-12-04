@@ -304,10 +304,6 @@ class SettingsWindow {
     _seqList := []
     _setCtrls := Map()       ; 설정 키 -> 컨트롤
 
-    ; 가장 최근에 _SnapshotLive() 가 돌려준 것. 완료 메시지가 **떴을 때만**
-    ; 떴다고 말하려면 이것을 보고 말해야 한다.
-    _lastSnapshot := ""
-
     ; ★★ **"디스크가 창과 다른가" 를 재는 기준이 사라졌다.** 그럴 필요가 없어졌다.
     ;
     ;    전에는 이 창도 표를 고쳤기 때문에, 저장할 때 "그 사이 엑셀이 파일을 바꿨나"
@@ -917,7 +913,7 @@ class SettingsWindow {
         ; en · pl 소개글은 줄이 길어 3~4줄이 된다 - 높이를 키우고 버튼을 그만큼 내렸다.
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y" . (y + 34) . " w910 h52",
-            this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnImportExcel"), SettingsWindow.SnapshotKeep))
+            this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnImportExcel"), SettingsSnapshots.Keep))
         g.SetFont("s9 c000000")
         ; (되돌리기 버튼 340 -> 470: en · pl 글자가 길다)
         this._Btn(g, "x25 y" . (y + 90) . " w470 h28", this._lang.Tr("settings.restoreLabel"), (*) => this._RestoreSnapshot())
@@ -1451,7 +1447,7 @@ class SettingsWindow {
             ;   값을 믿으면 덮어쓰는데도 그물이 없다.
             ; ★ full 을 넘긴다. 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
             if (exists || CsvStore.IsRegularFile(full)) {
-                snap := this._SnapshotLive(full)
+                snap := this._Snapshots().Live(full)
                 if (!snap.Ok && !this._Ask(this._lang.Tr("settings.snapFailed", snap.Reason), title, true))
                     return false
             }
@@ -1718,136 +1714,10 @@ class SettingsWindow {
     ; (1.4.1 에 [Tab 이동 테스트] 를 지웠다. 본문까지의 Tab 횟수 하나로 충분하다 -
     ;  본문이 다른 칸에 들어가면 ⑤의 횟수를 하나 늘리거나 줄인다.)
 
-    ; ==========================================================================
-    ; 프리셋 불러오기
-    ;
-    ; presets 폴더에 둔 변형 중에서 고른다. **네 칸 각각 "바꾸지 않음" 이 기본**이라,
-    ; 수신자 그룹만 최신으로 받아 오는 것 같은 일이 된다.
-    ;
-    ; ★ 고르자마자 적용되지 않는다. 섞어서 후보를 만들고 → 무엇이 달라지는지 보여주고
-    ;   → 받아들여야 작업 사본에 들어가고 → [저장] 을 눌러야 파일이 된다.
-    ;   [엑셀 다시 읽기] 와 **같은 길**이다 (_AdoptParts).
-    ; ==========================================================================
-
-    static PresetTables := [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate]
-
-
-
-
-
-
-    ; 읽어 온 네 표를 받아들일지 묻고, 받아들이면 작업 사본을 갈아 끼운다.
-    ; ==========================================================================
-    ; 자동 스냅샷 - 덮어쓰기 **직전에, 디스크에 있는 것을** 한 벌로 남긴다
-    ;
-    ; ★ .bak1~5 를 대신한다. 묻지 않는다 - 묻는 경고는 급할 때 눌러서 지나가게
-    ;   되고, 그물은 바로 그때 가장 필요하다.
-    ;
-    ; ★★ 1.1.6 에서 두 가지를 바로잡았다. 둘 다 검수에서 지적받은 것이고, 둘 다
-    ;    "그물이 있다고 말하면서 없었다" 는 같은 종류의 잘못이다.
-    ;
-    ;    1. **평소 [저장] 에는 스냅샷이 없었다.** _DoSave 는 완료 메시지에서
-    ;       "직전 설정은 presets\_snapshots 에 한 벌 남겼습니다" 라고 말했지만
-    ;       (없어진) 저장 길에는 스냅샷이 한 줄도 없었다. 프리셋을 불러올
-    ;       때만 떴다. 즉 가장 흔한 덮어쓰기에 그물이 없었다
-    ;
-    ;    2. **화면을 떴다.** 작업 사본(= 화면 내용)을 써 냈으므로, 방금 잘못
-    ;       고친 것이 스냅샷에도 들어갔다. 되돌리려고 여는 폴더에 틀린 것이 들어
-    ;       있으면 그물이 아니라 함정이다
-    ;
-    ;    그래서 자리를 옮겼다: **디스크를 덮어쓰는 길 하나하나의 바로 앞**에서
-    ;    **디스크에 있는 파일을 그대로 복사한다** (Repository.CopyLiveSet).
-    ;    쓰는 곳이 _SaveNow · _WriteBodyHtml · _ImportBodyFromClipboard 셋이고,
-    ;    셋 다 이 함수 하나를 지나간다.
-    ;
-    ; 되돌리기는 presets\_snapshots\<날짜시각>\ 의 파일을 설정 폴더로 복사하면
-    ; 끝이다. 파일 이름이 같아서 이름을 바꿀 일이 없다. 그 방법은 그 폴더의
-    ; README.txt 에 적혀 있다 - 정작 필요한 날에는 설명을 찾을 여유가 없다.
-    ; ==========================================================================
-
-    ; 남겨 둘 벌 수. 넘치면 오래된 것부터 휴지통으로 보낸다.
-    static SnapshotKeep := 10
-
-    ; 디스크에 있는 지금 설정을 한 벌 남긴다.
-    ; 돌려주는 것: { Ok: true/false, Dir: "폴더", Reason: "못 뜬 이유" }
-    ;
-    ; mustInclude: "이 파일을 지금 덮어쓸 참이다" 라고 알려 주는 설정 폴더 안의 경로.
-    ;   표에 적혀 있든 없든 반드시 뜬다.
-    ;
-    ; ★ 실패를 숨기지 않는다. 전에는 "" 를 돌려주고 "이어지는 저장도 같은 이유로
-    ;   실패할 것이다" 라고 적어 두었는데, 그 추측이 틀렸다. _snapshots 폴더만
-    ;   막혀 있고 설정 폴더는 멀쩡한 경우가 있다 - 그러면 그물 없이 조용히 덮어쓴다.
-    ;
-    ; ★★ **온전한 한 벌만 Ok 다.** 한 장이라도 못 떴으면(표가 빠졌든 본문 복사가
-    ;    막혔든) false 다. 전에는 "하나라도 복사했으면 Ok" 였고, 그러면 표는 떴는데
-    ;    본문이 빠진 벌을 들고 "남겼습니다" 라고 말했다. 되돌리는 날에야 본문이
-    ;    없는 것을 알게 된다. 그런 벌은 **치우기(Prune)도 하지 않는다** - 온전한
-    ;    옛 벌을 밀어내서는 안 된다.
-    _SnapshotLive(mustInclude := "") {
-        if (!IsObject(this._repo) || this._dataDir = "")
-            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.noDataDir") }
-        if !HasMethod(this._repo, "CopyLiveSet")
-            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapNoWriter") }
-        dir := this._FreeSnapshotDir()
-        if (dir = "")
-            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapNoName") }
-        res := ""
-        try {
-            res := this._repo.CopyLiveSet(dir, mustInclude, this._lang)
-        } catch as err {
-            return { Ok: false, Dir: "", Reason: this._lang.ErrText(err) }
-        }
-        if !IsObject(res)
-            return { Ok: false, Dir: "", Reason: this._lang.Tr("settings.snapUnknown") }
-        if (res.Copied.Length = 0) {
-            why := (res.Incomplete.Length > 0)
-                ? res.Incomplete[1]
-                : this._lang.Tr("settings.snapNothing")
-            return { Ok: false, Dir: "", Reason: why }
-        }
-        if (res.Incomplete.Length > 0) {
-            ; 일부만 떴다. 쌓인 온전한 벌을 밀어내지 않도록 치우지 않는다.
-            why := res.Incomplete[1]
-            if (res.Incomplete.Length > 1)
-                why .= this._lang.Tr("settings.snapMore", res.Incomplete.Length - 1)
-            return { Ok: false, Dir: dir, Reason: this._lang.Tr("settings.snapIncomplete", why) }
-        }
-        this._PruneSnapshots()
-        return { Ok: true, Dir: dir, Reason: "" }
-    }
-
-    ; 아직 쓰이지 않은 스냅샷 폴더 경로. 못 찾으면 "".
-    ;
-    ; ★ 같은 초에 두 번 뜰 수 있다. [저장] 과 [HTML 직접 수정] 이 연달아 일어나면
-    ;   AppPaths.NewSnapshotStamp() 는 같은 이름을 준다. 그 자리에 그대로 쓰면
-    ;   **먼저 뜬 한 벌이 사라진다** - 그물이 그물을 지운다.
-    _FreeSnapshotDir() {
-        stamp := AppPaths.NewSnapshotStamp()
-        base := AppPaths.SnapshotDir(this._dataDir, stamp)
-        if (base = "")
-            return ""
-        if !DirExist(base)
-            return base
-        i := 2
-        while (i <= 99) {
-            cand := AppPaths.SnapshotDir(this._dataDir, stamp . "-" . i)
-            if !DirExist(cand)
-                return cand
-            i += 1
-        }
-        return ""
-    }
-
-    ; 오래된 벌을 휴지통으로 보낸다.
-    ; ★ 바로 지우지 않는다. 이것이 마지막 그물이므로, 그물을 치우는 일조차
-    ;   되돌릴 수 있어야 한다.
-    _PruneSnapshots() {
-        sets := AppPaths.SnapshotSets(this._dataDir)
-        i := SettingsWindow.SnapshotKeep + 1
-        while (i <= sets.Length) {
-            try FileRecycle(sets[i].Path)
-            i += 1
-        }
+    ; 자동 스냅샷(덮어쓰기 직전에 디스크의 것을 한 벌 남기기)은 app\SettingsSnapshots.ahk 가 한다.
+    ; 여기서는 질문 · 알림만 한다.
+    _Snapshots() {
+        return SettingsSnapshots(this._repo, this._dataDir, this._lang)
     }
 
     ; 스냅샷이 쌓이는 폴더를 연다. 지우는 화면을 만들지 않는다 -
@@ -2274,24 +2144,6 @@ class SettingsWindow {
         return this._Publish(AppPaths.NewTables, stage, source, operation, title, justCreated)
     }
 
-    ; 자동 백업을 뜨되 justCreated(방금 만든 파일)는 백업에서 뺀다.
-    _SnapshotLiveWithout(mustInclude, justCreated) {
-        snap := this._SnapshotLive(mustInclude)
-        if (!IsObject(justCreated) || !IsObject(snap) || snap.Dir = "")
-            return snap
-        root := RTrim(this._dataDir, " `t\/")
-        for p in justCreated {
-            rel := Trim(SubStr(p, StrLen(root) + 1), " `t\/")
-            if (rel = "")
-                continue
-            try {
-                if CsvStore.IsRegularFile(snap.Dir . "\" . rel)
-                    FileDelete(snap.Dir . "\" . rel)
-            }
-        }
-        return snap
-    }
-
     ; 스냅샷의 파일들을 그대로 기록한다 (표 + 본문 HTML).
     _PublishFiles(files, fromDir, source, operation, title) {
         stage := (dir) => SettingsWindow.CopyInto(files, fromDir, dir, this._lang)
@@ -2315,7 +2167,7 @@ class SettingsWindow {
     _Publish(files, stage, source, operation, title, justCreated := "") {
         ; ★★ **덮어쓸 파일을 전부 스냅샷에 알려 준다.**
         ;
-        ;    전에는 `this._SnapshotLive()` 를 인자 없이 불렀다. 그러면 CopyLiveSet 은
+        ;    전에는 스냅샷을 인자 없이 불렀다. 그러면 CopyLiveSet 은
         ;    표 네 장과 `bodies\` 와 **지금 표가 참조하는** 본문만 뜬다. 복원이
         ;    덮어쓰는 본문 중 표가 참조하지 않는 것(아직 안 쓰는 새 본문, 뿌리에 떠
         ;    있는 옛 본문)은 **되돌릴 자리 없이 사라진다.**
@@ -2325,7 +2177,7 @@ class SettingsWindow {
         ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
         pub := SettingsPublisher({ AppVersion: this._version, Lang: this._lang })
         res := pub.Publish(this._dataDir, files, stage
-            , () => this._SnapshotLiveWithout(files, justCreated), source, operation)
+            , () => this._Snapshots().Live(files, justCreated), source, operation)
         if !res.Ok {
             this._Note(res.Problem)
             return false

@@ -205,7 +205,7 @@ class AppPaths {
     ; ★ **같은 이름이 겹칠 수 있다.** 초까지만 넣으므로 한 초 안에 두 번 뜨면 (저장
     ;   바로 뒤에 [HTML 직접 수정] 같은 경우) 같은 이름이 나온다. 전에는 이 주석이
     ;   "겹치지 않는다" 라고 말했고, 그 믿음대로 쓰면 먼저 뜬 한 벌을 덮어쓴다.
-    ;   비어 있는 이름을 찾는 일은 폴더를 보는 쪽(SettingsWindow._FreeSnapshotDir)이 한다.
+    ;   비어 있는 이름을 찾는 일은 폴더를 보는 쪽(SettingsSnapshots.FreeDir)이 한다.
     static NewSnapshotStamp() {
         return FormatTime(A_Now, "yyyyMMdd-HHmmss")
     }

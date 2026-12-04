@@ -602,6 +602,10 @@ class StringsSettings {
             , "한 벌이 온전하지 않습니다 — {1}"
             , "The backup set is incomplete — {1}"
             , "Komplet kopii jest niekompletny — {1}"],
+        ["settings.snapExcludeFailed"
+            , "방금 만든 빈 본문 파일을 백업에서 뺄 수 없었습니다. 그대로 두면 이 백업으로 되돌릴 때 채워 둔 본문이 빈 파일로 덮이므로 쓰지 않습니다 — {1}"
+            , "The just-created empty body file could not be left out of the backup. Kept as is, restoring it would overwrite the body you filled in with an empty file, so it is not used — {1}"
+            , "Nie udało się pominąć w kopii właśnie utworzonego pustego pliku treści. Gdyby go zostawić, przywrócenie kopii nadpisałoby uzupełnioną treść pustym plikiem, więc kopia nie jest używana — {1}"],
 
         ; --- 긴 확인 창 · 입력 창 ---
         ["settings.askYes"

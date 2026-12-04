@@ -50,6 +50,7 @@
 #Include app\SettingsPublisher.ahk
 #Include app\WorkbookService.ahk
 #Include app\SnapshotRestore.ahk
+#Include app\SettingsSnapshots.ahk
 #Include app\ComposeAdapter.ahk
 #Include app\Wiring.ahk
 #Include app\UpdateManager.ahk

@@ -86,6 +86,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `SettingsPublisher.ahk` writes the four tables together and recovers after an interruption
   (`pending.tsv` / `applied.tsv`), `WorkbookService.ahk` the Excel workbook path, create and read,
   `CandidateCheck.ahk` and `SnapshotRestore.ahk` (checks before anything is adopted),
+  `SettingsSnapshots.ahk` the automatic backup taken right before anything on disk is overwritten
+  (a complete set or `Ok: false`; a file that must stay out of the set but cannot be removed is a
+  failure too),
   `UpdateManager.ahk` the order of an update: pick the channel, fetch, then the **one**
   verification chain both channels share — size, SHA-256, then Authenticode. Every boundary is
   injected, so the refusals are tested with fakes. It never writes to `UserSetting` (the last

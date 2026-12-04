@@ -52,6 +52,7 @@
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\WorkbookService.ahk
 #Include ..\src\app\SnapshotRestore.ahk
+#Include ..\src\app\SettingsSnapshots.ahk
 #Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
@@ -1489,29 +1490,8 @@ CaseSnapshotsInTheSameSecondDoNotEatEachOther() {
 T.Case("★ 같은 초에 두 번 떠도 서로 지우지 않는다", "MGR-27",
     CaseSnapshotsInTheSameSecondDoNotEatEachOther)
 
-CasePruneKeepsTheNewest() {
-    dir := NewDataDir()
-    notes := []
-    mw := OpenWindow(dir, notes)
-
-    n := SettingsWindow.SnapshotKeep + 2
-    loop n {
-        stamp := Format("202611{:02}-0000{:02}", A_Index, A_Index)
-        d := AppPaths.SnapshotDir(dir, stamp)
-        DirCreate(d)
-        FileAppend("x", d . "\" . MenuRow.TableName, "UTF-8")
-    }
-    T.Equal(AppPaths.SnapshotSets(dir).Length, n, "전제가 깨졌습니다")
-
-    mw._PruneSnapshots()
-
-    left := AppPaths.SnapshotSets(dir)
-    T.Equal(left.Length, SettingsWindow.SnapshotKeep,
-        "오래된 벌을 치우지 않았습니다")
-    T.Equal(left[1].Stamp, Format("202611{:02}-0000{:02}", n, n),
-        "★ 최신 벌을 치웠습니다. 치우는 순서가 거꾸로입니다")
-}
-T.Case("★ 쌓이면 오래된 것부터 치운다", "MGR-27", CasePruneKeepsTheNewest)
+; (보존 개수 · 오래된 것부터 치우기 · 온전하지 않은 벌 · 같은 초 이름 충돌은 app\SettingsSnapshots.ahk 의
+;  시험이다 - tests\test_settingssnapshots.ahk)
 
 CloseOpenWindows()
 
@@ -1522,68 +1502,6 @@ CloseOpenWindows()
 ;     읽었다" 는 모양이다.
 ; ==============================================================================
 
-CaseIncompleteSnapshotIsNotOk() {
-    ; ★★ 전에는 "한 장이라도 복사했으면 Ok" 였다. 그러면 표는 떴는데 본문이
-    ;    빠진 벌을 들고 "남겼습니다" 라고 말한다. 되돌리는 날에야 알게 된다.
-    dir := NewDataDir()
-    notes := []
-    mw := OpenWindow(dir, notes, (text, title) => true)
-
-    ; 표 한 장을 없애면 온전한 한 벌을 뜰 수 없다
-    FileDelete(dir . "\" . BodyTemplate.TableName)
-    snap := mw._SnapshotLive()
-    T.False(snap.Ok, "★ 한 장이 빠졌는데 온전히 떴다고 합니다")
-    T.Contains(snap.Reason, "온전하지", "무엇이 문제인지 말하지 않습니다")
-}
-T.Case("★ 일부만 뜬 한 벌은 Ok 가 아니다", "MGR-29", CaseIncompleteSnapshotIsNotOk)
-
-CaseIncompleteSnapshotDoesNotPruneTheGoodOnes() {
-    ; ★ 온전하지 않은 벌이 보존 개수를 먹고 **온전한 옛 벌을 밀어내서는** 안 된다.
-    dir := NewDataDir()
-    notes := []
-    mw := OpenWindow(dir, notes, (text, title) => true)
-
-    ; ★ 옛 벌의 날짜를 오늘과 **다르게** 둔다. 그래야 새로 만들어진 폴더와
-    ;   섞이지 않고 셀 수 있다.
-    n := SettingsWindow.SnapshotKeep
-    loop n {
-        d := AppPaths.SnapshotDir(dir, Format("20200101-0000{:02}", A_Index))
-        DirCreate(d)
-        FileAppend("x", d . "\" . MenuRow.TableName, "UTF-8")
-    }
-    T.Equal(AppPaths.SnapshotSets(dir).Length, n, "전제가 깨졌습니다")
-
-    FileDelete(dir . "\" . BodyTemplate.TableName)
-    snap := mw._SnapshotLive()
-    T.False(snap.Ok, "전제가 깨졌습니다 - 온전하지 않아야 합니다")
-
-    left := 0
-    for st in AppPaths.SnapshotSets(dir) {
-        if (SubStr(st.Stamp, 1, 8) = "20200101")
-            left += 1
-    }
-    T.Equal(left, n, "★ 온전하지 않은 벌이 온전한 옛 벌을 밀어냈습니다")
-}
-T.Case("★ 온전하지 않은 벌은 옛 벌을 밀어내지 않는다", "MGR-29",
-    CaseIncompleteSnapshotDoesNotPruneTheGoodOnes)
-
-
-CaseFreeSnapshotDirAvoidsAnExistingName() {
-    ; ★ 같은 초 충돌을 **결정적으로** 본다. 두 번 떠서 초가 바뀌기를 기다리는
-    ;   시험은 초 경계를 지나면 충돌 수정이 빠져도 통과한다.
-    dir := NewDataDir()
-    notes := []
-    mw := OpenWindow(dir, notes)
-
-    first := mw._FreeSnapshotDir()
-    T.NotEqual(first, "", "폴더 이름을 만들지 못했습니다")
-    DirCreate(first)
-    second := mw._FreeSnapshotDir()
-    T.NotEqual(second, first,
-        "★ 이미 있는 폴더 이름을 또 줍니다. 먼저 뜬 한 벌이 지워집니다")
-}
-T.Case("★ 이미 쓰인 스냅샷 이름을 다시 주지 않는다", "MGR-29",
-    CaseFreeSnapshotDirAvoidsAnExistingName)
 
 CaseBodyOverwriteSnapshotsTheFileItself() {
     ; ★ 표에 적혀 있든 없든, 덮어쓸 그 파일은 반드시 뜬다.
@@ -2177,18 +2095,26 @@ CaseRestorePublishBacksUpEveryFileItOverwrites() {
     FileAppend("<html>복원될 글</html>", snap . "\bodies\loose.html", "UTF-8")
     FileAppend("<html>지금 글</html>", dir . "\bodies\loose.html", "UTF-8")
     files.Push("bodies\loose.html")
+    ; bodies\ 밖의 본문 (옛 배치). 표가 참조하지 않으면 한 벌에 **알려 줘야만** 들어간다.
+    DirCreate(snap . "\extra")
+    FileAppend("<html>복원될 글</html>", snap . "\extra\loose.html", "UTF-8")
+    DirCreate(dir . "\extra")
+    FileAppend("<html>지금 글</html>", dir . "\extra\loose.html", "UTF-8")
+    files.Push("extra\loose.html")
 
     src := Map()
     src["kind"] := "snapshot"
     mw._PublishFiles(files, snap, src, "snapshot-restore", "시험")
 
-    T.Contains(CsvStore.ReadText(dir . "\bodies\loose.html"), "복원될 글", "복원이 되지 않았습니다")
     T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "", "★ applied 기록이 없습니다")
     sets := AppPaths.SnapshotSets(dir)
     T.Equal(sets.Length, 1, "★ 덮어쓰기 전에 한 벌을 남기지 않았습니다")
-    T.True(FileExist(sets[1].Path . "\bodies\loose.html") != ""
-        , "★★ 덮어쓴 파일이 되돌릴 자리 없이 사라졌습니다 (표가 참조하지 않는 본문)")
-    T.Contains(CsvStore.ReadText(sets[1].Path . "\bodies\loose.html"), "지금 글", "★ 뜬 것이 덮어쓰기 전 내용이 아닙니다")
+    for rel in ["bodies\loose.html", "extra\loose.html"] {
+        T.Contains(CsvStore.ReadText(dir . "\" . rel), "복원될 글", rel . ": 복원이 되지 않았습니다")
+        T.True(FileExist(sets[1].Path . "\" . rel) != ""
+            , "★★ 덮어쓴 파일이 되돌릴 자리 없이 사라졌습니다 (표가 참조하지 않는 본문): " . rel)
+        T.Contains(CsvStore.ReadText(sets[1].Path . "\" . rel), "지금 글", "★ 뜬 것이 덮어쓰기 전 내용이 아닙니다: " . rel)
+    }
 }
 T.Case("★★ 되돌리기 발행: 덮어쓸 파일 전부(참조되지 않는 본문까지)를 백업에 넘긴다", "MGR-50", CaseRestorePublishBacksUpEveryFileItOverwrites)
 

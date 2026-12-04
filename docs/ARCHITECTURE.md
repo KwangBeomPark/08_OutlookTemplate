@@ -173,7 +173,7 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 [자동 백업 되돌리기]  SnapshotRestore.Plan → Summary → [예] → SettingsWindow._Publish
 ```
 
-`_Publish` 는 **덮어쓸 파일 전부**를 자동 백업(`_SnapshotLive`)한 뒤 `SettingsPublisher.Publish` 를 부른다. `SettingsPublisher` 는 네 표를 스테이징에 쓰고, 의도를 `pending.tsv` 에 먼저 적은 다음 파일을 하나씩 옮긴다. 해시를 확인하고 `applied.tsv` 를 남긴 뒤 `pending.tsv` 를 지운다.
+`_Publish` 는 **덮어쓸 파일 전부**를 자동 백업(`SettingsSnapshots.Live`)한 뒤 `SettingsPublisher.Publish` 를 부른다. `SettingsPublisher` 는 네 표를 스테이징에 쓰고, 의도를 `pending.tsv` 에 먼저 적은 다음 파일을 하나씩 옮긴다. 해시를 확인하고 `applied.tsv` 를 남긴 뒤 `pending.tsv` 를 지운다.
 
 중간에 끊기면 다음 시작 때 같은 자리에서 **앞으로** 마친다. 자동으로 되돌리지 않는다. 스테이징의 네 장은 이미 검증되고 승인된 것이어서, 뒤로 돌리면 그 승인을 버리는 것이다. 스테이징이 깨졌을 때만 멈추고 어느 백업을 쓸지 알려준다.
 
