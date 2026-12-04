@@ -2,11 +2,16 @@
 
 ; ==============================================================================
 ; src/app/SettingsChanges.ahk  (L2 응용)
-; 설정을 바꾸는 일의 순서 - 발행 · 되돌리기 (이어서 통합문서 읽어오기 · 본문 쓰기)
+; 설정을 바꾸는 일의 순서 - 발행 · 되돌리기 · 통합문서 읽어오기 · 본문 HTML 쓰기
 ;
 ; 화면(창 · 질문 · 알림)을 모른다. MsgBox · Gui · ToolTip 이 없다. 판단과 파일 일과 순서를 하고
 ; **계획 · 결과 객체**를 돌려준다. 설정 창은 그것을 받아 사람에게 묻고(승인) 말한다 (SettingsWindow 는
 ; 보여주고 누르는 것뿐이다).
+;
+;   통합문서 읽어오기   ReadCandidate -> (창이 빈 본문 파일을 만들지 묻는다) -> PlanImport (거절 검사 + 차이)
+;                       -> (창이 차이를 보여 주고 승인을 받는다) -> ApplyImport (승인된 계획을 적용)
+;   되돌리기           PlanRestore -> (창이 요약을 보여 주고 승인) -> Restore
+;   본문 HTML 쓰기     WriteBody - [HTML 직접 수정] 과 [클립보드에서 본문 가져오기] 가 **함께** 지나는 하나
 ;
 ; ==============================================================================
 ; 발행 - 두 길이 같은 함수를 지난다
@@ -19,15 +24,17 @@
 ; ==============================================================================
 
 class SettingsChanges {
-    ; opts: { Repo, DataDir, Version, Lang, Publisher }
+    ; opts: { Repo, DataDir, Version, Lang, Publisher, Workbook }
     ;   Publisher : 시험이 끼워 넣는 발행기 (Publish(dataDir, tableNames, stage, snapshot, source, operation)).
     ;               안 주면 진짜 SettingsPublisher 다.
+    ;   Workbook  : 시험이 끼워 넣는 통합문서 서비스 (ReadCandidate · Create). 안 주면 진짜 WorkbookService 다.
     __New(opts) {
         this._repo := opts.HasProp("Repo") ? opts.Repo : ""
         this._dataDir := opts.HasProp("DataDir") ? opts.DataDir : ""
         this._version := opts.HasProp("Version") ? String(opts.Version) : ""
         this._lang := (opts.HasProp("Lang") && IsObject(opts.Lang)) ? opts.Lang : Lang("ko")
         this._publisher := opts.HasProp("Publisher") ? opts.Publisher : ""
+        this._workbook := opts.HasProp("Workbook") ? opts.Workbook : ""
     }
 
     ; ==========================================================================
@@ -163,5 +170,284 @@ class SettingsChanges {
         if IsObject(this._publisher)
             return this._publisher
         return SettingsPublisher({ AppVersion: this._version, Lang: this._lang })
+    }
+
+    ; ==========================================================================
+    ; 통합문서
+    ; ==========================================================================
+
+    Workbook() {
+        if IsObject(this._workbook)
+            return this._workbook
+        return WorkbookService({ AppVersion: this._version })
+    }
+
+    ; 통합문서의 자리. 설정 폴더를 모르면 "".
+    WorkbookPath() {
+        return WorkbookService.PathFor(this._dataDir)
+    }
+
+    ; 1.3.0 이 만든 "설정.xlsx" 만 있고 "AppSetting.xlsx" 가 없으면 그 자리, 아니면 "".
+    LegacyWorkbookPath() {
+        return WorkbookService.LegacyPathFor(this._dataDir)
+    }
+
+    ; 옛 이름의 통합문서를 새 이름으로 바꾼다 (창이 먼저 물어 승인을 받은 뒤에 부른다).
+    ;   { Ok, Problem }
+    AdoptLegacyWorkbook() {
+        return WorkbookService.AdoptLegacy(this._dataDir, this._lang)
+    }
+
+    ; 지금 돌고 있는 설정으로 통합문서를 만든다 (창이 먼저 물어 승인을 받은 뒤에 부른다).
+    ;   { Ok, Problem }
+    CreateWorkbook(path) {
+        return this.Workbook().Create(this._repo.Parts(), path, this._lang)
+    }
+
+    ; ==========================================================================
+    ; 통합문서 읽어오기: 후보 읽기 -> 계획(거절 검사 + 차이) -> 적용
+    ;
+    ; 창이 사이에서 묻는다: (1) 빈 본문 파일을 만들지  (2) 차이를 보여 주고 들여놓을지.
+    ; ★ 검사나 차이 계산이 **실패하면 멈춘다** - 아래 PlanImport.
+    ; ==========================================================================
+
+    ; 통합문서를 읽어 후보를 만든다. 아무것도 쓰지 않는다.
+    ;   { Ok: false, Problem }
+    ;   { Ok: true, Path, Parts, Fingerprint, Missing: [{BodyId, FileName}...] }
+    ; Missing: HTML 파일이 없는 본문 (1.5). 새 본문을 더할 때 파일을 따로 만들어 넣던 번거로움을 없애려고
+    ;   창이 **빈 본문 파일을 만들어 주겠다고 묻는다.**
+    ReadCandidate() {
+        path := WorkbookService.PathFor(this._dataDir)
+        got := this.Workbook().ReadCandidate(path, this._lang)
+        if !got.Ok
+            return { Ok: false, Problem: got.Problem }
+        missing := []
+        try {
+            missing := CandidateCheck.MissingBodyFiles(this._dataDir, got.Parts.Bodies)
+        } catch {
+            missing := []
+        }
+        return { Ok: true, Path: path, Parts: got.Parts, Fingerprint: got.Fingerprint, Missing: missing }
+    }
+
+    ; 후보를 들여놓을 수 있는지 보고 무엇이 달라지는지 계산한다. 아무것도 쓰지 않는다.
+    ;   createMissing: 창이 [예] 를 받았다 = 빠진 본문 HTML 을 빈 파일로 만들어도 된다.
+    ;   { Ok: false, Problem }
+    ;   { Ok: true, Parts, Path, Fingerprint, ToCreate: [만들 빈 본문 파일의 절대 경로...], Diff, Same, Warnings }
+    ;   Same: 표가 지금과 같다 (그래도 승인된 빈 본문 파일은 만든다 - 발행은 하지 않는다).
+    ;
+    ; ★★ **검사가 터지는 것은 "문제 없음" 이 아니다.**
+    ;
+    ;    전에는 `try refusal := ...` 로 감싸 놓았다. 그러면 검사 자체가 던질 때
+    ;    (예: `enabled` 칸에 `banana` 가 들어 있어 ParseBool 이 던진다) 예외가
+    ;    삼켜지고 refusal 이 "" 로 남아 **그대로 발행된다.** 쓸 수 없는 설정이
+    ;    디스크에 들어가고, 그다음 앱이 못 뜬다. 검토에서 잡았다.
+    ;    검사는 **닫히는 쪽으로** 실패해야 한다.
+    ; ★ CandidateCheck 가 **스냅샷 되돌리기와 같은 검사**다. 검사가 두 군데
+    ;   있으면 어긋난다.
+    ; ★ 새 본문 파일은 **받아들이신 뒤에**(적용 때) 만든다 - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
+    ;   [아니오] 면 아래 검사가 전과 같은 문구로 거절한다. 되돌리기(스냅샷)는 이 길이 아니다.
+    PlanImport(cand, createMissing) {
+        ui := this._lang
+        toCreate := []
+        if createMissing {
+            for m in cand.Missing {
+                ; ★ 후보의 둘째 자리(bodies 폴더 안)에 만든다. 첫째 자리는 설정 폴더 바로
+                ;   아래라서 옛 bodies.csv 의 "templates/…" 이름용이다 - 새 본문까지 거기
+                ;   만들면 설정 파일들 사이에 HTML 이 흩어진다. 어느 쪽이든 엔진 · 설정 창이
+                ;   두 자리를 다 보므로 만든 파일은 찾아진다.
+                places := BodyTemplate.PathCandidates(this._dataDir, m.FileName)
+                if (places.Length > 1)
+                    toCreate.Push(places[2])
+            }
+        }
+
+        ; 쓸 수 없는 설정이면 들여놓지 않는다 (본문 파일 누락 등).
+        refusal := ""
+        try {
+            willExist := []
+            for p in toCreate
+                willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
+            refusal := CandidateCheck.Refusal(this._dataDir, cand.Parts, willExist, ui)
+        } catch as err {
+            return { Ok: false, Problem: ui.Tr("settings.checkCrashed", ui.ErrText(err)) }
+        }
+        if (refusal != "")
+            return { Ok: false, Problem: ui.Tr("settings.refused", refusal) }
+
+        ; ★ 차이를 못 내면 **보여줄 것이 없으므로 승인을 받을 수 없다.** 조용히
+        ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
+        diff := ""
+        try {
+            diff := TableDiff.Compare(this._repo.Parts(), cand.Parts, ui)
+        } catch as err {
+            return { Ok: false, Problem: ui.Tr("settings.diffCrashed", ui.ErrText(err)) }
+        }
+        return { Ok: true, Parts: cand.Parts, Path: cand.Path, Fingerprint: cand.Fingerprint
+            , ToCreate: toCreate, Diff: diff, Same: (IsObject(diff) && !diff.HasChanges)
+            , Warnings: cand.Parts.Warnings }
+    }
+
+    ; 승인된 계획을 적용한다: 빈 본문 파일을 만들고, 표가 달라졌으면 발행한다.
+    ;   { Ok: false, Problem }                         빈 본문 파일을 만들지 못했다 (만든 것은 지웠다)
+    ;   { Ok: true, Published: false, Created: n }     표는 그대로다 - 승인된 빈 본문 파일 n 개만 만들었다
+    ;   { Ok: <발행이 됐는가>, Published: true, Publish: <Publish 의 결과>, Created: n }
+    ;       발행이 실패하면 만든 빈 파일을 지웠다 (pending 이 남았으면 두었다)
+    ;
+    ; ★ 순서: 빈 파일 만들기 -> 발행. 하나라도 못 만들면 표를 들여놓지 않는다 (파일 없는 본문을 가리키는
+    ;   표가 되므로).
+    ; ★ made 를 발행에 넘긴다: 직전 설정 백업은 **빈 파일이 생기기 전의 모습**이어야 한다.
+    ;   백업에 빈 파일이 들어 있으면, 나중에 그 백업으로 되돌릴 때 그 사이 사용자가 채운
+    ;   본문을 빈 파일로 덮어쓴다.
+    ApplyImport(plan) {
+        made := []
+        failure := this._CreateEmptyBodies(plan.ToCreate, made)
+        if (failure != "") {
+            this._RemoveCreatedBodies(made)
+            return { Ok: false, Problem: failure }
+        }
+        if plan.Same
+            return { Ok: true, Published: false, Created: made.Length }
+
+        src := Map()
+        src["kind"] := "workbook"
+        src["path"] := SettingsPublisher.Relative(this._dataDir, plan.Path)
+        src["sha256"] := plan.Fingerprint
+        res := ""
+        try {
+            res := this.PublishParts(plan.Parts, src, "workbook-import", made)
+        } catch as err {
+            this._CleanupAfterFailedImport(made)
+            throw err
+        }
+        ; 발행이 실패하면 방금 만든 빈 파일을 남기지 않는다 (표는 그대로인데 파일만 남는다).
+        if !res.Ok
+            this._CleanupAfterFailedImport(made)
+        return { Ok: res.Ok, Published: true, Publish: res, Created: made.Length }
+    }
+
+    ; ★ 발행이 실패했어도 **표가 이미 바뀌었을 수 있다.** 적용 기록을 못 쓰는 따위로 끝나면
+    ;   하던 일(pending)이 남고, 다음 시작에 표를 다시 적용한다 - 그때 표는 방금 만든 파일을
+    ;   가리킨다. 그러니 pending 이 남아 있으면 파일을 지우지 않는다.
+    _CleanupAfterFailedImport(made) {
+        if this.HasPending()
+            return
+        this._RemoveCreatedBodies(made)
+    }
+
+    ; 빈 본문 파일을 만든다. 만든 것만 created 에 담는다. 하나라도 못 만들면 사람에게 말할 글을 돌려준다
+    ; (다 만들었으면 "").
+    ;
+    ; ★ **만들기는 덮어쓰지 않는다.** 임시 파일에 쓴 뒤 덮어쓰기 없는 이동으로 놓는다
+    ;   (CsvStore.CreateTextIfAbsent). 사이에 사용자나 동기화가 만든 파일이 있으면 그
+    ;   파일을 그대로 두고 건너뛴다 - 우리가 만든 것이 아니므로 created 에도 넣지 않는다.
+    _CreateEmptyBodies(paths, created) {
+        ui := this._lang
+        empty := HtmlTidy.EmptyDocument()
+        for p in paths {
+            if CsvStore.IsRegularFile(p)
+                continue
+            if (FileExist(p) != "")
+                return ui.Tr("settings.bodyIsFolder", p)
+            try {
+                if CsvStore.CreateTextIfAbsent(p, empty)
+                    created.Push(p)
+            } catch as err {
+                return ui.Tr("settings.bodyCreateFailed", ui.ErrText(err))
+            }
+        }
+        return ""
+    }
+
+    ; 이 읽어오기가 만든 파일을 지운다. **우리가 쓴 빈 문서 그대로일 때만** 지운다 -
+    ; 그 사이 사용자가 채웠다면 그 글을 건드리지 않는다.
+    _RemoveCreatedBodies(created) {
+        empty := StrReplace(HtmlTidy.EmptyDocument(), "`r`n", "`n")
+        for p in created {
+            try {
+                if (CsvStore.IsRegularFile(p)
+                    && StrReplace(CsvStore.ReadText(p), "`r`n", "`n") == empty)
+                    FileDelete(p)
+            }
+        }
+    }
+
+    ; ==========================================================================
+    ; 본문 HTML
+    ; ==========================================================================
+
+    ; 본문 파일을 읽는다 (보여 주려고). 읽지 못하면(인코딩 등) 이유(화면 언어)를 Problem 에 담는다.
+    ;   { Exists, Text, Problem }
+    ReadBody(full) {
+        exists := CsvStore.IsRegularFile(full)
+        text := ""
+        failure := ""
+        if exists {
+            try {
+                text := CsvStore.ReadText(full)
+            } catch as err {
+                failure := this._lang.ErrText(err)
+            }
+        }
+        return { Exists: exists, Text: text, Problem: failure }
+    }
+
+    ; 클립보드의 내용을 저장할 문서로 만든다 (아무것도 쓰지 않는다).
+    ;   html : 클립보드의 HTML 조각 ("" 이면 서식이 없다 - plain 을 문서로 바꾼다)
+    ;   돌려주는 것: { Doc: 저장될 문서, Tidy: HtmlTidy.Clean 의 결과 (글자만이면 ""), TextOnly }
+    ;
+    ; ★ 서식이 없으면 글자만이라도 가져온다 (1.5). 메모장 · 웹 · 엑셀에서 복사한 글은
+    ;   HTML 이 없다. 줄바꿈만 살려 HtmlTidy.FromText 가 문서로 바꾸고, 같은 확인 창 · 백업 ·
+    ;   쓰기 길을 지난다.
+    ; ★ 메일에서 아무 일도 하지 않는 것만 걸러낸다 (HtmlTidy.Clean, 1.4.2). 웹 · 전자 앱에서
+    ;   복사하면 화면용 계산값(CSS 변수 · 앱 전용 속성 · data-)이 통째로 딸려 온다.
+    ;   서식(나머지 style · class)은 그대로다 - 버튼 이름이 "서식 그대로" 다.
+    ;   머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다 (SPEC §6.3)
+    PrepareClipboardBody(html, plain := "") {
+        if (Trim(html) = "")
+            return { Doc: HtmlTidy.FromText(plain), Tidy: "", TextOnly: true }
+        tidy := HtmlTidy.Clean(html)
+        return { Doc: HtmlTidy.WrapDocument(tidy.Html), Tidy: tidy, TextOnly: false }
+    }
+
+    ; ★ 본문을 디스크에 쓰는 **유일한 자리**다. [HTML 직접 수정] 과 [★ 클립보드에서 본문 가져오기] 가
+    ;   함께 이곳을 지난다. 그래서 여기서 한 번만 막으면 둘이 함께 막힌다.
+    ;
+    ; ★★ 이 주석은 **한동안 거짓이었다.** 클립보드 가져오기가 여기를 거치지 않고
+    ;    CsvStore.WriteTextAtomic 을 직접 불렀다. 그래서 "유일한 자리" 를 막아 두고도 클립보드 본문
+    ;    가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔 주석이 틀리면, 다음 사람은
+    ;    **확인하지 않고 믿는다.** 그래서 더 나쁘다. 지금은 두 길이 정말로 여기 하나를 지난다.
+    ;
+    ; 돌려주는 것:
+    ;   { Ok: true }
+    ;   { Ok: false, Blocked: true }              끝나지 않은 적용(pending)이 있다 - 아무것도 쓰지 않았다
+    ;   { Ok: false, NeedsApproval: true, Reason } 덮어쓰기 전 한 벌을 남기지 못했다. 되돌릴 자리 없이 덮어써도
+    ;                                              되는지 창이 묻고, [예] 면 allowUnbacked 를 true 로 다시 부른다
+    ;   { Ok: false, Problem }                    쓰다 실패했다
+    ;
+    ; ★★ **쓰기 직전에 다시 본다.** 창이 묻고 답을 받는 사이에(편집기를 열어 둔 동안, 확인 창을 띄운 동안)
+    ;    사정이 바뀔 수 있다 - 끝나지 않은 적용이 생기거나, 파일이 생겼다(엑셀 · 다른 창 · 동기화 폴더).
+    ;    그러니 열 때의 값을 믿지 않고 **여기서** pending 과 파일 존재를 다시 본다. 낡은 값을 믿으면
+    ;    덮어쓰는데도 그물이 없다.
+    ; ★ 본문 HTML 을 덮어쓰기 전에도 한 벌을 남긴다. .bak 이 여기를 지키고 있었으니, 그 그물을 조용히
+    ;   없애지 않는다. full 을 넘긴다 - 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
+    WriteBody(full, text, allowUnbacked := false) {
+        if this.HasPending()
+            return { Ok: false, Blocked: true }
+        try {
+            dir := ""
+            SplitPath(full, , &dir)
+            if (dir != "" && !DirExist(dir))
+                DirCreate(dir)
+            if CsvStore.IsRegularFile(full) {
+                snap := this.Snapshots().Live(full)
+                if (!snap.Ok && !allowUnbacked)
+                    return { Ok: false, NeedsApproval: true, Reason: snap.Reason }
+            }
+            CsvStore.WriteTextAtomic(full, text)
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+        return { Ok: true }
     }
 }

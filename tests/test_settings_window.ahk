@@ -849,7 +849,7 @@ CasePublishKeepsUnsavedSettings() {
         cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
         cand.Warnings := []
         fake := FakeWorkbook(cand)
-        w.DefineProp("_Workbook", { Call: (self) => fake })
+        w._workbook := fake
         w._confirm := (text, title) => true
         w._ImportFromExcel()
         T.True(notes.Length > 0, "발행 결과를 알리지 않았습니다")
@@ -1461,7 +1461,7 @@ CaseBodyHtmlOverwriteLeavesASnapshot() {
     ; 본문 HTML 을 덮어쓴다. .bak 이 지켜 주던 길이다.
     full := dir . "\bodies\body1.html"
     T.NotEqual(FileExist(full), "", "전제가 깨졌습니다 - 덮어쓸 본문이 있어야 합니다")
-    T.True(mw._WriteBodyHtml(full, "<html>고친 본문</html>", true),
+    T.True(mw._SaveBody(full, "<html>고친 본문</html>"),
         "본문을 쓰지 못했습니다")
 
     sets := AppPaths.SnapshotSets(dir)
@@ -1492,8 +1492,8 @@ CaseSnapshotsInTheSameSecondDoNotEatEachOther() {
     mw := OpenWindow(dir, notes, (text, title) => true)
 
     full := dir . "\bodies\body1.html"
-    mw._WriteBodyHtml(full, "<html>첫 번째</html>", true)
-    mw._WriteBodyHtml(full, "<html>두 번째</html>", true)
+    mw._SaveBody(full, "<html>첫 번째</html>")
+    mw._SaveBody(full, "<html>두 번째</html>")
 
     T.Equal(AppPaths.SnapshotSets(dir).Length, 2,
         "★ 같은 초에 두 번 떴는데 한 벌만 남았습니다. 그물이 그물을 지웠습니다")
@@ -1524,7 +1524,7 @@ CaseBodyOverwriteSnapshotsTheFileItself() {
     full := dir . "\templates\hand-made.html"
     FileAppend("<html>원래 본문</html>", full, "UTF-8")
 
-    T.True(mw._WriteBodyHtml(full, "<html>고친 본문</html>", true), "쓰지 못했습니다")
+    T.True(mw._SaveBody(full, "<html>고친 본문</html>"), "쓰지 못했습니다")
 
     sets := AppPaths.SnapshotSets(dir)
     T.True(sets.Length >= 1, "한 벌을 남기지 않았습니다")
@@ -1649,7 +1649,7 @@ CaseImportCreatesEmptyBodyFilesOnYes() {
     seen := [], notes := []
     mw := OpenWindowWith(dir, "", (body, title) => (seen.Push(body), true), notes)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
 
     mw._ImportFromExcel()
 
@@ -1683,7 +1683,7 @@ CaseImportWritesNothingOnNo() {
     seen := [], notes := []
     mw := OpenWindowWith(dir, "", (body, title) => (seen.Push(body), false), notes)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     tablesBefore := FileRead(dir . "\" . BodyTemplate.TableName, "UTF-8")
 
     mw._ImportFromExcel()
@@ -1703,7 +1703,7 @@ CaseImportDeclinedAtDiffLeavesNoEmptyFiles() {
     ; 첫 질문(빈 파일 만들기)은 예, 차이 확인은 아니요
     mw := OpenWindowWith(dir, "", (body, title) => (++n = 1), [])
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 차이 확인에서 거절했는데 빈 파일이 남았습니다")
 }
@@ -1817,7 +1817,7 @@ ImportWithFakePublish(dir, publishResult, &publishCalls, notes := "", onPublish 
     pub := FakePublisher(publishResult ? FakePublished() : FakeRefused(), onPublish)
     mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [], pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
     publishCalls := pub.Calls
     return mw
@@ -1855,7 +1855,7 @@ CaseLaterCreateFailureRemovesEarlierFiles() {
     pub := FakePublisher(FakePublished())
     mw := OpenWindowWith(dir, "", (body, title) => true, notes, pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     ; 첫 파일은 진짜로 만들고, 둘째는 실패한다 (둘째 자리에 같은 이름의 폴더가 있다)
     DirCreate(dir . "\bodies\sub\eight.html")
     mw._ImportFromExcel()
@@ -1872,7 +1872,7 @@ CaseCreateNeverOverwritesAFileThatAppearedMeanwhile() {
     confirm := (body, title) => (++n.N = 2 ? (CsvStore.WriteTextAtomic(nine, "<p>먼저 있던 글</p>"), true) : true)
     mw := OpenWindowWith(dir, "", confirm, [], FakePublisher(FakeRefused()))   ; 실패해도 이 파일은 우리가 만든 것이 아니다
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
     T.Contains(CsvStore.ReadText(nine), "먼저 있던 글", "★ 이미 있는 파일을 덮어썼거나 지웠습니다")
     T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "우리가 만든 파일은 실패 뒤 지워야 합니다")
@@ -1891,7 +1891,7 @@ CaseUnchangedTablesStillCreateApprovedFiles() {
     cand := mw._repo.Parts()          ; 표는 지금과 똑같다
     cand.Warnings := []
     fake := FakeWorkbook(cand)
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
     T.Equal(asked.N, 1, "표가 같은데 차이 확인까지 물었습니다")
     T.Equal(pub.Calls, 0, "★ 표가 같은데 발행했습니다")
@@ -1967,7 +1967,7 @@ CaseImportBackupExcludesJustCreatedFiles() {
     notes := []
     mw := OpenWindowWith(dir, "", (body, title) => true, notes)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
     T.True(FileExist(dir . "\bodies\body9.html") != "", "전제: 빈 파일이 만들어졌습니다")
     sets := AppPaths.SnapshotSets(dir)
@@ -2016,7 +2016,7 @@ ImportLateGroup(mw) {
     cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
     cand.Warnings := []
     fake := FakeWorkbook(cand)
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     mw._ImportFromExcel()
 }
 
@@ -2124,7 +2124,7 @@ CaseImportRefusedCandidatePublishesNothing() {
     cand.Menus.Push(Fx.Item("1", "Request A", "Item Z", "NoSuchGroup"))
     cand.Warnings := []
     fake := FakeWorkbook(cand)
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     before := TablesText(dir)
     mw._ImportFromExcel()
     T.Equal(TablesText(dir), before, "★★ 쓸 수 없는 설정이 디스크에 들어갔습니다")
@@ -2148,7 +2148,7 @@ CaseImportCheckThatCrashesPublishesNothing() {
     cand.Menus := [ThrowingRow()]
     cand.Warnings := []
     fake := FakeWorkbook(cand)
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     before := TablesText(dir)
     mw._ImportFromExcel()
     T.Equal(TablesText(dir), before, "★★ 검사가 터졌는데 들여놓았습니다")
@@ -2176,7 +2176,7 @@ CaseImportDiffThatCrashesAsksNothingAndPublishesNothing() {
     cand := repo.Parts()
     cand.Warnings := []
     fake := FakeWorkbook(cand)
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     before := TablesText(dir)
     repo.Boom := true
     mw._ImportFromExcel()
@@ -2248,7 +2248,7 @@ CaseEveryWritePathIsBlockedWhilePending() {
     tablesBefore := TablesText(dir)
     pend := SettingsPublisher.PendingPathFor(dir)
 
-    T.False(mw._WriteBodyHtml(full, "<html>손으로 고친 글</html>", true), "★★ pending 중에 본문 저장을 허락했습니다")
+    T.False(mw._SaveBody(full, "<html>손으로 고친 글</html>"), "★★ pending 중에 본문 저장을 허락했습니다")
     mw._ImportBodyFromClipboard()
     mw._ImportFromExcel()
     mw._RestoreSnapshot()
@@ -2277,7 +2277,7 @@ CaseBothWorkbookPathsAskAboutTheOldNameFirst() {
         reads := { N: 0 }
         mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), false), { Shell: FakeShell(opened) })
         wb := CountingWorkbook(reads)
-        mw.DefineProp("_Workbook", { Call: (self) => wb })
+        mw._workbook := wb
         if isEdit
             mw._EditInExcel()
         else
@@ -2308,6 +2308,68 @@ CaseEditOpensTheWorkbookNotATsv() {
 }
 T.Case("★★ 편집하기는 통합문서를 연다", "MGR-50", CaseEditOpensTheWorkbookNotATsv)
 
+; ★★ 묻는 사이에 사정이 바뀌어도 쓰기 직전에 다시 본다 (SettingsChanges.WriteBody).
+;   (1) 확인 창을 띄운 사이에 끝나지 않은 적용이 생겼다 -> 쓰지 않는다
+;   (2) 확인 창을 띄운 사이에 파일이 생겼다 -> 덮어쓰므로 그 파일의 한 벌을 남긴다
+;   (3) 한 벌을 못 남겼다 -> [예] 를 따로 받아야만 쓴다 (기본은 [아니요])
+CaseBodyWriteRechecksPendingRightBeforeWriting() {
+    dir := NewDataDir()
+    notes := []
+    confirm := (text, title) => (CsvStore.WriteTextAtomic(SettingsPublisher.PendingPathFor(dir), "operationId`tx`n"), true)
+    mw := OpenWindowRaw(dir, notes, confirm, { Clip: FakeHtmlClip("<p>새 글</p>") })
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    full := mw._BodyFullPath(bod.FileName)
+    before := FileRead(full, "UTF-8")
+    mw._ImportBodyFromClipboard()
+    T.Equal(FileRead(full, "UTF-8"), before, "★★ 묻는 사이 pending 이 생겼는데 본문을 썼습니다")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], SettingsPublisher.PendingPathFor(dir)) > 0
+        , "막은 이유를 말하지 않습니다")
+}
+T.Case("★★ 본문 쓰기는 쓰기 직전에 pending 을 다시 본다", "MGR-51", CaseBodyWriteRechecksPendingRightBeforeWriting)
+
+CaseBodyWriteRechecksFileExistenceRightBeforeWriting() {
+    dir := NewDataDir()
+    notes := []
+    mw := OpenWindowRaw(dir, notes, (text, title) => true, { Clip: FakeHtmlClip("<p>새 글</p>") })
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    full := mw._BodyFullPath(bod.FileName)
+    FileDelete(full)
+    full := mw._BodyFullPath(bod.FileName)      ; 없으면 새로 만들 자리 (창이 쓰려는 바로 그 자리)
+    ; 확인 창이 떠 있는 사이에 누군가 그 파일을 만든다
+    late := { Done: false }
+    mw._confirm := (text, title) => (late.Done ? true : (CsvStore.WriteTextAtomic(full, "<p>먼저 생긴 글</p>"), late.Done := true, true))
+    mw._ImportBodyFromClipboard()
+    sets := AppPaths.SnapshotSets(dir)
+    T.Equal(sets.Length, 1, "★★ 묻는 사이 생긴 파일을 덮어쓰는데 한 벌을 남기지 않았습니다")
+    rel := SubStr(full, StrLen(dir) + 2)
+    T.True(FileExist(sets[1].Path . "\" . rel) != "", "한 벌에 그 파일이 없습니다")
+    T.Contains(CsvStore.ReadText(sets[1].Path . "\" . rel), "먼저 생긴 글")
+    T.Contains(CsvStore.ReadText(full), "새 글", "새 글을 쓰지 않았습니다")
+}
+T.Case("★★ 본문 쓰기는 쓰기 직전에 파일 존재를 다시 본다", "MGR-51", CaseBodyWriteRechecksFileExistenceRightBeforeWriting)
+
+CaseBodyWriteWithoutSnapshotNeedsExplicitApproval() {
+    for answer in [false, true] {
+        yes := answer
+        dir := NewDataDir()
+        notes := []
+        asked := []
+        mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), InStr(text, "되돌릴 자리가 없습니다") ? yes : true)
+            , { Clip: FakeHtmlClip("<p>새 글</p>") })
+        bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+        full := mw._BodyFullPath(bod.FileName)
+        before := FileRead(full, "UTF-8")
+        FileDelete(dir . "\" . BodyTemplate.TableName)      ; 표 한 장이 없으면 한 벌을 뜰 수 없다
+        mw._ImportBodyFromClipboard()
+        T.Equal(asked.Length, 2, "확인 창 다음에 되돌릴 자리 없음을 따로 묻지 않았습니다")
+        if yes
+            T.Contains(FileRead(full, "UTF-8"), "새 글", "★ [예] 인데 쓰지 않았습니다")
+        else
+            T.Equal(FileRead(full, "UTF-8"), before, "★★ [아니요] 인데 한 벌 없이 덮어썼습니다")
+    }
+}
+T.Case("★★ 한 벌을 못 남기면 명시적 재승인이 있어야만 쓴다 (기본 [아니요])", "MGR-51", CaseBodyWriteWithoutSnapshotNeedsExplicitApproval)
+
 ; ★ 읽어오기 직전 백업이 안 떠지면(발행기가 거절) 방금 만든 빈 본문 파일은 남기지 않는다.
 ;   (진짜 발행기를 쓴다: pending 이 남지 않는 실패.)
 CaseImportBackupFailureRemovesJustCreatedFiles() {
@@ -2315,7 +2377,7 @@ CaseImportBackupFailureRemovesJustCreatedFiles() {
     notes := []
     mw := OpenWindowRaw(dir, notes, (text, title) => true)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
-    mw.DefineProp("_Workbook", { Call: (self) => fake })
+    mw._workbook := fake
     FileDelete(dir . "\" . MenuRow.TableName)       ; 표 한 장이 없으면 온전한 한 벌을 뜰 수 없다
     mw._ImportFromExcel()
     T.False(SettingsPublisher.HasPending(dir), "전제: 백업 단계에서 막히면 pending 이 없어야 합니다")

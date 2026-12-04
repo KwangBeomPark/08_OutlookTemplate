@@ -32,7 +32,11 @@
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\EditSession.ahk
+#Include ..\src\domain\TableDiff.ahk
+#Include ..\src\domain\HtmlTidy.ahk
+#Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\app\Repository.ahk
+#Include ..\src\app\WorkbookService.ahk
 #Include ..\src\app\CandidateCheck.ahk
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\SnapshotRestore.ahk
@@ -279,6 +283,178 @@ CaseCopyIntoCopiesAndNamesWhatIsMissing() {
     T.Throws(() => SettingsChanges.CopyInto(["nope.tsv"], from, to, Lang("pl")), "Nie znaleziono pliku do przywrócenia: nope.tsv")
 }
 T.Case("CopyInto 는 하위 폴더까지 복사하고, 없는 파일은 화면 언어로 말하며 던진다", "CHG-05", CaseCopyIntoCopiesAndNamesWhatIsMissing)
+
+; --- 통합문서 읽어오기: 후보 읽기 -> 계획 -> 적용 -------------------------------------------
+
+; 통합문서 대신 정해 둔 후보를 돌려주는 가짜
+class FakeWorkbook {
+    __New(parts, ok := true) {
+        this.P := parts
+        this.OkFlag := ok
+    }
+    ReadCandidate(path, useLang := "") {
+        return this.OkFlag ? { Ok: true, Parts: this.P, Fingerprint: "test" } : { Ok: false, Problem: "읽지 못했습니다" }
+    }
+}
+
+NewBodiesCandidate(repo) {
+    cand := repo.Parts()
+    cand.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", "BODY9", "body_name", "새 본문"
+        , "file_name", "", "description", "", "enabled", "1"), "bodies_current.tsv"))
+    cand.Warnings := []
+    return cand
+}
+
+NewImportChanges(dir, repo, parts, ok := true) {
+    return SettingsChanges({ Repo: repo, DataDir: dir, Workbook: FakeWorkbook(parts, ok) })
+}
+
+CaseReadCandidateReportsMissingBodiesAndProblems() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    got := NewImportChanges(dir, repo, NewBodiesCandidate(repo)).ReadCandidate()
+    T.True(got.Ok)
+    T.Equal(got.Path, WorkbookService.PathFor(dir))
+    T.Equal(got.Missing.Length, 1)
+    T.Equal(got.Missing[1].BodyId, "BODY9")
+    bad := NewImportChanges(dir, repo, "", false).ReadCandidate()
+    T.False(bad.Ok)
+    T.Equal(bad.Problem, "읽지 못했습니다")
+}
+T.Case("읽어온 후보에서 HTML 이 없는 본문을 알려 주고, 못 읽으면 이유를 돌려준다", "CHG-07", CaseReadCandidateReportsMissingBodiesAndProblems)
+
+CasePlanImportRefusesOrPlansTheEmptyFile() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
+    cand := ch.ReadCandidate()
+    no := ch.PlanImport(cand, false)
+    T.False(no.Ok, "★ 만들지 않겠다고 했는데 HTML 없는 본문을 허락했습니다")
+    T.Contains(no.Problem, "BODY9", "무엇이 없는지 말하지 않습니다")
+    yes := ch.PlanImport(cand, true)
+    T.True(yes.Ok, yes.HasProp("Problem") ? yes.Problem : "")
+    T.Equal(yes.ToCreate.Length, 1)
+    T.Equal(yes.ToCreate[1], dir . "\bodies\body9.html", "빈 본문은 bodies 폴더 안에 만듭니다")
+    T.False(yes.Same, "본문이 하나 늘었는데 같다고 합니다")
+    T.True(yes.Diff.HasChanges)
+    ; 후보가 지금과 똑같으면 Same
+    sameParts := repo.Parts()
+    sameParts.Warnings := []
+    same := NewImportChanges(dir, repo, sameParts)
+    T.True(same.PlanImport(same.ReadCandidate(), false).Same)
+}
+T.Case("★ 계획: [아니요] 면 거절하고, [예] 면 만들 파일을 정하며, 같으면 Same", "CHG-07", CasePlanImportRefusesOrPlansTheEmptyFile)
+
+CaseApplyImportCreatesPublishesAndKeepsEmptyFilesOutOfTheBackup() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    res := ch.ApplyImport(plan)
+    T.True(res.Ok && res.Published, "발행되지 않았습니다")
+    T.Equal(res.Created, 1)
+    T.True(FileExist(dir . "\bodies\body9.html") != "", "빈 본문 파일을 만들지 않았습니다")
+    sets := AppPaths.SnapshotSets(dir)
+    T.Equal(sets.Length, 1)
+    T.Equal(FileExist(sets[1].Path . "\bodies\body9.html"), "", "★ 백업에 방금 만든 빈 본문이 들어 있습니다")
+    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "test", "통합문서 지문을 기록에 남기지 않았습니다")
+}
+T.Case("★ 적용: 빈 파일을 만들고 발행하되 백업에는 빈 파일이 없다", "CHG-08", CaseApplyImportCreatesPublishesAndKeepsEmptyFilesOutOfTheBackup)
+
+CaseApplyImportSameTablesOnlyCreatesFiles() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    FileDelete(dir . "\bodies\body1.html")
+    sameParts := repo.Parts()
+    sameParts.Warnings := []
+    ch := NewImportChanges(dir, repo, sameParts)
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    T.True(plan.Same)
+    T.Equal(plan.ToCreate.Length, 1)
+    res := ch.ApplyImport(plan)
+    T.True(res.Ok)
+    T.False(res.Published, "★ 표가 같은데 발행했습니다")
+    T.Equal(res.Created, 1)
+    T.True(FileExist(dir . "\bodies\body1.html") != "")
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 0)
+}
+T.Case("★ 적용: 표가 같으면 승인된 빈 파일만 만들고 발행하지 않는다", "CHG-08", CaseApplyImportSameTablesOnlyCreatesFiles)
+
+CaseApplyImportFailureCleansOnlyWithoutPending() {
+    for pending in [false, true] {
+        withPending := pending
+        dir := NewDir()
+        repo := Repository(dir)
+        repo.Load()
+        pubFn := () => CsvStore.WriteTextAtomic(SettingsPublisher.PendingPathFor(dir), "operationId`tx`n")
+        pub := RefusingPublisher(withPending ? pubFn : "")
+        ch := SettingsChanges({ Repo: repo, DataDir: dir, Workbook: FakeWorkbook(NewBodiesCandidate(repo)), Publisher: pub })
+        plan := ch.PlanImport(ch.ReadCandidate(), true)
+        res := ch.ApplyImport(plan)
+        T.False(res.Ok)
+        T.True(res.Published)
+        T.Equal(FileExist(dir . "\bodies\body9.html") != "", withPending
+            , withPending ? "★ pending 이 남았는데 만든 파일을 지웠습니다" : "★ 발행이 실패했는데 만든 빈 파일이 남았습니다")
+    }
+}
+class RefusingPublisher {
+    __New(onPublish := "") {
+        this.OnPublish := onPublish
+    }
+    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "") {
+        if IsObject(this.OnPublish)
+            this.OnPublish.Call()
+        return { Ok: false, Problem: "거절" }
+    }
+}
+T.Case("★ 적용: 발행이 실패하면 만든 빈 파일을 지우되 pending 이 남았으면 둔다", "CHG-08", CaseApplyImportFailureCleansOnlyWithoutPending)
+
+; --- 본문 HTML 쓰기 ---------------------------------------------------------------------
+
+CaseWriteBodyChecksPendingAndBacksUpOrAsks() {
+    dir := NewDir()
+    ch := NewChanges(dir)
+    full := dir . "\bodies\body1.html"
+    ; 덮어쓰면 한 벌이 남는다
+    T.True(ch.WriteBody(full, "<html>새</html>").Ok)
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 1)
+    ; 새 파일(하위 폴더 포함)은 덮어쓰는 것이 아니므로 한 벌이 늘지 않는다
+    T.True(ch.WriteBody(dir . "\bodies\sub\new.html", "<html>n</html>").Ok)
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 1)
+    ; 한 벌을 못 뜨면 재승인을 요구하고, 승인하면 쓴다
+    FileDelete(dir . "\" . BodyTemplate.TableName)
+    r := ch.WriteBody(full, "<html>셋째</html>")
+    T.False(r.Ok)
+    T.True(r.HasProp("NeedsApproval"), "한 벌을 못 떴는데 묻지 않고 막았거나 썼습니다")
+    T.Contains(CsvStore.ReadText(full), "새", "묻기 전에 썼습니다")
+    T.True(ch.WriteBody(full, "<html>셋째</html>", true).Ok)
+    T.Contains(CsvStore.ReadText(full), "셋째")
+    ; pending 이 있으면 아무것도 쓰지 않는다
+    CsvStore.WriteTextAtomic(SettingsPublisher.PendingPathFor(dir), "operationId`tx`n")
+    b := ch.WriteBody(full, "<html>넷째</html>", true)
+    T.True(b.HasProp("Blocked") && !b.Ok)
+    T.Contains(CsvStore.ReadText(full), "셋째")
+}
+T.Case("★★ WriteBody: pending 이면 막고, 덮어쓰면 한 벌을 남기고, 못 남기면 재승인을 요구한다", "CHG-09", CaseWriteBodyChecksPendingAndBacksUpOrAsks)
+
+CasePrepareClipboardBodyTextOnlyAndHtml() {
+    ch := NewChanges(NewDir())
+    txt := ch.PrepareClipboardBody("", "첫 줄`r`n둘째 <줄>")
+    T.True(txt.TextOnly)
+    T.Contains(txt.Doc, "&lt;줄&gt;")
+    h := ch.PrepareClipboardBody('<p data-x="1">안녕</p>')
+    T.False(h.TextOnly)
+    T.False(InStr(h.Doc, "data-x") > 0, "걸러낼 것을 걸러내지 않았습니다")
+    T.Contains(h.Doc, "<html>")
+    r := ch.ReadBody(A_ScriptDir . "\nope.html")
+    T.False(r.Exists)
+    T.Equal(r.Problem, "")
+}
+T.Case("클립보드 본문은 글자만이면 HTML 로 바꾸고, 서식이면 걸러 머리를 붙인다", "CHG-09", CasePrepareClipboardBodyTextOnlyAndHtml)
 
 ; ★ L2 는 화면을 모른다. (소스를 읽는 구조 검사다 - 이 규칙은 동작으로 볼 수 없다)
 CaseL2ClassesShowNothing() {

@@ -16,12 +16,15 @@
 ;   - 네 표를 함께 갈아 끼우기     app/SettingsPublisher.ahk (끊기면 다음 시작에 마저 한다)
 ;   - 통합문서 읽기·만들기         app/WorkbookService.ahk -> infra/ExcelBridge.ahk
 ;   - 되돌리기 계획                app/SnapshotRestore.ahk
+;   - 설정을 바꾸는 일의 순서      app/SettingsChanges.ahk (발행 · 되돌리기 · 읽어오기 · 본문 쓰기)
+;   - 덮어쓰기 직전 자동 백업      app/SettingsSnapshots.ahk
+;   이 창은 묻고(승인) · 결과를 말하고 · 화면을 새로 고치고 · OnApplied 를 부르는 것만 한다.
 ;
 ; - #Include 도 전역 변수도 없다. 조립 루트가 포함한다
 ; - Build*Table 은 static 순수 함수다. 창을 띄우지 않고 내용만 검증할 수 있다
-; - 디스크 쓰기는 두 길뿐이다:
-;     표 네 장   _Publish -> SettingsPublisher.Publish
-;     본문 HTML  _WriteBodyHtml (서식 가져오기도 여기를 지난다 - 시험이 쓰기 호출을 센다)
+; - 디스크 쓰기는 이 창에 없다:
+;     표 네 장   SettingsChanges.Publish -> SettingsPublisher.Publish
+;     본문 HTML  SettingsChanges.WriteBody ([HTML 직접 수정] · 서식 가져오기가 함께 지난다)
 ;   이 PC 설정(settings.ini)은 SettingsStore 가 따로 쓴다
 ; - 바깥 프로그램 실행은 주입받은 ShellRunner 로만 한다 (경로 이탈을 거기서 막는다)
 ; - 매개변수 이름은 타입 이름과 겹치지 않게 짓는다 (ses / cat / mrow / lvl). ARCH §5-2
@@ -286,7 +289,7 @@ class SettingsWindow {
     _langDD := ""             ; [일반] 탭 화면 언어 고르기. _setCtrls 밖에 둔다 - [기본값으로] 가 건드리지 않게
     _choose := ""
     _publisher := ""          ; 시험이 끼워 넣는 발행기 (안 주면 진짜 SettingsPublisher)
-    _changesSvc := ""         ; SettingsChanges (설정을 바꾸는 일의 순서 - 발행 · 되돌리기). _Changes() 가 만든다
+    _workbook := ""           ; 시험이 끼워 넣는 통합문서 서비스 (안 주면 진짜 WorkbookService)
 
     _gui := ""
     _tab := ""
@@ -324,9 +327,9 @@ class SettingsWindow {
         return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Publisher }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Publisher, Workbook }
     ;   Confirm · Choose: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호).
-    ;   Publisher: 시험이 끼워 넣는 발행기 (조립 루트는 주지 않는다).
+    ;   Publisher · Workbook: 시험이 끼워 넣는 발행기 · 통합문서 서비스 (조립 루트는 주지 않는다).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
         this._lang := (deps.HasProp("Lang") && IsObject(deps.Lang)) ? deps.Lang : SettingsWindow.PickLang()
@@ -334,6 +337,7 @@ class SettingsWindow {
         this._confirm := deps.HasProp("Confirm") ? deps.Confirm : ""
         this._choose := deps.HasProp("Choose") ? deps.Choose : ""
         this._publisher := deps.HasProp("Publisher") ? deps.Publisher : ""
+        this._workbook := deps.HasProp("Workbook") ? deps.Workbook : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
         this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
@@ -530,7 +534,7 @@ class SettingsWindow {
         ; ★ 1.4.2: [편집기로 열기](메모장)를 뺐다. 사장님이 [HTML 직접 수정] 과 무엇이
         ;   다른지 모르겠다고 하셨다. 다른 점은 하나였는데 나쁜 쪽이었다 - 메모장은 앱
         ;   모르게 저장하므로 **자동 백업이 남지 않고** 인코딩도 확인되지 않는다.
-        ;   [HTML 직접 수정] 은 _WriteBodyHtml 을 지나 백업 · 원자적 쓰기를 거친다.
+        ;   [HTML 직접 수정] 은 SettingsChanges.WriteBody 를 지나 백업 · 원자적 쓰기를 거친다.
         ;
         ; ★ 오른쪽은 고른 본문의 **글자만** 미리 본다 (1.4.3). 서식은 [미리 보기].
         this._lvBody := g.Add("ListView", "x25 y46 w560 h404 Grid -Multi ReadOnly",
@@ -1367,17 +1371,14 @@ class SettingsWindow {
             return
         }
 
-        exists := CsvStore.IsRegularFile(full)
-        text := ""
-        if exists {
-            try {
-                text := CsvStore.ReadText(full)
-            } catch as err {
-                MsgBox(this._lang.Tr("settings.editReadFailed", this._lang.ErrText(err))
-                    , this._lang.Tr("settings.btnEditHtml"), "Icon!")
-                return
-            }
+        cur := this._Changes().ReadBody(full)
+        if (cur.Problem != "") {
+            MsgBox(this._lang.Tr("settings.editReadFailed", cur.Problem)
+                , this._lang.Tr("settings.btnEditHtml"), "Icon!")
+            return
         }
+        exists := cur.Exists
+        text := cur.Text
 
         saved := false
         g := Gui("+Owner" . this._gui.Hwnd . " +Resize -MinimizeBox",
@@ -1396,7 +1397,7 @@ class SettingsWindow {
         no := g.Add("Button", "x722 y494 w90 h30 +Default", this._lang.Tr("settings.btnCancel"))
 
         ; 쓰기에 실패하면 창을 닫지 않는다. 닫아 버리면 고친 글이 사라진다.
-        ok.OnEvent("Click", (*) => (this._WriteBodyHtml(full, ed.Value, exists)
+        ok.OnEvent("Click", (*) => (this._SaveBody(full, ed.Value)
             ? (saved := true, g.Destroy()) : 0))
         no.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
@@ -1421,15 +1422,11 @@ class SettingsWindow {
         try this.RefreshStatus()
     }
 
-    ; ★ 본문을 디스크에 쓰는 **유일한 자리**다. 그래서 여기 한 번만 막으면
-    ;   [HTML 직접 수정] 과 [★ 클립보드에서 본문 가져오기] 가 함께 막힌다.
-    ;
-    ; ★★ 이 주석은 **한동안 거짓이었다.** _ImportBodyFromClipboard 가 여기를 거치지
-    ;    않고 CsvStore.WriteTextAtomic 을 직접 불렀다. 그래서 "유일한 자리" 를 막아
-    ;    두고도 클립보드 본문 가져오기는 pending 중에 그대로 썼다. 불변을 적어 둔
-    ;    주석이 틀리면, 다음 사람은 **확인하지 않고 믿는다.** 그래서 더 나쁘다.
-    ;    지금은 두 길이 정말로 여기 하나를 지난다 (제목만 갈아 끼운다).
-    _WriteBodyHtml(full, text, exists, title := "") {
+    ; 본문을 디스크에 쓰는 **유일한 자리**는 SettingsChanges.WriteBody 다 ([HTML 직접 수정] 과
+    ; [★ 클립보드에서 본문 가져오기] 가 함께 지난다 - 쓰기 직전에 pending 과 파일 존재를 다시 본다).
+    ; 여기서는 묻는 것만 한다: 빈 글을 저장할지, 덮어쓰기 전 한 벌을 남기지 못했는데 그래도 쓸지.
+    ; 돌려주는 것: 저장했는가 (아니면 창을 닫지 않는다 - 닫으면 고친 글이 사라진다).
+    _SaveBody(full, text, title := "") {
         if (title = "")
             title := this._lang.Tr("settings.btnEditHtml")
         if this._BlockedByPending(title)
@@ -1438,26 +1435,18 @@ class SettingsWindow {
             if !this._Ask(this._lang.Tr("settings.emptyConfirm"), title, true)
                 return false
         }
-        try {
-            dir := ""
-            SplitPath(full, , &dir)
-            if (dir != "" && !DirExist(dir))
-                DirCreate(dir)
-            ; 본문 HTML 을 덮어쓰기 전에도 한 벌을 남긴다. .bak 이 여기를
-            ; 지키고 있었으니, 그 그물을 조용히 없애지 않는다.
-            ;
-            ; ★ exists 는 **편집기를 열 때**의 값이다. 그 사이에 파일이 생겼을 수
-            ;   있으므로(엑셀·다른 창·동기화 폴더) 쓰기 직전에 다시 본다. 낡은
-            ;   값을 믿으면 덮어쓰는데도 그물이 없다.
-            ; ★ full 을 넘긴다. 표에 적혀 있든 없든 **이 파일은 반드시** 뜬다.
-            if (exists || CsvStore.IsRegularFile(full)) {
-                snap := this._Snapshots().Live(full)
-                if (!snap.Ok && !this._Ask(this._lang.Tr("settings.snapFailed", snap.Reason), title, true))
-                    return false
-            }
-            CsvStore.WriteTextAtomic(full, text)
-        } catch as err {
-            MsgBox(this._lang.Tr("settings.writeFailed", this._lang.ErrText(err)), title, "Icon!")
+        res := this._Changes().WriteBody(full, text)
+        ; 되돌릴 자리 없이 덮어써도 되는가 - **명시적 재승인.** 묻는 경고는 [아니요] 가 기본이다.
+        if (!res.Ok && res.HasProp("NeedsApproval")) {
+            if !this._Ask(this._lang.Tr("settings.snapFailed", res.Reason), title, true)
+                return false
+            res := this._Changes().WriteBody(full, text, true)
+        }
+        if !res.Ok {
+            if res.HasProp("Blocked")
+                this._BlockedByPending(title)
+            else
+                MsgBox(this._lang.Tr("settings.writeFailed", res.Problem), title, "Icon!")
             return false
         }
         return true
@@ -1523,7 +1512,7 @@ class SettingsWindow {
     ; 클립보드의 내용을 본문 HTML 파일로 저장한다. 가장 많이 쓰는 길.
     ; Outlook 서식이 있으면 그대로, 없으면 글자만 (줄바꿈만 남는다).
     _ImportBodyFromClipboard() {
-        ; ★ 쓰기 직전에도 _WriteBodyHtml 이 한 번 더 막지만, 여기서 먼저 막는다.
+        ; ★ 쓰기 직전에도 SettingsChanges.WriteBody 가 한 번 더 막지만, 여기서 먼저 막는다.
         ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
         if this._BlockedByPending(this._lang.Tr("settings.importTitle"))
             return
@@ -1547,7 +1536,6 @@ class SettingsWindow {
         ; ★ 서식이 없으면 글자만이라도 가져온다 (1.5). 메모장 · 웹 · 엑셀에서 복사한 글은
         ;   HTML 이 없다. 줄바꿈만 살려 HtmlTidy.FromText 가 문서로 바꾸고, 같은 확인 창 · 백업 ·
         ;   쓰기 길을 지난다.
-        textOnly := false
         plain := ""
         if (Trim(html) = "") {
             try plain := this._clip.GetText()
@@ -1555,7 +1543,6 @@ class SettingsWindow {
                 this._Note(this._lang.Tr("settings.impClipEmpty"))
                 return
             }
-            textOnly := true
         }
 
         bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
@@ -1565,45 +1552,31 @@ class SettingsWindow {
             return
         }
 
-        exists := CsvStore.IsRegularFile(full)
-
-        ; ★ 메일에서 아무 일도 하지 않는 것만 걸러낸다 (HtmlTidy.Clean, 1.4.2). 웹 · 전자 앱에서
-        ;   복사하면 화면용 계산값(CSS 변수 · 앱 전용 속성 · data-)이 통째로 딸려 온다.
-        ;   서식(나머지 style · class)은 그대로다 - 버튼 이름이 "서식 그대로" 다.
-        ; 머리를 붙여 IE7 호환 모드를 벗어나고 인코딩을 못 박는다 (SPEC §6.3)
-        if textOnly {
-            tidy := ""
-            doc := HtmlTidy.FromText(plain)
-        } else {
-            tidy := HtmlTidy.Clean(html)
-            doc := HtmlTidy.WrapDocument(tidy.Html)
-        }
+        ; 저장할 문서 (걸러내기 · 머리 붙이기는 SettingsChanges 가 한다)
+        prep := this._Changes().PrepareClipboardBody(html, plain)
+        doc := prep.Doc
+        tidy := prep.Tidy
 
         ; 지금 파일. 인코딩이 확실하지 않으면 읽지 않는다 - 보여주지 못한다고 말하고 넘어간다
         ; (덮어쓰기는 할 수 있다. 덮어쓰기 전에 자동 백업이 그 파일을 그대로 남긴다).
-        currentHtml := ""
-        currentNote := ""
-        if exists {
-            try {
-                currentHtml := CsvStore.ReadText(full)
-            } catch as err {
-                currentNote := this._lang.Tr("settings.impCurUnreadable", this._lang.ErrText(err))
-            }
-        }
+        cur := this._Changes().ReadBody(full)
+        exists := cur.Exists
+        currentHtml := cur.Text
+        currentNote := (cur.Problem != "") ? this._lang.Tr("settings.impCurUnreadable", cur.Problem) : ""
 
         ; ★ 무엇이 무엇으로 바뀌는지 **전과 후를** 보여주고 묻는다 (1.4.2, 사장님 제안).
         ;   전에는 파일 이름과 글자 수만 보여줘서, 클립보드에 무엇이 들어 있는지 모르는 채로
         ;   [예] 를 눌러야 했다. 긴 글을 자르지 않는 창(_AskLongConfirm, 기본 [아니오])을
         ;   크게 띄운다.
         if !this._AskLongConfirm(this._lang.Tr("settings.importTitle")
-            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote, textOnly, this._lang)
+            , SettingsWindow.ImportPreviewText(bid, bod.Name, full, exists, currentHtml, doc, tidy, currentNote, prep.TextOnly, this._lang)
             , 940, 560)
             return
 
-        ; ★★ **_WriteBodyHtml 을 지난다.** 전에는 여기서 폴더 만들기·스냅샷·원자적
-        ;    쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending 관문만 빠져 있었다.
-        ;    같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
-        if !this._WriteBodyHtml(full, doc, exists, this._lang.Tr("settings.importTitle"))
+        ; ★★ **[HTML 직접 수정] 과 같은 쓰기 길(_SaveBody -> SettingsChanges.WriteBody)을 지난다.** 전에는
+        ;    여기서 폴더 만들기·스냅샷·원자적 쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending
+        ;    관문만 빠져 있었다. 같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
+        if !this._SaveBody(full, doc, this._lang.Tr("settings.importTitle"))
             return
         this._RefreshBodyViews()
         this._Note(this._lang.Tr("settings.savedBody", full, this._lang.Tr("settings.previewWord")))
@@ -1722,15 +1695,11 @@ class SettingsWindow {
     ; 자동 스냅샷(덮어쓰기 직전에 디스크의 것을 한 벌 남기기)은 app\SettingsSnapshots.ahk 가 한다.
     ; 여기서는 묻고(승인) · 결과를 말하고 · 화면을 새로 고치는 것만 한다.
     _Changes() {
-        if !IsObject(this._changesSvc)
-            this._changesSvc := SettingsChanges({ Repo: this._repo, DataDir: this._dataDir, Version: this._version
-                , Lang: this._lang, Publisher: this._publisher })
-        return this._changesSvc
+        ; (상태가 없다 - 부를 때마다 만든다. 시험이 _publisher · _workbook 을 나중에 바꿔도 따라온다)
+        return SettingsChanges({ Repo: this._repo, DataDir: this._dataDir, Version: this._version
+            , Lang: this._lang, Publisher: this._publisher, Workbook: this._workbook })
     }
 
-    _Snapshots() {
-        return SettingsSnapshots(this._repo, this._dataDir, this._lang)
-    }
 
     ; 스냅샷이 쌓이는 폴더를 연다. 지우는 화면을 만들지 않는다 -
     ; 무엇을 지우는지 눈으로 보면서 지우는 쪽이 안전하고, 버튼도 하나 덜 늘어난다.
@@ -1877,7 +1846,7 @@ class SettingsWindow {
             return
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnEditExcel"))
             return
-        path := WorkbookService.PathFor(this._dataDir)
+        path := this._Changes().WorkbookPath()
         if (path = "") {
             this._Note(this._lang.Tr("settings.noDataDirFound"))
             return
@@ -1887,7 +1856,7 @@ class SettingsWindow {
             if !this._Ask(this._lang.Tr("settings.excelCreate", path, this._lang.Tr("settings.btnImportExcel")),
                 this._lang.Tr("settings.btnEditExcel"))
                 return
-            res := this._Workbook().Create(this._Parts(), path, this._lang)
+            res := this._Changes().CreateWorkbook(path)
             if !res.Ok {
                 this._Note(res.Problem)
                 return
@@ -1906,12 +1875,12 @@ class SettingsWindow {
     ;   "통합문서가 없다" 고 한다. 어느 쪽도 사용자가 고쳐 둔 것을 찾아 주지 않는다.
     ; ★ [아니요] 면 아무것도 하지 않고 멈춘다. 새로 만들지도 않는다.
     _AdoptLegacyWorkbook(title) {
-        legacy := WorkbookService.LegacyPathFor(this._dataDir)
+        legacy := this._Changes().LegacyWorkbookPath()
         if (legacy = "")
             return true
         if !this._Ask(this._lang.Tr("settings.legacyAsk", legacy, WorkbookService.FileName), title)
             return false
-        res := WorkbookService.AdoptLegacy(this._dataDir, this._lang)
+        res := this._Changes().AdoptLegacyWorkbook()
         if !res.Ok {
             this._Note(res.Problem)
             return false
@@ -1925,180 +1894,70 @@ class SettingsWindow {
             return
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
             return
-        path := WorkbookService.PathFor(this._dataDir)
-        got := this._Workbook().ReadCandidate(path, this._lang)
+        got := this._Changes().ReadCandidate()
         if !got.Ok {
             this._Note(got.Problem)
             return
         }
 
-        ; 쓸 수 없는 설정이면 들여놓지 않는다 (본문 파일 누락 등).
-        ;
-        ; ★★ **검사가 터지는 것은 "문제 없음" 이 아니다.**
-        ;
-        ;    전에는 `try refusal := ...` 로 감싸 놓았다. 그러면 검사 자체가 던질 때
-        ;    (예: `enabled` 칸에 `banana` 가 들어 있어 ParseBool 이 던진다) 예외가
-        ;    삼켜지고 refusal 이 "" 로 남아 **그대로 발행된다.** 쓸 수 없는 설정이
-        ;    디스크에 들어가고, 그다음 앱이 못 뜬다. 검토에서 잡았다.
-        ;    검사는 **닫히는 쪽으로** 실패해야 한다.
-        ; ★ CandidateCheck 가 **스냅샷 되돌리기와 같은 검사**다. 검사가 두 군데
-        ;   있으면 어긋난다.
-        ; ★ HTML 파일이 없는 본문은 **빈 본문 파일을 만들어 주겠다고 묻는다** (1.5). 새 본문을
-        ;   더할 때 파일을 따로 만들어 넣던 번거로움을 없앤다. 파일은 **받아들이신 뒤에**
-        ;   (발행 직전) 만든다 - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
-        ;   [아니오] 면 아래 검사가 전과 같은 문구로 거절한다. 되돌리기(스냅샷)는 이 길이 아니다.
-        toCreate := []
-        missing := []
-        try {
-            missing := CandidateCheck.MissingBodyFiles(this._dataDir, got.Parts.Bodies)
-        } catch {
-            missing := []
-        }
-        if (missing.Length > 0) {
+        ; ★ HTML 파일이 없는 본문은 **빈 본문 파일을 만들어 주겠다고 묻는다** (1.5). 파일은 **받아들이신
+        ;   뒤에** 만든다 (SettingsChanges.ApplyImport) - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
+        ;   [아니오] 면 검사가 전과 같은 문구로 거절한다.
+        createMissing := false
+        if (got.Missing.Length > 0) {
             list := ""
-            for m in missing
+            for m in got.Missing
                 list .= (list = "" ? "" : ", ") . m.BodyId . " (" . m.FileName . ")"
-            if this._Ask(this._lang.Tr("settings.missingAsk", missing.Length, list)
-                , this._lang.Tr("settings.btnImportExcel")) {
-                for m in missing {
-                    ; ★ 후보의 둘째 자리(bodies 폴더 안)에 만든다. 첫째 자리는 설정 폴더 바로
-                    ;   아래라서 옛 bodies.csv 의 "templates/…" 이름용이다 - 새 본문까지 거기
-                    ;   만들면 설정 파일들 사이에 HTML 이 흩어진다. 어느 쪽이든 엔진 · 설정 창이
-                    ;   두 자리를 다 보므로 만든 파일은 찾아진다.
-                    cands := BodyTemplate.PathCandidates(this._dataDir, m.FileName)
-                    if (cands.Length > 1)
-                        toCreate.Push(cands[2])
-                }
-            }
+            createMissing := this._Ask(this._lang.Tr("settings.missingAsk", got.Missing.Length, list)
+                , this._lang.Tr("settings.btnImportExcel"))
         }
 
-        refusal := ""
-        try {
-            willExist := []
-            for p in toCreate
-                willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
-            refusal := CandidateCheck.Refusal(this._dataDir, got.Parts, willExist, this._lang)
-        } catch as err {
-            this._Note(this._lang.Tr("settings.checkCrashed", this._lang.ErrText(err)))
-            return
-        }
-        if (refusal != "") {
-            this._Note(this._lang.Tr("settings.refused", refusal))
+        ; 거절 검사 + 차이. ★ 검사나 차이 계산이 실패하면 멈춘다 (닫히는 쪽으로 실패).
+        plan := this._Changes().PlanImport(got, createMissing)
+        if !plan.Ok {
+            this._Note(plan.Problem)
             return
         }
 
-        ; ★ 차이를 못 내면 **보여줄 것이 없으므로 승인을 받을 수 없다.** 조용히
-        ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
-        diff := ""
-        try {
-            diff := TableDiff.Compare(this._repo.Parts(), got.Parts, this._lang)
-        } catch as err {
-            this._Note(this._lang.Tr("settings.diffCrashed", this._lang.ErrText(err)))
-            return
-        }
-        body := this._lang.Tr("settings.readOk")
-        if IsObject(diff) {
-            if !diff.HasChanges {
-                ; 표는 그대로여도, 위에서 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
-                if (toCreate.Length > 0) {
-                    made := []
-                    if !this._CreateEmptyBodies(toCreate, made) {
-                        this._RemoveCreatedBodies(made)
-                        return
-                    }
-                    this._RefreshBodyViews()
-                    this._Note(this._lang.Tr("settings.sameCreated", made.Length))
-                    return
-                }
+        if plan.Same {
+            ; 표는 그대로여도 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
+            if (plan.ToCreate.Length = 0) {
                 this._Note(this._lang.Tr("settings.same"))
                 return
             }
+        } else if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), this._ImportConfirmText(plan)) {
+            return
+        }
+
+        res := this._Changes().ApplyImport(plan)
+        if !res.Ok && !res.HasProp("Publish") {
+            this._Note(res.Problem)
+            return
+        }
+        if !res.Published {
+            this._RefreshBodyViews()
+            this._Note(this._lang.Tr("settings.sameCreated", res.Created))
+            return
+        }
+        this._ShowPublished(res.Publish)
+    }
+
+    ; 차이 확인 창에 보여줄 글 (무엇이 달라지는지 · 의심스러운 것 · 경고 · 받아들이면 어떻게 되는지).
+    _ImportConfirmText(plan) {
+        body := this._lang.Tr("settings.readOk")
+        diff := plan.Diff
+        if IsObject(diff) {
             body .= diff.Summary . "`n`n"
             for line in diff.Lines
                 body .= line . "`n"
             for f in diff.Flags
                 body .= this._lang.Tr("settings.suspicious", f)
         }
-        for w in got.Parts.Warnings
+        for w in plan.Warnings
             body .= "`n★ " . w
         body .= this._lang.Tr("settings.acceptNote", this._lang.Tr("settings.restoreLabel")
             , Trim(this._lang.Tr("settings.tabGeneral")))
-
-        if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), body)
-            return
-
-        ; 받아들이셨으니 빈 본문 파일을 만든다. 하나라도 못 만들면 표를 들여놓지 않는다
-        ; (파일 없는 본문을 가리키는 표가 되므로).
-        made := []
-        if !this._CreateEmptyBodies(toCreate, made) {
-            this._RemoveCreatedBodies(made)
-            return
-        }
-
-        src := Map()
-        src["kind"] := "workbook"
-        src["path"] := SettingsPublisher.Relative(this._dataDir, path)
-        src["sha256"] := got.Fingerprint
-        ; ★ made 를 넘긴다: 직전 설정 백업은 **빈 파일이 생기기 전의 모습**이어야 한다.
-        ;   백업에 빈 파일이 들어 있으면, 나중에 그 백업으로 되돌릴 때 그 사이 사용자가
-        ;   채운 본문을 빈 파일로 덮어쓴다.
-        ok := false
-        try {
-            ok := this._ShowPublished(this._Changes().PublishParts(got.Parts, src, "workbook-import", made))
-        } catch as err {
-            this._CleanupAfterFailedImport(made)
-            throw err
-        }
-        ; 발행이 실패하면 방금 만든 빈 파일을 남기지 않는다 (표는 그대로인데 파일만 남는다).
-        if !ok
-            this._CleanupAfterFailedImport(made)
-    }
-
-    ; ★ 발행이 실패했어도 **표가 이미 바뀌었을 수 있다.** 적용 기록을 못 쓰는 따위로 끝나면
-    ;   하던 일(pending)이 남고, 다음 시작에 표를 다시 적용한다 - 그때 표는 방금 만든 파일을
-    ;   가리킨다. 그러니 pending 이 남아 있으면 파일을 지우지 않는다.
-    _CleanupAfterFailedImport(made) {
-        if this._Changes().HasPending()
-            return
-        this._RemoveCreatedBodies(made)
-    }
-
-    ; 빈 본문 파일을 만든다. 만든 것만 created 에 담는다. 하나라도 못 만들면 false.
-    ;
-    ; ★ **만들기는 덮어쓰지 않는다.** 임시 파일에 쓴 뒤 덮어쓰기 없는 이동으로 놓는다
-    ;   (CsvStore.CreateTextIfAbsent). 사이에 사용자나 동기화가 만든 파일이 있으면 그
-    ;   파일을 그대로 두고 건너뛴다 - 우리가 만든 것이 아니므로 created 에도 넣지 않는다.
-    _CreateEmptyBodies(paths, created) {
-        empty := HtmlTidy.EmptyDocument()
-        for p in paths {
-            if CsvStore.IsRegularFile(p)
-                continue
-            if (FileExist(p) != "") {
-                this._Note(this._lang.Tr("settings.bodyIsFolder", p))
-                return false
-            }
-            try {
-                if CsvStore.CreateTextIfAbsent(p, empty)
-                    created.Push(p)
-            } catch as err {
-                this._Note(this._lang.Tr("settings.bodyCreateFailed", this._lang.ErrText(err)))
-                return false
-            }
-        }
-        return true
-    }
-
-    ; 이 읽어오기가 만든 파일을 지운다. **우리가 쓴 빈 문서 그대로일 때만** 지운다 -
-    ; 그 사이 사용자가 채웠다면 그 글을 건드리지 않는다.
-    _RemoveCreatedBodies(created) {
-        empty := StrReplace(HtmlTidy.EmptyDocument(), "`r`n", "`n")
-        for p in created {
-            try {
-                if (CsvStore.IsRegularFile(p)
-                    && StrReplace(CsvStore.ReadText(p), "`r`n", "`n") == empty)
-                    FileDelete(p)
-            }
-        }
+        return body
     }
 
     ; 자동 백업 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
@@ -2189,15 +2048,6 @@ class SettingsWindow {
         }
         this._Note(this._lang.Tr("settings.publishApplied", res.Written.Length, tail))
         return true
-    }
-
-    _Workbook() {
-        return WorkbookService({ AppVersion: this._version })
-    }
-
-    ; 지금 돌고 있는 설정의 네 표 (통합문서를 만들 때 쓴다).
-    _Parts() {
-        return this._repo.Parts()
     }
 
     ; 창을 닫는다. ★ 저장하지 않은 이 PC 설정이 있으면 한 번 묻는다 (1.4.1).
