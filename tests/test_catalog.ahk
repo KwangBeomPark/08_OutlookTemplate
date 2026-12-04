@@ -1027,6 +1027,28 @@ CaseExampleAddressesWarn() {
     clean := Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)
     for w in clean.Warnings
         T.False(InStr(w, "example address") > 0, "★ 실제 주소 · 끈 그룹인데 예시 주소 경고가 남았습니다: " . w)
+
+    ; 메뉴 행에 바로 적은 주소도 센다 - 위치는 menus 표 (수신자 그룹만 보면 이 길이 빠져도 통과했다)
+    p.Menus[1].CcGroups := "typed@x.example.com"
+    hit := ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul))
+    T.Contains(hit, "typed@x.example.com", "★ 메뉴 행에 바로 적은 예시 주소를 세지 않습니다")
+    T.Contains(hit, "[menus_current.tsv]", "위치가 메뉴 표가 아닙니다")
+    T.False(InStr(hit, "emailGroup") > 0, "수신자 그룹에는 예시 주소가 없는데 위치에 나옵니다")
+    ; 끈 메뉴 행은 세지 않는다
+    p.Menus[1].Enabled := "0"
+    T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 끈 메뉴 행의 주소를 셉니다")
+    p.Menus[1].Enabled := "1"
+    ; 그룹 ID 에 @ 가 있어도 그룹이면 주소가 아니다 - 받는 사람은 그 그룹의 실제 주소다
+    p.Groups[2].GroupId := "reviewers@example.com", p.Groups[2].Email := "reviewer@corp.internal"
+    p.Menus[1].CcGroups := "reviewers@example.com"
+    T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 그룹 ID 를 예시 주소로 셉니다")
+}
+ExampleWarningOf(res) {
+    for w in res.Warnings {
+        if InStr(w, "example address")
+            return w
+    }
+    return ""
 }
 T.Case("★ 예시 주소가 남아 있으면 경고한다 (막지는 않는다)", "CAT-EX", CaseExampleAddressesWarn)
 

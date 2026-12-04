@@ -32,5 +32,30 @@ try {
     Remove-Item -LiteralPath $echo -ErrorAction SilentlyContinue
 }
 
+# A child process that outlives the parent does not stretch the wait (pipes used to keep it open)
+$t0 = Get-Date
+$r = Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'Start-Process powershell.exe -ArgumentList ''-NoProfile'',''-Command'',''Start-Sleep 20'' -WindowStyle Hidden; Write-Output parent-done') 15
+$secs = ((Get-Date) - $t0).TotalSeconds
+Check (-not $r.TimedOut) 'a parent that finished was flagged as timed out'
+Check ($secs -lt 12) "a lingering child stretched the wait to $([int]$secs) s"
+Check ($r.Text -match 'parent-done') 'the parent output was lost'
+
+# Arguments ending in a backslash, with quotes, or empty stay separate
+$echo2 = Join-Path ([IO.Path]::GetTempPath()) ('echo-args-' + [guid]::NewGuid().ToString('N') + '.ps1')
+[IO.File]::WriteAllText($echo2, '$args | ForEach-Object { Write-Output ("<" + $_ + ">") }')
+try {
+    $r = Invoke-NativeWithTimeout $ps @('-NoProfile', '-File', $echo2, 'D:\Shared Folder\', 'next', 'say "hi"', 'plain') 60
+    $got = @($r.Lines)
+    Check ($got.Count -eq 4) "arguments were merged or split: $($got -join ' ')"
+    Check (($got -join '|') -eq '<D:\Shared Folder\>|<next>|<say "hi">|<plain>') "arguments changed: $($got -join '|')"
+} finally {
+    Remove-Item -LiteralPath $echo2 -ErrorAction SilentlyContinue
+}
+
+# The timeout is still reported when the kill step itself fails (Stop preference, process already gone)
+$ErrorActionPreference = 'Stop'
+$r = Invoke-NativeWithTimeout $ps @('-NoProfile', '-Command', 'Start-Sleep -Seconds 30') 2
+Check $r.TimedOut 'timeout not reported under ErrorActionPreference Stop'
+
 if ($bad -gt 0) { throw "Invoke-NativeWithTimeout cases failed: $bad" }
-Write-Host 'PASS: Invoke-NativeWithTimeout cases (3).'
+Write-Host 'PASS: Invoke-NativeWithTimeout cases (6).'

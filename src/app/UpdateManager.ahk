@@ -31,6 +31,7 @@ class UpdateManager {
     _hasher := ""
     _verifier := ""
     _launch := ""
+    _appDir := ""
     _version := ""
     _statePath := ""
     _exePath := ""
@@ -54,6 +55,8 @@ class UpdateManager {
         this._hasher := opts.HasProp("Hasher") ? opts.Hasher : FileHasher
         this._verifier := opts.HasProp("Verifier") ? opts.Verifier : SignatureVerifier
         this._launch := opts.HasProp("Launch") ? opts.Launch : ""
+        ; AppDir: 지금 설치된 폴더 (시험이 준다). 없으면 InstalledAppDir() 가 찾는다.
+        this._appDir := opts.HasProp("AppDir") ? opts.AppDir : UpdateManager.InstalledAppDir()
         ; 확인하러 가는 저장소 (조립 루트의 DefaultRepository - 이 앱이 사는 곳).
         ; 설정으로 바꾸지 않는다. 다른 저장소를 보는 것은 포크가 상수를 바꿔 빌드할 일이다.
         this._defaultRepo := opts.HasProp("DefaultRepository")
@@ -258,16 +261,27 @@ class UpdateManager {
         return UpdateManager.InstallerArgs . ' /DIR="' . dir . '"'
     }
 
-    ; 지금 설치된 폴더. 컴파일된 앱만 - 소스로 돌릴 때는 저장소 폴더라 넘기면 안 된다.
-    static InstalledAppDir() {
-        return A_IsCompiled ? A_ScriptDir : ""
+    ; 지금 설치된 폴더 - **설치 프로그램이 만든 폴더일 때만** (제거 프로그램 unins*.exe 가 옆에 있다).
+    ;   ★ 소스로 돌릴 때는 저장소 폴더이고, 설치본을 다른 곳(내려받기 폴더 등)에 복사해 켰을 때는
+    ;     그 복사본 자리다. 그런 곳을 /DIR 로 주면 업데이트가 거기에 새로 설치된다 - 그래서 넘기지 않는다
+    ;     (설치 프로그램이 제거 기록의 지난 폴더를 쓴다).
+    static InstalledAppDir(exeDir := "", compiled := "") {
+        if (compiled = "")
+            compiled := A_IsCompiled
+        if (exeDir = "")
+            exeDir := A_ScriptDir
+        if !compiled
+            return ""
+        loop files RTrim(exeDir, "\/") . "\unins*.exe"
+            return exeDir
+        return ""
     }
 
     ; 넘겼으면 true. 호출한 쪽이 곧바로 앱을 끝내야 한다.
     HandOffTo(installerPath) {
         if (FileExist(installerPath) = "")
             throw UpdateManager.Fail("err.installerMissing", "설치 파일이 없습니다: " . installerPath, installerPath)  ; i18n-keep
-        args := UpdateManager.InstallerArgsFor(UpdateManager.InstalledAppDir())
+        args := UpdateManager.InstallerArgsFor(this._appDir)
         if IsObject(this._launch) {
             this._launch.Call(installerPath, args)
             return true

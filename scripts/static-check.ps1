@@ -84,12 +84,15 @@ $allowedMailDomains = @(
 )
 $mailPattern = '[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})'
 
-# Reserved names that can never be a real organisation's public mail domain, with any subdomain:
-# RFC 2606 / 6761 (.example .test .invalid .localhost, example.com/net/org) and ICANN's private-use
-# .internal (2024). Tests need a few of these: "is this an example address?" (Catalog.IsExampleAddress)
-# must be checked against names that are reserved but NOT example names (*.internal).
-$reservedMailSuffixes = @('.example', '.test', '.invalid', '.localhost', '.internal',
+# Reserved names that can never be a real organisation's mail domain, with any subdomain:
+# RFC 2606 / 6761 (.example .test .invalid .localhost, example.com/net/org).
+# ★ .internal is NOT allowed as a whole: companies use it for their real internal mail
+#   (finance.internal ...), which must not leak into this public repository. Only the fixed test
+#   names below are allowed - the tests need addresses that are reserved but not "example" ones to
+#   check Catalog.IsExampleAddress and a warning-free configuration.
+$reservedMailSuffixes = @('.example', '.test', '.invalid', '.localhost',
     '.example.com', '.example.org', '.example.net')
+$allowedMailDomains += @('corp.internal', 'example.internal', 'myexample.internal', 'test.internal', 'x.example.internal')
 function Test-ReservedMailDomain([string]$domain) {
     foreach ($s in $reservedMailSuffixes) {
         if ($domain.EndsWith($s) -or ('.' + $domain) -eq $s) { return $true }

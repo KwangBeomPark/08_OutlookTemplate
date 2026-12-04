@@ -58,38 +58,65 @@ function Invoke-Native {
 # A GUI program (AutoHotkey) that shows a modal dialog waits for a click that never comes in an
 # unattended run - a test once hung for hours on such a dialog, and a release build would hang the
 # same way. On timeout the whole process tree is killed and TimedOut is true.
+#
+# Output goes to two temporary FILES, not pipes: with pipes, a child process that inherited them
+# keeps the read open after the parent exits, and the wait ignored the time limit (P1.5.1 review).
 function Invoke-NativeWithTimeout {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,
         [string[]]$Arguments = @(),
         [Parameter(Mandatory = $true)][int]$TimeoutSeconds
     )
-    $quoted = foreach ($a in $Arguments) {
-        if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
-    }
-    $psi = [Diagnostics.ProcessStartInfo]::new($FilePath, ($quoted -join ' '))
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-    $psi.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-    $proc = [Diagnostics.Process]::Start($psi)
-    $outTask = $proc.StandardOutput.ReadToEndAsync()
-    $errTask = $proc.StandardError.ReadToEndAsync()
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('native-' + [guid]::NewGuid().ToString('N'))
+    $outFile = $base + '.out'
+    $errFile = $base + '.err'
+    $argLine = (@($Arguments) | ForEach-Object { ConvertTo-WindowsArgument $_ }) -join ' '
+    $start = @{ FilePath = $FilePath; NoNewWindow = $true; PassThru = $true
+        RedirectStandardOutput = $outFile; RedirectStandardError = $errFile }
+    if ($argLine -ne '') { $start.ArgumentList = $argLine }
+    $proc = Start-Process @start
+    $null = $proc.Handle          # Windows PowerShell 5.1 only keeps ExitCode if the handle was opened
     $timedOut = -not $proc.WaitForExit($TimeoutSeconds * 1000)
     if ($timedOut) {
-        & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'      # a taskkill error must not hide the timeout itself
+        try { & taskkill.exe /PID $proc.Id /T /F 2>&1 | Out-Null } catch { }
+        try { if (-not $proc.HasExited) { $proc.Kill() } } catch { }
+        $ErrorActionPreference = $previous
         $null = $proc.WaitForExit(10000)
-    } else {
-        $proc.WaitForExit()      # flush the redirected streams
     }
-    $all = @((($outTask.Result + "`n" + $errTask.Result) -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $text = ''
+    foreach ($f in @($outFile, $errFile)) {
+        try {
+            $fs = [IO.FileStream]::new($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+            try { $text += [IO.StreamReader]::new($fs, [Text.UTF8Encoding]::new($false)).ReadToEnd() + "`n" } finally { $fs.Dispose() }
+        } catch { }
+        Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue
+    }
+    $all = @(($text -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     return [pscustomobject]@{
         ExitCode = $(if ($timedOut) { -1 } else { $proc.ExitCode })
         TimedOut = $timedOut
         Lines    = $all
         Text     = ($all -join "`n")
     }
+}
+
+# One argument for a Windows command line (CommandLineToArgvW rules): quote when it has spaces,
+# tabs or quotes; backslashes before a quote - and at the end of a quoted argument - are doubled,
+# so "D:\Shared Folder\" stays one argument instead of eating the next one.
+function ConvertTo-WindowsArgument([string]$Value) {
+    if ($Value -ne '' -and $Value -notmatch '[\s"]') { return $Value }
+    $sb = [Text.StringBuilder]::new('"')
+    $slashes = 0
+    foreach ($c in $Value.ToCharArray()) {
+        if ($c -eq '\') { $slashes++; continue }
+        if ($c -eq '"') { [void]$sb.Append('\', 2 * $slashes + 1) } elseif ($slashes) { [void]$sb.Append('\', $slashes) }
+        $slashes = 0
+        [void]$sb.Append($c)
+    }
+    if ($slashes) { [void]$sb.Append('\', 2 * $slashes) }
+    return $sb.Append('"').ToString()
 }
 
 function Invoke-Git {

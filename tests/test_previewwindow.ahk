@@ -658,10 +658,12 @@ CaseZeroValidationCountsShown() {
         T.Contains(sm.Line2, useLang.Tr("prev.validation", sm.ErrorCount, sm.WarningCount), code . ": 검증 건수가 요약에 없습니다: " . sm.Line2)
     }
     ; 오류도 경고도 0 인 설정
-    clean := Catalog([Fx.Level("1", "L")], [Fx.Item("1", "G", "OK", "EmailTo1")], [Fx.Rcpt("EmailTo1", "approver1@corp.example")], [])
+    ;   (예시 주소 @corp.example 은 1.5.1 부터 경고라서 사내용 도메인 .internal 을 쓴다)
+    clean := Catalog([Fx.Level("1", "L")], [Fx.Item("1", "G", "OK", "EmailTo1")], [Fx.Rcpt("EmailTo1", "approver1@corp.internal")], [])
     sm0 := PreviewWindow.BuildSummary(clean, PreviewWindow.BuildRows(clean, Lang("ko")), Lang("ko"))
-    if (sm0.ErrorCount = 0 && sm0.WarningCount = 0)
-        T.Contains(sm0.Line2, "검증 오류 0건 · 경고 0건", "0 건이 요약에서 사라졌습니다")
+    ; ★ 0 건 설정이어야 시험이 된다 - 조건으로 건너뛰지 않는다 (예전에는 경고 1건이라 아래 검사가 조용히 빠졌다)
+    T.Equal(sm0.ErrorCount . "/" . sm0.WarningCount, "0/0", "시험 설정에 오류 · 경고가 있습니다")
+    T.Contains(sm0.Line2, "검증 오류 0건 · 경고 0건", "0 건이 요약에서 사라졌습니다")
     ; 설정이 없으면(cat 이 객체가 아니면) 건수를 지어내지 않는다
     smNone := PreviewWindow.BuildSummary("", [], Lang("ko"))
     T.False(InStr(smNone.Line2, "검증 오류") > 0)

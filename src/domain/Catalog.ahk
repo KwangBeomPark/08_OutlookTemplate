@@ -682,17 +682,24 @@ class Catalog {
 
         ; [경고 14b] 예시 주소가 남아 있다. 처음 설치한 설정(시드)은 @corp.example 같은 예약된 예시
         ;   도메인을 쓴다 - 그대로 전달하면 아무에게도 가지 않는다. 막지는 않는다(시험할 때 쓴다).
+        ;   위치는 주소가 있는 표다 - 수신자 그룹이면 emailGroup, 메뉴 행에 바로 적었으면 menus, 둘 다면 둘 다.
         examples := Catalog.ExampleAddresses(this._allRecipients, this._allMenuRows, this._SplitList.Bind(this))
         if (examples.Length > 0) {
             shown := ""
-            for i, addr in examples {
-                if (i > 3)
-                    break
-                shown .= (shown = "" ? "" : ", ") . addr
+            files := Map()
+            for i, one in examples {
+                files[one.File] := true
+                if (i <= 3)
+                    shown .= (shown = "" ? "" : ", ") . one.Addr
             }
             if (examples.Length > 3)
                 shown .= ", ..."
-            res.AddWarning("emailGroup_current.tsv", ul.Tr("dom.catExampleAddr", examples.Length, shown))
+            where := ""
+            for f in ["emailGroup_current.tsv", "menus_current.tsv"] {
+                if files.Has(f)
+                    where .= (where = "" ? "" : ", ") . f
+            }
+            res.AddWarning(where, ul.Tr("dom.catExampleAddr", examples.Length, shown))
         }
 
         ; [경고 15] 참조되지 않는 본문 존재 여부
@@ -860,24 +867,32 @@ class Catalog {
         return false
     }
 
-    ; 켜진 수신자 그룹 주소와 켜진 메뉴 행의 To · Cc 에 바로 적은 주소 중 예시 주소 (겹치지 않게, 처음 나온 순서).
+    ; 켜진 수신자 그룹 주소와 켜진 메뉴 행의 To · Cc 에 바로 적은 주소 중 예시 주소
+    ;   [{ Addr, File }] (겹치지 않게, 처음 나온 순서).
+    ; ★ 메뉴 칸의 글자가 그룹 ID 이면 주소가 아니다 - 그룹 ID 에 @ 가 들어 있어도 실제 받는 사람은
+    ;   그 그룹의 주소다 (그 주소는 위 수신자 그룹에서 이미 본다).
     static ExampleAddresses(recipients, menuRows, splitter) {
         seen := Map()
         seen.CaseSense := "Off"
+        groupIds := Map()
+        groupIds.CaseSense := "Off"
         out := []
         for r in recipients {
+            groupIds[Trim(r.GroupId)] := true
             if (HasProp(r, "IsEnabled") && !r.IsEnabled)
                 continue
             addr := Trim(r.Email)
             if (addr != "" && Catalog.IsExampleAddress(addr) && !seen.Has(addr))
-                seen[addr] := true, out.Push(addr)
+                seen[addr] := true, out.Push({ Addr: addr, File: "emailGroup_current.tsv" })
         }
         for m in menuRows {
             if (!m.IsEnabled || m.IsSeparator)
                 continue
             for t in splitter.Call(m.ToGroups . ";" . m.CcGroups) {
+                if groupIds.Has(t)
+                    continue
                 if (InStr(t, "@") && Catalog.IsExampleAddress(t) && !seen.Has(t))
-                    seen[t] := true, out.Push(t)
+                    seen[t] := true, out.Push({ Addr: t, File: "menus_current.tsv" })
             }
         }
         return out

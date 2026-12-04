@@ -721,7 +721,22 @@ CaseInstallerArgsKeepInstallFolder() {
     T.True(InStr(got, UpdateManager.InstallerArgs) = 1, "기본 인자가 빠졌습니다")
     T.True(InStr(got, '/DIR="D:\Apps\Outlook Template"') > 0, "★ 설치 폴더를 넘기지 않았습니다 (공백 · 끝의 \ 처리): " . got)
     T.Equal(UpdateManager.InstallerArgsFor('C:\bad"dir'), UpdateManager.InstallerArgs, "따옴표가 든 경로를 그대로 넘겼습니다")
-    T.Equal(UpdateManager.InstalledAppDir(), A_IsCompiled ? A_ScriptDir : "", "소스 실행에서 저장소 폴더를 설치 폴더로 넘깁니다")
+    T.Equal(UpdateManager.InstalledAppDir(), "", "소스 실행에서 저장소 폴더를 설치 폴더로 넘깁니다")
+    ; 설치 폴더 = 제거 프로그램이 옆에 있는 폴더만. 복사본(내려받기 폴더 등)은 넘기지 않는다
+    inst := T.TempDir(), copy := T.TempDir()
+    FileAppend("x", inst . "\unins000.exe", "UTF-8-RAW")
+    T.Equal(UpdateManager.InstalledAppDir(inst, true), inst, "★ 설치 폴더를 알아보지 못했습니다")
+    T.Equal(UpdateManager.InstalledAppDir(copy, true), "", "★ 복사본 자리를 설치 폴더로 넘깁니다 (거기에 새로 설치됩니다)")
+    T.Equal(UpdateManager.InstalledAppDir(inst, false), "", "소스 실행인데 넘겼습니다")
+    ; ★ HandOffTo 가 실제로 그 폴더를 설치 프로그램에 넘긴다 (인자 만들기만 보면 고정 인자로 돌아가도 통과했다)
+    got := []
+    mgr := UpdateManager({ Settings: FakeSettings(Map("Channel", "GitHub")), CurrentVersion: "1.0.1",
+        StatePath: T.TempDir() . "\UpdateState-dir.ini", Http: FakeHttp(), Hasher: FakeHasher(GoodSha),
+        Verifier: FakeVerifier(), Launch: (path, args := "") => got.Push(path, args), AppDir: "D:\Apps\Outlook Template" })
+    exe := T.TempDir() . "\handoff-dir-setup.exe"
+    FileAppend("fake", exe, "UTF-8-RAW")
+    mgr.HandOffTo(exe)
+    T.True(got.Length = 2 && InStr(got[2], '/DIR="D:\Apps\Outlook Template"'), "★ 설치 폴더가 설치 프로그램에 가지 않았습니다")
     ; 설치 스크립트: 앱 안 업데이트는 처음 설치처럼 보여도 자동 실행을 지금 상태대로 둔다
     iss := FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8")
     T.True(InStr(iss, "if StartupStateKnown and (WasInstalled or IsInAppUpdate) then") > 0
