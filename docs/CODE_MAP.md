@@ -106,7 +106,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   its own item but the top of the update window (`ℹ 정보 · 업데이트`),
   `AskDialog.ahk` the one way to ask a question: buttons in the app's language (a MsgBox's
   [Yes]/[No] follow the Windows language), every visible window of the app locked while it is open,
-  long text in a scrolling box; `scripts/static-check.ps1` refuses a `"YesNo` MsgBox anywhere,
+  long text in a scrolling box; it also holds the settings window's three large dialogs
+  (`LongConfirm`, `ReadOnly`, `Pick`), each taking its button text from the caller;
+  `scripts/static-check.ps1` refuses a `"YesNo` MsgBox anywhere,
   `PreviewWindow.ahk` the preview by level, one row per combination (rows are not multiplied by
   levels, DEC-10), with no Outlook involved,
   `SettingsWindow.ahk` the four-tab settings screen — it only renders and dispatches; the

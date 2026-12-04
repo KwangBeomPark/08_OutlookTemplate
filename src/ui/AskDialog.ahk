@@ -109,6 +109,87 @@ class AskDialog {
         return 0
     }
 
+    ; ==========================================================================
+    ; 설정 창이 쓰는 큰 창 셋 (설정 창에 있던 것을 옮겼다). 주인은 설정 창(Gui)이고, 떠 있는 동안 그 창을
+    ; 잠근다 (같은 줄을 두 번 고치는 일이 없게) - 닫으면 풀고 앞으로 가져온다.
+    ; 글(단추 · 제목)은 부르는 쪽이 화면 언어로 넘긴다. 시험은 설정 창의 Confirm · Pick 주입으로 창 없이 답한다.
+    ; ==========================================================================
+
+    ; 긴 글을 보여주고 예/아니요를 받는다. MsgBox 는 긴 목록을 자르므로 창을 쓴다.
+    ; w · h 는 글 칸의 크기다 (기본 740 x 400). 서식 가져오기처럼 길면 키워서 부른다.
+    ; 처음 초점과 Enter · Esc · X 는 [아니오] 다 - 글 칸이 초점을 받으면 글 전체가 선택된 채(파랗게)
+    ; 열려 읽기 어렵다 (서식 가져오기 확인 창을 미리 볼 때 찾았다).
+    static LongConfirm(ownerGui, title, body, yesLabel, noLabel, w := 740, h := 400) {
+        answer := false
+        g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox", title)
+        g.SetFont("s9", "Consolas")
+        g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
+        g.SetFont("s9", "Segoe UI")
+        ok := g.Add("Button", "x" . (w - 228) . " y" . (h + 22) . " w130 h30", yesLabel)
+        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", noLabel)
+        ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
+        no.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        ownerGui.Opt("+Disabled")
+        g.Show("w" . (w + 24) . " h" . (h + 64))
+        try no.Focus()
+        WinWaitClose("ahk_id " . g.Hwnd)
+        ownerGui.Opt("-Disabled")
+        try WinActivate("ahk_id " . ownerGui.Hwnd)
+        return answer
+    }
+
+    ; 긴 글을 보여주는 읽기 전용 창 (검증 결과처럼 줄이 많은 것). 단추는 [닫기] 하나다.
+    static ReadOnly(ownerGui, title, body, closeLabel) {
+        g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox", title)
+        g.SetFont("s9", "Consolas")
+        g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
+        btn := g.Add("Button", "x652 y442 w80 h28 +Default", closeLabel)
+        btn.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+        ownerGui.Opt("+Disabled")
+        g.Show("w744 h482")
+        WinWaitClose("ahk_id " . g.Hwnd)
+        ownerGui.Opt("-Disabled")
+        try WinActivate("ahk_id " . ownerGui.Hwnd)
+    }
+
+    ; 목록에서 하나 고르게 한다. 고른 번호(1부터) 또는 취소면 0.
+    ; ★ 안내문(prompt)은 드롭다운 위에 전체 폭으로 놓는다 (왼쪽 라벨 칸은 80px 라 긴 글이 잘렸다).
+    ;   높이는 글이 줄바꿈된 만큼 잰다 (h 를 주지 않으면 자란다).
+    ; (전에는 범용 입력 창(_Form)이었다. 부르는 곳이 이 목록 고르기 하나여서 전용 창으로 줄였다.)
+    static Pick(ownerGui, title, prompt, items, preselect, okLabel, cancelLabel, width := 620) {
+        picked := 0
+        g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox -MaximizeBox", title)
+        g.SetFont("s9", "Segoe UI")
+        y := 16
+        if (prompt != "") {
+            pc := g.Add("Text", "x20 y" . y . " w" . (width - 40), prompt)
+            px := 0, py := 0, pw := 0, ph := 0
+            pc.GetPos(&px, &py, &pw, &ph)
+            y += ph + 10
+        }
+        dd := g.Add("DropDownList", "x20 y" . y . " w" . (width - 40), items)
+        dd.Value := items.Has(preselect) ? preselect : (items.Length > 0 ? 1 : 0)
+        y += 28 + 4 + 6
+        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", okLabel)
+        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", cancelLabel)
+        btnOk.OnEvent("Click", (*) => (picked := dd.Value, g.Destroy()))
+        btnCancel.OnEvent("Click", (*) => g.Destroy())
+        g.OnEvent("Close", (*) => g.Destroy())
+        g.OnEvent("Escape", (*) => g.Destroy())
+
+        ownerGui.Opt("+Disabled")
+        g.Show("w" . width . " h" . (y + 46))
+        WinWaitClose("ahk_id " . g.Hwnd)
+        ownerGui.Opt("-Disabled")
+        try WinActivate("ahk_id " . ownerGui.Hwnd)
+        return picked
+    }
+
     static _Picker(res, dlg, n) {
         return (*) => (res.v := n, dlg.Destroy())
     }

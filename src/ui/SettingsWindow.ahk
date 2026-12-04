@@ -289,6 +289,7 @@ class SettingsWindow {
     _langDD := ""             ; [일반] 탭 화면 언어 고르기. _setCtrls 밖에 둔다 - [기본값으로] 가 건드리지 않게
     _choose := ""
     _publisher := ""          ; 시험이 끼워 넣는 발행기 (안 주면 진짜 SettingsPublisher)
+    _pick := ""               ; 시험이 목록 고르기 창 대신 답을 주는 함수 ((title, prompt, items, preselect) -> 번호)
     _workbook := ""           ; 시험이 끼워 넣는 통합문서 서비스 (안 주면 진짜 WorkbookService)
 
     _gui := ""
@@ -327,8 +328,8 @@ class SettingsWindow {
         return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Publisher, Workbook }
-    ;   Confirm · Choose: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호).
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Pick, Publisher, Workbook }
+    ;   Confirm · Choose · Pick: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호 · 목록 번호).
     ;   Publisher · Workbook: 시험이 끼워 넣는 발행기 · 통합문서 서비스 (조립 루트는 주지 않는다).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
@@ -338,6 +339,7 @@ class SettingsWindow {
         this._choose := deps.HasProp("Choose") ? deps.Choose : ""
         this._publisher := deps.HasProp("Publisher") ? deps.Publisher : ""
         this._workbook := deps.HasProp("Workbook") ? deps.Workbook : ""
+        this._pick := deps.HasProp("Pick") ? deps.Pick : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
         this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
@@ -1723,27 +1725,8 @@ class SettingsWindow {
     _AskLongConfirm(title, body, w := 740, h := 400) {
         if IsObject(this._confirm)
             return this._confirm.Call(body, title) ? true : false
-        answer := false
-        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
-        g.SetFont("s9", "Consolas")
-        g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
-        g.SetFont("s9", "Segoe UI")
-        ok := g.Add("Button", "x" . (w - 228) . " y" . (h + 22) . " w130 h30", this._lang.Tr("settings.askYes"))
-        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", this._lang.Tr("settings.askNo"))
-        ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
-        no.OnEvent("Click", (*) => g.Destroy())
-        g.OnEvent("Close", (*) => g.Destroy())
-        g.OnEvent("Escape", (*) => g.Destroy())
-
-        this._gui.Opt("+Disabled")
-        g.Show("w" . (w + 24) . " h" . (h + 64))
-        ; 처음 초점은 [아니오] 에 둔다. 글 칸이 초점을 받으면 글 전체가 선택된 채(파랗게)
-        ; 열려 읽기 어렵다 - 서식 가져오기 확인 창을 미리 볼 때 찾았다. Enter 도 [아니오] 다.
-        try no.Focus()
-        WinWaitClose("ahk_id " . g.Hwnd)
-        this._gui.Opt("-Disabled")
-        try WinActivate("ahk_id " . this._gui.Hwnd)
-        return answer
+        ; 창은 ui\AskDialog.ahk 가 띄운다 (처음 초점 · Enter · Esc 는 [아니오]).
+        return AskDialog.LongConfirm(this._gui, title, body, this._lang.Tr("settings.askYes"), this._lang.Tr("settings.askNo"), w, h)
     }
 
 
@@ -1817,19 +1800,13 @@ class SettingsWindow {
 
 
     ; 목록에서 하나 고르게 한다. 고른 번호(1부터) 또는 취소면 0.
-    ; ★ [Tab 이동 테스트] 가 쓴다. 표 편집은 사라졌지만 이 물음은 남는다.
+    ; 되돌릴 백업을 고를 때 쓴다. 창은 ui\AskDialog.ahk 가 띄운다. 시험은 _pick 을 주입해 창 없이 답한다
+    ; ((title, prompt, items, preselect) -> 번호, 취소면 0).
     _AskChoice(title, prompt, items, preselect := 1) {
-        ; ★ 안내문(prompt)은 드롭다운 위에 전체 폭으로 놓는다 (왼쪽 라벨 칸은 80px 라 긴 글이 잘렸다)
-        got := this._Form(title, [{ Key: "pick", Prompt: prompt, Type: "choice"
-            , Items: items, Value: (items.Has(preselect) ? items[preselect] : "") }], 620)
-        if !IsObject(got)
-            return 0
-        want := Trim(String(got["pick"]))
-        for i, text in items {
-            if (String(text) = want)
-                return i
-        }
-        return 0
+        if IsObject(this._pick)
+            return this._pick.Call(title, prompt, items, preselect)
+        return AskDialog.Pick(this._gui, title, prompt, items, preselect
+            , this._lang.Tr("settings.btnOk"), this._lang.Tr("settings.btnCancel"))
     }
 
     ; ==========================================================================
@@ -2072,117 +2049,8 @@ class SettingsWindow {
     }
 
 
-    ; --------------------------------------------------------------------------
-    ; 범용 모달 입력 창
-    ;   spec: [{ Key, Label, Type: text|multiline|choice, Value, Items, Hint }]
-    ;   돌려주는 값: Map(Key -> 값) 또는 "" (취소)
-    ;
-    ; 모달은 주인 창을 잠그고 WinWaitClose 로 기다린다. 이 방식이 아니면 설정
-    ; 화면이 뒤에서 함께 눌려 같은 줄을 두 번 고치는 일이 생긴다.
-    ; --------------------------------------------------------------------------
-    _Form(title, spec, width := 520) {
-        out := ""
-        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox -MaximizeBox", title)
-        g.SetFont("s9", "Segoe UI")
-
-        labelW := 80
-        fieldX := 20 + labelW + 8
-        fieldW := width - fieldX - 20
-        y := 16
-        ctrls := Map()
-
-        for item in spec {
-            lbl := item.HasProp("Label") ? item.Label : ""
-            typ := item.HasProp("Type") ? item.Type : "text"
-            val := item.HasProp("Value") ? item.Value : ""
-            hint := item.HasProp("Hint") ? item.Hint : ""
-
-            ; Prompt: 입력칸 위에 전체 폭으로 놓는 안내문. 높이는 글이 줄바꿈된 만큼 잰다 (h 를 주지 않으면 자란다).
-            if (item.HasProp("Prompt") && item.Prompt != "") {
-                pc := g.Add("Text", "x20 y" . y . " w" . (width - 40), item.Prompt)
-                px := 0, py := 0, pw := 0, ph := 0
-                pc.GetPos(&px, &py, &pw, &ph)
-                y += ph + 10
-            }
-            if (lbl != "")
-                g.Add("Text", "x20 y" . (y + 4) . " w" . labelW . " h20", lbl)
-            fx := (lbl != "") ? fieldX : 20
-            fw := (lbl != "") ? fieldW : (width - 40)
-
-            if (typ = "multiline") {
-                ctrls[item.Key] := g.Add("Edit", "x" . fx . " y" . y . " w" . fw . " h150 Multi WantReturn", val)
-                y += 156
-            } else if (typ = "choice") {
-                items := item.HasProp("Items") ? item.Items : []
-                dd := g.Add("DropDownList", "x" . fx . " y" . y . " w" . fw, items)
-                for i, it in items {
-                    if (it == val)
-                        dd.Value := i
-                }
-                if (dd.Value = 0 && items.Length > 0)
-                    dd.Value := 1
-                ctrls[item.Key] := dd
-                y += 28
-            } else {
-                ctrls[item.Key] := g.Add("Edit", "x" . fx . " y" . y . " w" . fw . " h24", val)
-                y += 30
-            }
-
-            if (hint != "") {
-                g.SetFont("s8 c707070")
-                h := 16 * (1 + this._CountLines(hint))
-                g.Add("Text", "x" . fx . " y" . y . " w" . fw . " h" . h, hint)
-                g.SetFont("s9 c000000")
-                y += h + 4
-            }
-            y += 4
-        }
-
-        y += 6
-        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", this._lang.Tr("settings.btnOk"))
-        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", this._lang.Tr("settings.btnCancel"))
-
-        btnOk.OnEvent("Click", (*) => (out := this._Harvest(ctrls), g.Destroy()))
-        btnCancel.OnEvent("Click", (*) => g.Destroy())
-        g.OnEvent("Close", (*) => g.Destroy())
-        g.OnEvent("Escape", (*) => g.Destroy())
-
-        this._gui.Opt("+Disabled")
-        g.Show("w" . width . " h" . (y + 46))
-        WinWaitClose("ahk_id " . g.Hwnd)
-        this._gui.Opt("-Disabled")
-        try WinActivate("ahk_id " . this._gui.Hwnd)
-        return out
-    }
-
-    _Harvest(ctrls) {
-        m := Map()
-        m.CaseSense := "Off"
-        for key, ctl in ctrls
-            m[key] := ctl.Text
-        return m
-    }
-
-    _CountLines(text) {
-        n := 0
-        for ch in StrSplit(text, "`n")
-            n++
-        return n - 1
-    }
-
-    ; 긴 글을 보여주는 읽기 전용 창 (검증 결과처럼 줄이 많은 것)
+    ; 긴 글을 보여주는 읽기 전용 창 (검증 결과처럼 줄이 많은 것). 창은 ui\AskDialog.ahk 가 띄운다.
     _ShowText(title, body) {
-        g := Gui("+Owner" . this._gui.Hwnd . " -MinimizeBox", title)
-        g.SetFont("s9", "Consolas")
-        g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
-        btn := g.Add("Button", "x652 y442 w80 h28 +Default", this._lang.Tr("settings.btnClose"))
-        btn.OnEvent("Click", (*) => g.Destroy())
-        g.OnEvent("Close", (*) => g.Destroy())
-        g.OnEvent("Escape", (*) => g.Destroy())
-        this._gui.Opt("+Disabled")
-        g.Show("w744 h482")
-        WinWaitClose("ahk_id " . g.Hwnd)
-        this._gui.Opt("-Disabled")
-        try WinActivate("ahk_id " . this._gui.Hwnd)
+        AskDialog.ReadOnly(this._gui, title, body, this._lang.Tr("settings.btnClose"))
     }
 }

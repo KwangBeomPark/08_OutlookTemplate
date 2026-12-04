@@ -2077,7 +2077,7 @@ OpenWindowRaw(dir, notes, confirm, extra := "") {
     deps.Notify := (text) => notes.Push(text)
     deps.Confirm := confirm
     if IsObject(extra) {
-        for name in ["Clip", "Shell", "OnApplied", "Settings"] {
+        for name in ["Clip", "Shell", "OnApplied", "Settings", "Pick"] {
             if extra.HasProp(name)
                 deps.%name% := extra.%name%
         }
@@ -2369,6 +2369,46 @@ CaseBodyWriteWithoutSnapshotNeedsExplicitApproval() {
     }
 }
 T.Case("★★ 한 벌을 못 남기면 명시적 재승인이 있어야만 쓴다 (기본 [아니요])", "MGR-51", CaseBodyWriteWithoutSnapshotNeedsExplicitApproval)
+
+; ★ 되돌리기 한 바퀴 (창): 고르고(Pick 주입) -> 요약 확인(Confirm) -> 적용. 취소 · 같은 한 벌 · 아니오 도 본다.
+CaseRestoreThroughTheWindow() {
+    dir := NewDataDir()
+    notes := []
+    asked := []
+    answer := { Yes: true, Pick: 1 }
+    mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), answer.Yes))
+    mw._pick := (title, prompt, items, preselect) => answer.Pick
+    full := mw._BodyFullPath(mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())].FileName)
+    original := FileRead(full, "UTF-8")
+    ; 백업 한 벌을 뜨고 본문을 고친다 (표는 같고 HTML 만 다르다)
+    T.True(mw._Changes().Snapshots().Live().Ok)
+    CsvStore.WriteTextAtomic(full, "<html>고친 뒤</html>")
+
+    mw._RestoreSnapshot()                                   ; 1) 같은 한 벌이 아니다 -> 요약을 묻고 [예]
+    T.Equal(asked.Length, 1, "요약 확인을 묻지 않았습니다")
+    T.Equal(FileRead(full, "UTF-8"), original, "★ 표는 같고 HTML 만 달라도 되돌려야 합니다")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "들여놓았습니다") > 0, "끝났다고 알리지 않았습니다")
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 2, "★ 되돌리기 전에 한 벌을 남기지 않았습니다")
+
+    asked.Length := 0, notes.Length := 0
+    answer.Pick := 2                                        ; 목록 2번 = 처음 뜬 한 벌 (1번은 되돌리기 직전의 한 벌)
+    mw._RestoreSnapshot()                                   ; 2) 이제 같다 -> 묻지 않고 알린다
+    T.Equal(asked.Length, 0)
+    T.True(notes.Length = 1 && InStr(notes[1], Lang("ko").Tr("settings.restoreSame")) > 0, "같다고 알리지 않았습니다")
+
+    CsvStore.WriteTextAtomic(full, "<html>또 고침</html>")
+    answer.Yes := false
+    mw._RestoreSnapshot()                                   ; 3) [아니오] -> 그대로
+    T.Equal(asked.Length, 1)
+    T.Contains(FileRead(full, "UTF-8"), "또 고침", "★ [아니오] 인데 되돌렸습니다")
+
+    answer.Pick := 0
+    asked.Length := 0
+    mw._RestoreSnapshot()                                   ; 4) 고르기 취소 -> 아무것도 하지 않는다
+    T.Equal(asked.Length, 0, "취소했는데 물었습니다")
+    T.Contains(FileRead(full, "UTF-8"), "또 고침")
+}
+T.Case("★ 되돌리기 한 바퀴: 고르기 · 요약 확인 · 적용 · 같음 · 아니오 · 취소", "MGR-52", CaseRestoreThroughTheWindow)
 
 ; ★ 읽어오기 직전 백업이 안 떠지면(발행기가 거절) 방금 만든 빈 본문 파일은 남기지 않는다.
 ;   (진짜 발행기를 쓴다: pending 이 남지 않는 실패.)
@@ -2836,8 +2876,12 @@ CaseYesNoUsesTranslatedButtons() {
     T.False(RegExMatch(code, '"YesNo') > 0, "★ Windows 언어 단추의 MsgBox YesNo 가 남아 있습니다")
     T.Contains(FuncBody(code, "_Ask(text, title"), "_AskButtons(")
     T.Contains(FuncBody(code, "_Ask(text, title"), "this._confirm.Call(", "시험이 답을 끼워 넣는 자리가 없어졌습니다")
-    T.Contains(FuncBody(code, "_AskChoice("), "Prompt:", "복원 안내문을 전체 폭 Prompt 로 놓지 않습니다")
-    T.False(InStr(FuncBody(code, "_AskChoice("), "Label: prompt") > 0, "★ 안내문을 80px 라벨에 넣었습니다")
+    T.Contains(FuncBody(code, "_AskChoice("), "this._pick.Call(", "시험이 목록 고르기에 답을 끼워 넣는 자리가 없어졌습니다")
+    ; 목록 고르기 창(AskDialog.Pick): 안내문은 드롭다운 위에 전체 폭(w = 창 폭 - 40)으로 놓는다 - 80px 라벨에 넣으면 긴 글이 잘렸다
+    pickSrc := FileRead(A_ScriptDir . "\..\src\ui\AskDialog.ahk", "UTF-8")
+    pickBody := SubStr(pickSrc, InStr(pickSrc, "static Pick("))
+    T.True(InStr(pickBody, '"x20 y" . y . " w" . (width - 40), prompt)') > 0, "★ 안내문을 전체 폭 Text 로 놓지 않습니다")
+    T.True(InStr(pickBody, '"Text", "x20 y" . y . " w" . (width - 40), prompt') < InStr(pickBody, "DropDownList"), "안내문이 드롭다운 위에 있지 않습니다")
     for c in ["ko", "en", "pl"] {
         yes := Lang(c).Tr("settings.btnYes"), no := Lang(c).Tr("settings.btnNo")
         T.True(yes != no && yes != "" && no != "")
