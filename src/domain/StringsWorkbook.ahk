@@ -42,6 +42,10 @@ class StringsWorkbook {
             , "통합문서를 만들지 못했습니다.`n`n    {1}`n`n원래 오류: {2}"
             , "Could not create the workbook.`n`n    {1}`n`nOriginal error: {2}"
             , ""],
+        ["wb.createTargetExists"
+            , "통합문서를 만드는 사이에 같은 이름의 파일이 생겼습니다. 덮어쓰지 않았습니다.`n`n    {1}`n`n그 파일이 맞는지 확인하고, 아니면 옮긴 뒤 다시 눌러 주세요."
+            , "A file with the same name appeared while the workbook was being created. It was not overwritten.`n`n    {1}`n`nCheck that it is the right file; if not, move it away and try again."
+            , "W trakcie tworzenia skoroszytu pojawił się plik o tej samej nazwie. Nie został nadpisany.`n`n    {1}`n`nSprawdź, czy to właściwy plik; jeśli nie, przenieś go i spróbuj ponownie."],
         ["wb.excelStartFailed"
             , "엑셀을 시작할 수 없습니다.`n`n엑셀이 설치되어 있는지, 그리고 다른 프로그램이 엑셀을 자동으로 여는 것을 회사 정책이 막고 있지 않은지 확인해 주세요.`n`n원래 오류: {1}"
             , "Excel could not be started.`n`nCheck that Excel is installed and that company policy does not block other programs from starting Excel automatically.`n`nOriginal error: {1}"

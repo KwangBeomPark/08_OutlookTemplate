@@ -218,19 +218,34 @@ CaseExcludeThatCannotHoldIsNotOkAndDoesNotPrune() {
     FileSetAttrib("+R", fresh)
     snaps := NewSnaps(dir)
     MakeOldSets(dir, SettingsSnapshots.Keep)
-    r := ""
     try {
         r := snaps.Live("", [fresh])
         T.False(r.Ok, "★★ 빈 본문을 빼지 못했는데 온전한 그물이라고 합니다")
         T.Contains(r.Reason, "bodies\fresh.html", "무엇을 못 뺐는지 말하지 않습니다")
-        T.NotEqual(r.Dir, "", "못 뺀 벌의 자리를 알려 주지 않습니다")
         T.Equal(CountOld(dir), SettingsSnapshots.Keep, "★ 빼지 못한 벌이 온전한 옛 벌을 밀어냈습니다")
+        ; ★★ 실패한 벌은 되돌릴 후보가 아니다 (치우지 못해도 목록 · 보존 개수에서 빠진다)
+        T.Equal(AppPaths.SnapshotSets(dir).Length, SettingsSnapshots.Keep, "★★ 실패한 백업이 되돌릴 후보로 남았습니다")
     } finally {
         try FileSetAttrib("-R", fresh)
-        if IsObject(r) && r.Dir != ""
-            try FileSetAttrib("-R", r.Dir . "\bodies\fresh.html")
+        loop files AppPaths.SnapshotsDir(dir) . "\*", "FR"
+            try FileSetAttrib("-R", A_LoopFileFullPath)
     }
 }
+
+CaseFailedLiveLeavesNoRestoreCandidate() {
+    ; 어떤 실패든(여기서는 표 한 장 없음) 실패한 벌의 폴더를 치운다
+    dir := NewDir()
+    snaps := NewSnaps(dir)
+    FileDelete(dir . "\" . BodyTemplate.TableName)
+    r := snaps.Live()
+    T.False(r.Ok)
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★★ 실패한 백업이 되돌릴 후보로 남았습니다")
+    leftDirs := 0
+    loop files AppPaths.SnapshotsDir(dir) . "\*", "D"
+        leftDirs++
+    T.Equal(leftDirs, 0, "실패한 백업 폴더를 치우지 않았습니다")
+}
+T.Case("★★ 실패한 백업은 폴더를 치우고, 못 치워도 되돌릴 후보에서 빠진다", "SNAP-07", CaseFailedLiveLeavesNoRestoreCandidate)
 T.Case("★★ 빼지 못했으면 Ok 가 아니고, 옛 벌을 밀어내지도 않는다", "SNAP-06", CaseExcludeThatCannotHoldIsNotOkAndDoesNotPrune)
 
 ExitApp T.Summary()

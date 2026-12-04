@@ -602,6 +602,10 @@ class StringsSettings {
             , "한 벌이 온전하지 않습니다 — {1}"
             , "The backup set is incomplete — {1}"
             , "Komplet kopii jest niekompletny — {1}"],
+        ["settings.bodyAppeared"
+            , "저장하는 사이에 같은 이름의 파일이 생겨서 쓰지 않았습니다. 그 파일은 그대로입니다.`n`n    {1}`n`n그 파일을 확인한 뒤 다시 저장해 주세요."
+            , "A file with the same name appeared while saving, so nothing was written. That file is unchanged.`n`n    {1}`n`nCheck that file, then save again."
+            , "W trakcie zapisu pojawił się plik o tej samej nazwie, więc nic nie zapisano. Ten plik pozostał bez zmian.`n`n    {1}`n`nSprawdź ten plik i zapisz ponownie."],
         ["settings.snapExcludeFailed"
             , "방금 만든 빈 본문 파일을 백업에서 뺄 수 없었습니다. 그대로 두면 이 백업으로 되돌릴 때 채워 둔 본문이 빈 파일로 덮이므로 쓰지 않습니다 — {1}"
             , "The just-created empty body file could not be left out of the backup. Kept as is, restoring it would overwrite the body you filled in with an empty file, so it is not used — {1}"

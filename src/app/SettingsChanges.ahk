@@ -423,6 +423,7 @@ class SettingsChanges {
     ;   { Ok: false, Blocked: true }              끝나지 않은 적용(pending)이 있다 - 아무것도 쓰지 않았다
     ;   { Ok: false, NeedsApproval: true, Reason } 덮어쓰기 전 한 벌을 남기지 못했다. 되돌릴 자리 없이 덮어써도
     ;                                              되는지 창이 묻고, [예] 면 allowUnbacked 를 true 로 다시 부른다
+    ;   { Ok: false, Appeared: true }             새 파일을 쓰려는데 그 사이에 파일이 생겼다 - 덮어쓰지 않았다
     ;   { Ok: false, Problem }                    쓰다 실패했다
     ;
     ; ★★ **쓰기 직전에 다시 본다.** 창이 묻고 답을 받는 사이에(편집기를 열어 둔 동안, 확인 창을 띄운 동안)
@@ -443,11 +444,22 @@ class SettingsChanges {
                 snap := this.Snapshots().Live(full)
                 if (!snap.Ok && !allowUnbacked)
                     return { Ok: false, NeedsApproval: true, Reason: snap.Reason }
+                CsvStore.WriteTextAtomic(full, text)
+            } else {
+                ; ★★ 새 파일은 **덮어쓰지 않는** 만들기로 쓴다 (CsvStore.CreateTextIfAbsent). 위에서 "없다" 를 본 뒤
+                ;    쓰는 사이에 파일이 생기면(엑셀 · 다른 창 · 동기화 폴더) 원자적 덮어쓰기는 그 파일을 한 벌도
+                ;    남기지 않고 바꿔 버린다. 생겼으면 쓰지 않고 알린다 - 고친 글은 창에 그대로 있다.
+                if !this._CreateNewBody(full, text)
+                    return { Ok: false, Appeared: true }
             }
-            CsvStore.WriteTextAtomic(full, text)
         } catch as err {
             return { Ok: false, Problem: this._lang.ErrText(err) }
         }
         return { Ok: true }
+    }
+
+    ; 새 본문 파일을 덮어쓰지 않고 만든다. 있으면 false. (시험이 "그 사이에 생긴" 경우를 만들려고 덮어쓴다)
+    _CreateNewBody(full, text) {
+        return CsvStore.CreateTextIfAbsent(full, text)
     }
 }

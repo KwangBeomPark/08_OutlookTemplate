@@ -1447,6 +1447,8 @@ class SettingsWindow {
         if !res.Ok {
             if res.HasProp("Blocked")
                 this._BlockedByPending(title)
+            else if res.HasProp("Appeared")
+                this._Note(this._lang.Tr("settings.bodyAppeared", full))
             else
                 MsgBox(this._lang.Tr("settings.writeFailed", res.Problem), title, "Icon!")
             return false

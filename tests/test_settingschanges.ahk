@@ -130,6 +130,70 @@ CasePublishPartsGoesPendingAppliedWithSnapshot() {
 }
 T.Case("★★ 발행은 pending 을 거쳐 applied 를 남기고, 덮어쓰기 전에 한 벌을 남긴다", "CHG-01", CasePublishPartsGoesPendingAppliedWithSnapshot)
 
+; ★★ 순서를 **중간 상태에서** 본다: 끝 상태만 보면 pending 을 안 쓰거나 발행기를 건너뛰어도 통과한다.
+;   발행기가 쓰는 지문 계산기를 가로채, 부를 때마다 그 순간의 디스크를 기록한다:
+;   설정 표가 이미 바뀐 순간에는 pending 이 있어야 하고 applied 는 아직 없어야 한다.
+class SpyHasher {
+    __New(dir, before) {
+        this.Dir := dir
+        this.Before := before
+        this.Seen := []
+    }
+    Sha256(path) {
+        this.Seen.Push({ Changed: (TablesText(this.Dir) != this.Before)
+            , Pending: FileExist(SettingsPublisher.PendingPathFor(this.Dir)) != ""
+            , Applied: FileExist(SettingsPublisher.AppliedPathFor(this.Dir)) != "" })
+        return FileHasher.Sha256(path)
+    }
+}
+
+AssertPendingBeforeFirstReplace(spy, label) {
+    changed := 0
+    for obs in spy.Seen {
+        if obs.Changed {
+            changed++
+            T.True(obs.Pending, "★★ " . label . ": 표가 바뀌었는데 pending 기록이 없습니다 (교체 전에 적어야 합니다)")
+            T.False(obs.Applied, "★★ " . label . ": 확인이 끝나기 전에 applied 가 있습니다")
+        }
+    }
+    T.True(changed > 0, "★★ " . label . ": 교체 뒤 확인(지문 계산)을 한 번도 보지 못했습니다 - 발행기를 건너뛰었습니다")
+    T.True(spy.Seen.Length > changed, label . ": 교체 전 확인이 없습니다")
+}
+
+CasePublishWritesPendingBeforeTheFirstReplace() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    spy := SpyHasher(dir, TablesText(dir))
+    ch := NewChanges(dir, repo, SettingsPublisher({ Hasher: spy }))
+    res := ch.PublishParts(LateCandidate(repo), Map(), "workbook-import")
+    T.True(res.Ok)
+    AssertPendingBeforeFirstReplace(spy, "읽어오기 발행")
+    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "")
+    T.False(ch.HasPending())
+}
+T.Case("★★ 발행: 첫 교체 전에 pending 이 있고, 확인이 끝난 뒤에야 applied 가 생긴다 (중간 상태)", "CHG-01", CasePublishWritesPendingBeforeTheFirstReplace)
+
+CaseRestoreWritesPendingBeforeTheFirstReplace() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    snapPlain := NewChanges(dir, repo).Snapshots().Live()
+    T.True(snapPlain.Ok)
+    ; 표를 하나 바꿔 둔다 (복원이 되돌릴 것)
+    cand := LateCandidate(repo)
+    T.True(NewChanges(dir, repo).PublishParts(cand, Map(), "workbook-import").Ok)
+    DirDelete(dir . "\.ot-state", true)
+    before := TablesText(dir)
+    spy := SpyHasher(dir, before)
+    ch := NewChanges(dir, repo, SettingsPublisher({ Hasher: spy }))
+    plan := ch.PlanRestore(snapPlain.Dir)
+    T.True(plan.Ok && plan.HasChanges)
+    T.True(ch.Restore(plan, snapPlain.Dir).Ok)
+    AssertPendingBeforeFirstReplace(spy, "되돌리기 발행")
+}
+T.Case("★★ 되돌리기: 첫 교체 전에 pending 이 있다 (중간 상태)", "CHG-04", CaseRestoreWritesPendingBeforeTheFirstReplace)
+
 CasePublishFailureReturnsProblemAndKeepsTables() {
     dir := NewDir()
     repo := Repository(dir)
@@ -440,6 +504,32 @@ CaseWriteBodyChecksPendingAndBacksUpOrAsks() {
     T.Contains(CsvStore.ReadText(full), "셋째")
 }
 T.Case("★★ WriteBody: pending 이면 막고, 덮어쓰면 한 벌을 남기고, 못 남기면 재승인을 요구한다", "CHG-09", CaseWriteBodyChecksPendingAndBacksUpOrAsks)
+
+; "없다" 를 본 뒤 쓰는 사이에 파일이 생긴 경우를 만든다 (새 파일 길의 만들기 직전에 먼저 써 둔다)
+class RacingChanges extends SettingsChanges {
+    _CreateNewBody(full, text) {
+        CsvStore.WriteTextAtomic(full, "<html>먼저 온 글</html>")
+        return super._CreateNewBody(full, text)
+    }
+}
+
+CaseWriteBodyNewFilePathNeverOverwritesAFileThatAppeared() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    ch := RacingChanges({ Repo: repo, DataDir: dir })
+    full := dir . "\bodies\arrives.html"
+    res := ch.WriteBody(full, "<html>내 글</html>")
+    T.False(res.Ok, "★★ 그 사이 생긴 파일을 덮어썼습니다")
+    T.True(res.HasProp("Appeared"), "생겼다고 알리지 않았습니다")
+    T.Contains(CsvStore.ReadText(full), "먼저 온 글", "★★ 있던 파일이 바뀌었습니다")
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 0)
+    ; 정말 새 파일이면 쓰인다
+    ok := NewChanges(dir, repo).WriteBody(dir . "\bodies\fresh2.html", "<html>새</html>")
+    T.True(ok.Ok)
+    T.Contains(CsvStore.ReadText(dir . "\bodies\fresh2.html"), "새")
+}
+T.Case("★★ 새 파일 쓰기는 그 사이 생긴 파일을 덮어쓰지 않고 알린다", "CHG-09", CaseWriteBodyNewFilePathNeverOverwritesAFileThatAppeared)
 
 CasePrepareClipboardBodyTextOnlyAndHtml() {
     ch := NewChanges(NewDir())

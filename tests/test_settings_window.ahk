@@ -2899,5 +2899,84 @@ CaseYesNoUsesTranslatedButtons() {
 }
 T.Case("★ 예/아니요 질문은 번역한 단추의 창이다", "I18N-P1", CaseYesNoUsesTranslatedButtons)
 
+; ==============================================================================
+; 진짜 질문 창 (MGR-53): Esc · X · Enter 가 정해진 답을 돌려주는가
+;
+; 다른 시험은 Confirm · Choose · Pick 을 주입해 창 없이 답한다 - 그러면 진짜 창의 [아니오] 기본 · Esc · X
+; 처리가 시험되지 않는다. 여기서는 진짜 창을 띄우고 SetTimer 가 그 창에 키를 보내거나 닫는다
+; (WinWaitClose 로 기다리는 동안 타이머가 돈다). 알림은 이 시험들이 부르지 않으므로 기다릴 것이 없다.
+; ==============================================================================
+
+; 제목이 title 인 창이 뜨면 how 대로 닫는다: "esc" · "enter" · "x" (WinClose). 안전장치: 10초 뒤에는 무조건 닫는다.
+ScheduleDialogAction(title, how) {
+    state := { Done: false, Tries: 0 }
+    act := () => DialogAction(title, how, state)
+    SetTimer(act, 100)
+    ; 안전장치 (창이 안 뜨거나 키가 안 먹어도 시험이 멈춰 서지 않게)
+    SetTimer(() => (state.Done ? 0 : (SetTimer(act, 0), state.Done := true, DialogForceClose(title))), -10000)
+}
+DialogAction(title, how, state) {
+    if state.Done
+        return
+    hwnd := WinExist(title)
+    if !hwnd
+        return
+    state.Done := true
+    SetTimer(, 0)
+    if (how = "x") {
+        WinClose("ahk_id " . hwnd)
+        return
+    }
+    try WinActivate("ahk_id " . hwnd)
+    try WinWaitActive("ahk_id " . hwnd, , 2)
+    Send(how = "esc" ? "{Esc}" : "{Enter}")
+}
+DialogForceClose(title) {
+    hwnd := WinExist(title)
+    if hwnd
+        try WinClose("ahk_id " . hwnd)
+}
+
+CaseRealDialogsAnswerNoOnEscAndX() {
+    owner := Gui(, "QZ-OWNER")
+    owner.Show("w300 h200 NoActivate")
+    ko := Lang("ko")
+    try {
+        for how in ["esc", "x"] {
+            ; 예/아니요 (AskDialog.Show 를 지난다): Esc · X 는 [아니요]
+            ScheduleDialogAction("QZ-YN-" . how, how)
+            T.False(AskDialog.YesNo(ko, "묻는 글", "QZ-YN-" . how, false, owner.Hwnd), "★ YesNo: " . how . " 가 [예] 입니다")
+            ; Enter 는 기본 단추: defaultNo 면 [아니요], 아니면 [예]
+        }
+        ScheduleDialogAction("QZ-YN-enter-no", "enter")
+        T.False(AskDialog.YesNo(ko, "묻는 글", "QZ-YN-enter-no", true, owner.Hwnd), "★ YesNo(defaultNo): Enter 가 [예] 입니다")
+        ScheduleDialogAction("QZ-YN-enter-yes", "enter")
+        T.True(AskDialog.YesNo(ko, "묻는 글", "QZ-YN-enter-yes", false, owner.Hwnd), "YesNo: Enter 가 기본 [예] 를 누르지 않았습니다")
+
+        for how in ["esc", "x", "enter"] {
+            ; 긴 확인 창: 처음 초점 · Enter · Esc · X 가 모두 [아니오]
+            ScheduleDialogAction("QZ-LC-" . how, how)
+            T.False(AskDialog.LongConfirm(owner, "QZ-LC-" . how, "긴 글`n둘째 줄", ko.Tr("settings.askYes"), ko.Tr("settings.askNo"))
+                , "★ LongConfirm: " . how . " 가 [예] 입니다")
+            T.False(WinGetStyle("ahk_id " . owner.Hwnd) & 0x08000000, "★ LongConfirm: 닫은 뒤 주인 창이 잠긴 채입니다 (" . how . ")")
+        }
+
+        for how in ["esc", "x"] {
+            ; 목록 고르기: Esc · X 는 취소 = 0
+            ScheduleDialogAction("QZ-PK-" . how, how)
+            T.Equal(AskDialog.Pick(owner, "QZ-PK-" . how, "안내", ["가", "나", "다"], 2, ko.Tr("settings.btnOk"), ko.Tr("settings.btnCancel"))
+                , 0, "★ Pick: " . how . " 가 선택으로 처리됩니다")
+            T.False(WinGetStyle("ahk_id " . owner.Hwnd) & 0x08000000, "★ Pick: 닫은 뒤 주인 창이 잠긴 채입니다 (" . how . ")")
+        }
+        ; Enter 는 [확인] (기본 단추) = 미리 고른 번호
+        ScheduleDialogAction("QZ-PK-enter", "enter")
+        T.Equal(AskDialog.Pick(owner, "QZ-PK-enter", "안내", ["가", "나", "다"], 2, ko.Tr("settings.btnOk"), ko.Tr("settings.btnCancel"))
+            , 2, "Pick: Enter 가 미리 고른 항목을 확인하지 않았습니다")
+    } finally {
+        owner.Destroy()
+    }
+}
+T.Case("★★ 진짜 질문 창: Esc · X 는 [아니오]/취소, Enter 는 기본 단추 (YesNo · LongConfirm · Pick)", "MGR-53", CaseRealDialogsAnswerNoOnEscAndX)
+
 CloseOpenWindows()
 ExitApp T.Summary()

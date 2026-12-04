@@ -235,13 +235,19 @@ class AppPaths {
 
     ; 쌓인 스냅샷 한 벌들. {Stamp, Path} 를 **최신이 먼저** 오도록 돌려준다.
     ; 폴더 이름이 yyyyMMdd-HHmmss 이므로 글자 순서가 그대로 시간 순서다.
+    static IncompleteMarker := ".incomplete"
+
     static SnapshotSets(dataDir) {
         out := []
         root := this.SnapshotsDir(dataDir)
         if (root = "" || !DirExist(root))
             return out
-        loop files root . "\*", "D"
+        ; ★ 온전하지 않다고 표시된 한 벌(SettingsSnapshots 가 못 지운 실패한 백업)은 되돌릴 후보도, 보존 개수도 아니다.
+        loop files root . "\*", "D" {
+            if (FileExist(A_LoopFileFullPath . "\" . AppPaths.IncompleteMarker) != "")
+                continue
             out.Push({ Stamp: A_LoopFileName, Path: A_LoopFileFullPath })
+        }
         loop out.Length - 1 {
             i := A_Index
             loop out.Length - i {

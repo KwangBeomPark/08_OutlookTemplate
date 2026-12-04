@@ -81,26 +81,26 @@ class SettingsSnapshots {
         try {
             res := this._repo.CopyLiveSet(dir, this._Absolute(mustInclude), ui)
         } catch as err {
-            return { Ok: false, Dir: "", Reason: ui.ErrText(err) }
+            return this._Failed(dir, ui.ErrText(err))
         }
         if !IsObject(res)
-            return { Ok: false, Dir: "", Reason: ui.Tr("settings.snapUnknown") }
+            return this._Failed(dir, ui.Tr("settings.snapUnknown"))
         if (res.Copied.Length = 0) {
             why := (res.Incomplete.Length > 0)
                 ? res.Incomplete[1]
                 : ui.Tr("settings.snapNothing")
-            return { Ok: false, Dir: "", Reason: why }
+            return this._Failed(dir, why)
         }
         if (res.Incomplete.Length > 0) {
             ; 일부만 떴다. 쌓인 온전한 벌을 밀어내지 않도록 치우지 않는다.
             why := res.Incomplete[1]
             if (res.Incomplete.Length > 1)
                 why .= ui.Tr("settings.snapMore", res.Incomplete.Length - 1)
-            return { Ok: false, Dir: dir, Reason: ui.Tr("settings.snapIncomplete", why) }
+            return this._Failed(dir, ui.Tr("settings.snapIncomplete", why))
         }
         stuck := this._Leave(dir, exclude)
         if (stuck != "")
-            return { Ok: false, Dir: dir, Reason: ui.Tr("settings.snapExcludeFailed", stuck) }
+            return this._Failed(dir, ui.Tr("settings.snapExcludeFailed", stuck))
         this.Prune()
         return { Ok: true, Dir: dir, Reason: "" }
     }
@@ -142,6 +142,15 @@ class SettingsSnapshots {
     ; --------------------------------------------------------------------------
     ; 내부
     ; --------------------------------------------------------------------------
+
+    ; ★★ 실패한 백업은 **되돌릴 후보로 남기지 않는다.** 온전하지 않은 한 벌(빈 본문이 들어 있거나 본문이
+    ;    빠진 것)로 나중에 되돌리면 그 사이 채운 본문을 덮어쓸 수 있다. 그래서 폴더를 치운다. 치우지 못해도
+    ;    표시 파일을 먼저 남겨 두어 AppPaths.SnapshotSets(되돌리기 목록 · 보존 개수)가 건너뛴다.
+    _Failed(dir, reason) {
+        try FileAppend("x", dir . "\" . AppPaths.IncompleteMarker)
+        try DirDelete(dir, true)
+        return { Ok: false, Dir: "", Reason: reason }
+    }
 
     ; 뜬 한 벌에서 exclude 의 파일을 뺀다. 빼지 못한 것의 이름(쉼표로 이은 글)을 돌려준다 - 다 뺐으면 "".
     ; ★ 지운 뒤에 **정말 없어졌는지** 본다. 지우다 난 오류는 삼켜도 되지만 결과는 삼키지 않는다.

@@ -274,6 +274,7 @@ class WBook {
         this.Log.Push("saveas:" . path . "|fmt=" . String(format))
         if (this._failOn = "saveas")
             throw Error("디스크가 꽉 찼습니다")
+        FileAppend("fake workbook", path)       ; 진짜 엑셀처럼 파일을 만든다 (브리지가 임시 이름 -> 제자리로 옮긴다)
     }
     Close(save) {
         this.Log.Push("close:" . (save ? "save" : "nosave"))
@@ -555,10 +556,45 @@ CaseSavesAsXlsx() {
     m := MakeWriter()
     path := T.TempDir() . "\w.xlsx"
     T.Equal(m.Bridge.CreateWorkbook(path, SampleSpec()), path)
-    T.True(IndexOfLog(m.Log, "saveas:" . path . "|fmt=51") > 0
-        , "★ .xlsx (51) 로 저장하지 않았습니다. 매크로 통합문서는 회사 PC 에서 막힙니다")
+    saved := ""
+    for line in m.Log {
+        if RegExMatch(line, "^saveas:(.+)\|fmt=51$", &mm)
+            saved := mm[1]
+    }
+    T.True(saved != "", "★ .xlsx (51) 로 저장하지 않았습니다. 매크로 통합문서는 회사 PC 에서 막힙니다")
+    T.NotEqual(saved, path, "★ 제자리에 바로 저장했습니다 (그 사이 생긴 파일을 덮어쓸 수 있습니다)")
+    T.True(FileExist(path) != "", "임시 파일을 제자리로 옮기지 않았습니다")
+    T.Equal(FileExist(saved), "", "임시 파일이 남았습니다")
 }
-T.Case("★ 매크로 없는 .xlsx 로 저장한다", "XL-13", CaseSavesAsXlsx)
+T.Case("★ 매크로 없는 .xlsx 로 저장한다 (임시 이름 -> 제자리)", "XL-13", CaseSavesAsXlsx)
+
+; ★★ 만드는 사이에 같은 이름의 파일이 생기면 덮어쓰지 않고 말한다 (엑셀은 경고를 끄고 덮어쓴다).
+CaseMoveIntoPlaceNeverOverwrites() {
+    d := T.TempDir()
+    tmp := d . "\w.creating-1.xlsx"
+    path := d . "\w.xlsx"
+    FileAppend("fresh", tmp)
+    FileAppend("synced", path)
+    T.Throws(() => ExcelBridge.MoveIntoPlace(tmp, path), "덮어쓰지 않았습니다")
+    T.Equal(FileRead(path), "synced", "★★ 있던 파일을 덮어썼습니다")
+    T.Equal(FileExist(tmp), "", "임시 파일이 남았습니다")
+    ; 없으면 옮긴다
+    FileAppend("fresh", tmp)
+    FileDelete(path)
+    ExcelBridge.MoveIntoPlace(tmp, path)
+    T.Equal(FileRead(path), "fresh")
+    T.Equal(FileExist(tmp), "")
+    ; 실패 글은 화면 언어를 따른다
+    FileAppend("fresh", tmp)
+    shown := ""
+    try {
+        ExcelBridge.MoveIntoPlace(tmp, path)
+    } catch as err {
+        shown := Lang("pl").ErrText(err)
+    }
+    T.Equal(shown, Lang("pl").Tr("wb.createTargetExists", path))
+}
+T.Case("★★ 임시 파일을 제자리로 옮길 때 이미 있는 파일은 덮어쓰지 않는다", "XL-14", CaseMoveIntoPlaceNeverOverwrites)
 
 ; ==============================================================================
 ; 5. 실패와 뒷정리

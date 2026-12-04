@@ -188,6 +188,10 @@ class ExcelBridge {
         if (FileExist(path) != "" && ExcelBridge.InUse(path))
             throw I18n.Err("wb.createOpenInExcel", path)
 
+        ; ★★ 곧바로 path 로 SaveAs 하지 않는다. 엑셀은 경고를 끈 채(DisplayAlerts) 덮어쓰므로, "없다" 를 확인한
+        ;    뒤 저장하는 사이에 동기화 폴더가 보낸 파일을 말없이 덮어쓴다. 같은 폴더의 임시 이름으로 저장한 뒤
+        ;    **덮어쓰지 않는 이동**으로 놓는다 (MoveIntoPlace). 그 사이 생겼으면 덮어쓰지 않고 말한다.
+        tmp := ExcelBridge.TempNameFor(path)
         app := this._NewExcel()
         book := ""
         try {
@@ -203,13 +207,39 @@ class ExcelBridge {
             this._WriteProvenance(book, spec)
 
             try info.Activate()
-            book.SaveAs(path, ExcelBridge.XlOpenXMLWorkbook)
+            book.SaveAs(tmp, ExcelBridge.XlOpenXMLWorkbook)
         } catch as err {
             this._TearDown(app, book)
+            try FileDelete(tmp)
             throw I18n.Err("wb.createFailed", path, err.Message)
         }
         this._TearDown(app, book)
+        ExcelBridge.MoveIntoPlace(tmp, path)
         return path
+    }
+
+    ; path 와 같은 폴더의 임시 이름 (같은 폴더여야 이동이 이름만 바꾸는 일이 된다). 확장자는 .xlsx 로 둔다.
+    static TempNameFor(path) {
+        dir := "", stem := ""
+        SplitPath(path, , &dir, , &stem)
+        return (dir = "" ? "" : dir . "\") . stem . ".creating-" . A_TickCount . ".xlsx"
+    }
+
+    ; 임시 파일을 path 로 **덮어쓰지 않고** 옮긴다. path 가 이미 있으면 (그 사이 동기화 · 다른 창이 만들었다)
+    ; 덮어쓰지 않고 임시 파일을 치운 뒤 던진다 - 있던 파일은 그대로다.
+    static MoveIntoPlace(tmp, path) {
+        if (FileExist(path) != "") {
+            try FileDelete(tmp)
+            throw I18n.Err("wb.createTargetExists", path)
+        }
+        try {
+            FileMove(tmp, path, false)
+        } catch as err {
+            try FileDelete(tmp)
+            if (FileExist(path) != "")
+                throw I18n.Err("wb.createTargetExists", path)
+            throw I18n.Err("wb.createFailed", path, err.Message)
+        }
     }
 
     ; 새 통합문서에 붙어 오는 여분의 시트를 지운다. 한 장은 남겨야 한다
