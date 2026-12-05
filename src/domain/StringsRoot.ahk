@@ -142,6 +142,10 @@ class StringsRoot {
             , "결재 단계 {1}/{2}: {3}"
             , "Approval step {1}/{2}: {3}"
             , "Etap zatwierdzania {1}/{2}: {3}"],
+        ["root.popupLevel"
+            , "{1}/{2} · {3}"
+            , "{1}/{2} · {3}"
+            , "{1}/{2} · {3}"],
         ["root.hintCycle"
             , "`nZ 를 다시 누르면 바뀜 (수정키를 놓으면 메뉴가 열림)"
             , "`nPress Z again to switch (release the modifier keys to open the menu)"

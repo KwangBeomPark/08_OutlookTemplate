@@ -90,6 +90,48 @@ CaseBuildPopupReturnsMenu() {
 }
 T.Case("팝업 메뉴 객체를 만든다", "F-140", CaseBuildPopupReturnsMenu)
 
+; 메뉴 맨 위 항목의 글자와 상태 (Win32). 위치로 읽는다.
+MenuItemText(popup, pos) {
+    buf := Buffer(1024, 0)
+    DllCall("GetMenuStringW", "ptr", popup.Handle, "uint", pos, "ptr", buf, "int", 512, "uint", 0x400)
+    return StrGet(buf, "UTF-16")
+}
+
+MenuItemFlags(popup, pos) {
+    return DllCall("GetMenuState", "ptr", popup.Handle, "uint", pos, "uint", 0x400, "uint")
+}
+
+CasePopupHeaderShowsLevel() {
+    cat := MakeLevels(3)
+    p := MakePresenter(cat)
+    base := DllCall("GetMenuItemCount", "ptr", p.BuildPopup(1).Handle)
+    popup := p.BuildPopup(2)
+    T.Equal(MenuItemText(popup, 0), "2/3 · Level 2", "맨 위 항목이 어느 단계인지 말하지 않습니다")
+    T.True(MenuItemFlags(popup, 0) & 3, "단계 항목이 눌러지는 항목입니다")
+    T.True(MenuItemFlags(popup, 1) & 0x800, "단계 항목 아래에 구분선이 없습니다")
+    T.Equal(MenuItemText(p.BuildPopup(3), 0), "3/3 · Level 3")
+    T.Equal(DllCall("GetMenuItemCount", "ptr", popup.Handle), base, "단계마다 항목 수가 달라졌습니다")
+}
+T.Case("단계가 여럿이면 팝업 맨 위에 몇 번째 단계인지 비활성 항목으로 적는다", "F-140", CasePopupHeaderShowsLevel)
+
+CasePopupHeaderEscapesAmpersand() {
+    levels := [Fx.Level("1", "A & B"), Fx.Level("2", "C")]
+    items := [Fx.Item("1", "G", "I1", "EmailTo1"), Fx.Item("2", "G", "I1", "EmailTo1")]
+    cat := Catalog(levels, items, [Fx.Rcpt("EmailTo1", "a@corp.example")], [])
+    popup := MakePresenter(cat).BuildPopup(1)
+    ; Win32 가 돌려주는 글자는 && 를 그대로 담는다 (화면에서는 & 한 개로 보인다)
+    T.Equal(MenuItemText(popup, 0), "1/2 · A && B")
+}
+T.Case("단계 이름의 & 는 이스케이프한다", "F-140", CasePopupHeaderEscapesAmpersand)
+
+CasePopupNoHeaderWithOneLevel() {
+    cat := MakeLevels(1)
+    popup := MakePresenter(cat).BuildPopup(1)
+    T.False(InStr(MenuItemText(popup, 0), "1/1"), "단계가 하나인데 단계 항목이 있습니다: " . MenuItemText(popup, 0))
+    T.Equal(MenuItemText(popup, 0), "Group A")
+}
+T.Case("단계가 하나뿐이면 단계 항목을 두지 않는다", "F-140", CasePopupNoHeaderWithOneLevel)
+
 CaseBuildPopupAcceptsLevelOrIndex() {
     p := MakePresenter()
     cat := Fx.Standard()

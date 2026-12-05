@@ -81,13 +81,7 @@ class MenuPresenter {
     LevelHintText(level) {
         lvlObj := this._ResolveLevel(level)
         levels := this._cat.Levels
-        idx := this._levelIndex
-        for i, one in levels {
-            if (one = lvlObj) {
-                idx := i
-                break
-            }
-        }
+        idx := this._IndexOfLevel(lvlObj)
         text := this._lang.Tr("root.levelHint", idx, levels.Length, lvlObj.Name)
         ; 단계가 하나뿐이면 Z 를 눌러도 바뀌지 않으므로 안내하지 않는다
         if (levels.Length > 1)
@@ -97,10 +91,27 @@ class MenuPresenter {
         return text
     }
 
+    ; 단계 객체가 단계 목록의 몇 번째인지. 목록에 없으면 지금 고른 번호.
+    _IndexOfLevel(lvlObj) {
+        for i, one in this._cat.Levels {
+            if (one = lvlObj)
+                return i
+        }
+        return this._levelIndex
+    }
+
     ; -> Menu 객체. 항목을 고르면 OnSelect(level, menuRow) 만 부른다.
     BuildPopup(level) {
         lvlObj := this._ResolveLevel(level)
         root := Menu()
+        ; 단계가 둘 이상이면 맨 위에 어느 단계인지 적어 둔다 (Win+Shift 를 떼면 힌트가 사라진다).
+        ; 눌러지지 않는 항목이고, 하나뿐이면 군더더기라 두지 않는다.
+        if (this._cat.Levels.Length > 1) {
+            head := this._Esc(this._lang.Tr("root.popupLevel", this._IndexOfLevel(lvlObj), this._cat.Levels.Length, lvlObj.Name))
+            root.Add(head, (*) => 0)
+            root.Disable(head)
+            root.Add()
+        }
         ; DEC-10: 메뉴는 누름 횟수마다 통째로 따로 있다. 그 단계의 행만 본다.
         ; ★ Level1Entries 다. Level1Names 는 구분선을 빼고 주므로, 그걸 쓰면
         ;   아래 구분선 가지가 영영 실행되지 않는다 (실제로 그랬다).
