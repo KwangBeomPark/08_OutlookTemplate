@@ -1824,10 +1824,17 @@ CaseStatusLineWorkbookApplyState() {
     T.Contains(SettingsWindow.StatusLine(ok, 0, 0, "pending"), "끝나지 않은")
     ; 백업으로 되돌린 뒤: 그 사실과 "읽어오면 되돌리기 전 내용" 만 말한다 - 읽어오라고 시키지 않는다
     rs := SettingsWindow.StatusLine(ok, 0, 0, "restored")
-    T.Contains(rs, "자동 백업으로 되돌린")
+    T.Contains(rs, "자동 백업으로 되돌렸")
     T.Contains(rs, "되돌리기 전")
     T.False(InStr(rs, "[엑셀에서 읽어오기]") > 0, "★ 되돌린 뒤인데 읽어오라고 시킵니다")
     T.False(InStr(SettingsWindow.StatusLine(ok, 0, Lang("en"), "restored"), "[Import") > 0)
+    ; 본문 HTML 만 되돌린 복원도 있다 (표는 같고 통합문서에 HTML 이 없다) - "읽어오면 되돌리기 전 내용이 들어온다" 고 단정하지 않는다
+    T.False(InStr(rs, "다시 들어옵니다") > 0, "★ 되돌린 뒤 읽어오면 옛 내용이 들어온다고 단정합니다")
+    T.Contains(rs, "있을 수 있", "통합문서에 옛 내용이 '있을 수 있다' 고만 말해야 합니다")
+    T.Contains(rs, "본문 HTML", "본문 HTML 이 통합문서에 없다는 말이 없습니다")
+    enRs := SettingsWindow.StatusLine(ok, 0, Lang("en"), "restored")
+    T.Contains(enRs, "may still hold")
+    T.Contains(enRs, "not in the workbook")
 }
 T.Case("상태 줄: 통합문서에 읽어오지 않은 변경이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLineWorkbookApplyState)
 

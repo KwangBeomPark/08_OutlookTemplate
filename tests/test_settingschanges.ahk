@@ -823,4 +823,59 @@ CaseMarkCheckedRefusesWhenRecordReplaced() {
 }
 T.Case("★ 확인 기록은 읽은 뒤 applied 가 바뀌었으면 쓰지 않는다", "CHG-07", CaseMarkCheckedRefusesWhenRecordReplaced)
 
+; [엑셀에서 편집하기] 가 통합문서를 만드는 일을 흉내 낸다 (엑셀 없이). 진짜 Create 처럼 지문을 돌려준다.
+class FakeWorkbookMaker {
+    Create(parts, path, useLang) {
+        f := FileOpen(path, "w", "UTF-8-RAW")
+        f.Write("created from current settings")
+        f.Close()
+        return { Ok: true, Path: path, Fingerprint: FileHasher.Sha256(path) }
+    }
+}
+class FakePartsRepo {
+    Parts() => ""
+}
+
+CaseFreshInstallBaselineFromCreatedWorkbook() {
+    dir := T.TempDir()          ; 새 설치: 표도 applied 기록도 없다
+    opts := { Repo: FakePartsRepo(), DataDir: dir, Version: "9.9.9", Workbook: FakeWorkbookMaker() }
+    ch := SettingsChanges(opts)
+    path := ch.WorkbookPath()
+    T.Equal(ch.WorkbookApplyState(), "unknown", "통합문서가 없는데 unknown 이 아닙니다")
+    T.True(ch.CreateWorkbook(path).Ok)
+    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) = "", "시험 전제: applied 기록이 없어야 합니다")
+    T.Equal(ch.WorkbookApplyState(), "applied", "★ 갓 만든 통합문서가 applied 가 아닙니다")
+    ; 엑셀에서 고쳐 저장한다 -> 새 인스턴스(다시 시작)에서도 changed
+    f := FileOpen(path, "w", "UTF-8-RAW")
+    f.Write("recipients edited in Excel and saved")
+    f.Close()
+    ch2 := SettingsChanges(opts)
+    T.Equal(ch2.WorkbookApplyState(), "changed", "★ 새 설치에서 고쳐 저장한 통합문서를 알리지 않습니다")
+    ; 변경 없이 읽어 왔다 -> 기준선이 새 지문으로
+    T.False(ch2.NoteWorkbookRead(path, FileHasher.Sha256(path)), "applied 기록이 없으니 applied 는 고치지 않습니다")
+    T.Equal(SettingsChanges(opts).WorkbookApplyState(), "applied", "★ 읽어 본 파일이 기준선이 되지 않았습니다")
+    ; 성공한 통합문서 발행은 applied 기록을 정본으로 되돌린다 (기준선과 달라도 applied 기록을 따른다)
+    f := FileOpen(path, "w", "UTF-8-RAW")
+    f.Write("published later")
+    f.Close()
+    WriteApplied(dir, "workbook", FileHasher.Sha256(path))
+    T.Equal(ch2.WorkbookApplyState(), "applied", "★ 발행 뒤에 applied 기록이 이기지 않습니다")
+    f := FileOpen(path, "w", "UTF-8-RAW")
+    f.Write("published later, then edited again")
+    f.Close()
+    T.Equal(ch2.WorkbookApplyState(), "changed")
+}
+T.Case("★ 새 설치: 만든 통합문서가 기준선이 되어, 고쳐 저장하면 알린다 (발행 뒤에는 applied 기록이 정본)", "CHG-07", CaseFreshInstallBaselineFromCreatedWorkbook)
+
+CaseCreateRefreshesWorkbookAppliedRecord() {
+    ; applied 기록이 통합문서 것인데 통합문서를 새로 만들었다 (지웠다가 다시) - 새 파일은 지금 설정 그대로다
+    dir := T.TempDir()
+    opts := { Repo: FakePartsRepo(), DataDir: dir, Version: "9.9.9", Workbook: FakeWorkbookMaker() }
+    ch := SettingsChanges(opts)
+    WriteApplied(dir, "workbook", "OLD0")
+    T.True(ch.CreateWorkbook(ch.WorkbookPath()).Ok)
+    T.Equal(ch.WorkbookApplyState(), "applied", "★ 새로 만든 통합문서를 옛 기록과 달라 changed 라고 합니다")
+}
+T.Case("통합문서 기록이 있는데 새로 만들면 그 기록의 지문도 새 파일로", "CHG-07", CaseCreateRefreshesWorkbookAppliedRecord)
+
 ExitApp T.Summary()

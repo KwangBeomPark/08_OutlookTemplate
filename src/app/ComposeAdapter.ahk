@@ -43,9 +43,9 @@ class ComposeError extends Error {
 ; 규칙:
 ;   * 사전 검사 실패: 메시지만 (단계 이름 없음, 단추 없음)
 ;   * 사용자가 Esc 로 직접 멈춤 (CancelledError): 취소 메시지만 - "멈췄습니다" 제목도 단추도 없다
-;   * 그 밖의 단계: 첫 줄에 단계 이름. 단추는 **대기 시간으로 고쳐질 원인**일 때만 -
-;     대상 창을 놓침 (FocusLostError - 전달 창이 제때 안 뜬 것 포함). 클립보드 사용 중 · 수정키 눌림 (SafetyError) ·
-;     Classic Outlook 같은 것은 시간을 늘려도 그대로다.
+;   * 그 밖의 단계: 첫 줄에 단계 이름. 단추는 원인이 **긍정적으로 표시된 경우에만** (TimingFix) -
+;     OpenCompose 에서 전달 창이 제때 뜨지 않았다 (root.noWindowAfter). 사용자가 다른 창으로 옮겨 간 것(WindowDriver 의
+;     초점 검사), 클립보드 사용 중 · 수정키 눌림 (SafetyError), Classic Outlook 같은 것은 시간을 늘려도 그대로다.
 ; 메시지에는 ComposeAdapter._Fail 이 이미 "초안이 남아 있을 수 있다" 를 붙여 두었다 - 다시 붙이지 않는다.
 ComposeFailureView(result, cause, useLang) {
     msg := String(result.Message)
@@ -60,7 +60,7 @@ ComposeFailureView(result, cause, useLang) {
         default: return { Text: msg, OfferTiming: false }
     }
     text := useLang.Tr("root.stoppedAt", step) . "`n`n" . msg
-    if (IsObject(cause) && cause is FocusLostError && !HasProp(cause, "NoTimingFix"))
+    if (IsObject(cause) && HasProp(cause, "TimingFix") && cause.TimingFix && String(result.Stage) = "OpenCompose")
         return { Text: text . "`n`n" . useLang.Tr("root.timingHint"), OfferTiming: true }
     return { Text: text, OfferTiming: false }
 }
@@ -163,16 +163,16 @@ class NewOutlookAdapter {
 
             ; ---- 7. 버그 A 수정: 대상 창 재해석. 이후 전부 이 핸들 기준 ----
             active := this._driver.ActiveWindow()
-            if !active
-                throw FocusLostError(this._lang.Tr("root.noWindowAfter"))
+            if !active {
+                ; 전달 창이 제때 뜨지 않았다 - 기다리는 시간으로 고쳐질 수 있는 **유일한** 원인
+                late := FocusLostError(this._lang.Tr("root.noWindowAfter"))
+                late.TimingFix := true
+                throw late
+            }
             activeClass := this._driver.WindowClass(active)
             unsupportedName := this.UnsupportedName(activeClass)
-            if (unsupportedName != "") {
-                ; 다른 프로그램(Classic Outlook)이 떴다 - 기다리는 시간으로 고칠 일이 아니다
-                unsupported := FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
-                unsupported.NoTimingFix := true
-                throw unsupported
-            }
+            if (unsupportedName != "")
+                throw FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
             if !this.Matches(activeClass)
                 throw FocusLostError(this._lang.Tr("root.notOutlookAfter", activeClass))
             composeHwnd := active

@@ -521,39 +521,74 @@ T.Case("지연값이 코드에 박혀 있지 않다", "F-108", CaseNoHardcodedDe
 ; ------------------------------------------------------------------------------
 ; 멈춘 전달의 안내 (ComposeFailureView): 어느 단계인지, 속도 설정 단추를 줄지
 ; ------------------------------------------------------------------------------
+; 전달 창이 제때 안 뜬 원인 (어댑터가 TimingFix 로 표시한다)
+LateWindowCause() {
+    c := FocusLostError("late")
+    c.TimingFix := true
+    return c
+}
+
 CaseFailureViewByStage() {
     useLang := Lang("ko")
-    ; 대상 창을 놓친 경우 (FocusLostError): 단계마다 첫 줄에 단계 이름, 단추 제안, 초안 문장은 한 번만
+    ; 단계마다: 첫 줄에 단계 이름, 초안 문장은 한 번만 (단추 여부는 원인이 정한다 - 아래 케이스)
     for stage, name in Map("OpenCompose", "전달 창 열기", "To", "받는 사람(To)", "Cc", "참조(Cc)"
         , "NavigateBody", "본문 칸으로 이동", "Body", "본문 붙여넣기") {
         msg := "원인." . useLang.Tr("root.draftMayRemain")
-        v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, FocusLostError("x"), useLang)
-        T.True(v.OfferTiming, stage . ": 단추를 줘야 합니다")
+        v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, SafetyError("x"), useLang)
         T.True(InStr(v.Text, useLang.Tr("root.stoppedAt", name)) = 1, stage . ": 첫 줄이 단계 이름이 아닙니다: " . v.Text)
         T.Contains(v.Text, "원인.", stage . ": 원래 메시지가 빠졌습니다")
         T.Equal(StrSplit(v.Text, useLang.Tr("root.draftMayRemain")).Length, 2, stage . ": 초안 문장이 두 번 나옵니다")
-        T.Contains(v.Text, "Safe", stage . ": 속도 안내가 없습니다")
     }
+    v := ComposeFailureView({ Stage: "OpenCompose", Message: "m", DraftLeftOpen: true }, LateWindowCause(), useLang)
+    T.True(v.OfferTiming, "전달 창이 안 떴는데 단추가 없습니다")
+    T.Contains(v.Text, "Safe", "속도 안내가 없습니다")
 }
-T.Case("멈춘 단계마다 이름 한 줄과 속도 설정 제안 (창을 놓친 경우)", "F-107", CaseFailureViewByStage)
+T.Case("멈춘 단계마다 이름 한 줄, 창이 안 뜬 경우에만 속도 설정 제안", "F-107", CaseFailureViewByStage)
 
 CaseFailureViewOfferByCause() {
     useLang := Lang("ko")
-    res := { Stage: "To", Message: "원인", DraftLeftOpen: true }
-    T.True(ComposeFailureView(res, FocusLostError("x"), useLang).OfferTiming, "창을 놓쳤는데 단추가 없습니다")
-    ; 시간으로 고쳐지지 않는 원인: 클립보드 사용 중 · 수정키 눌림 · 그 밖의 오류 · 원인 없음
-    for cause in [SafetyError("x"), Error("clipboard busy"), ""] {
-        v := ComposeFailureView(res, cause, useLang)
+    open := { Stage: "OpenCompose", Message: "원인", DraftLeftOpen: true }
+    T.True(ComposeFailureView(open, LateWindowCause(), useLang).OfferTiming, "창이 제때 안 떴는데 단추가 없습니다")
+    ; 다른 단계에서는 같은 표시가 있어도 주지 않는다 (이 표시는 전달 창 열기에서만 붙는다)
+    T.False(ComposeFailureView({ Stage: "To", Message: "m", DraftLeftOpen: true }, LateWindowCause(), useLang).OfferTiming)
+    ; 시간으로 고쳐지지 않는 원인: 사용자가 다른 창으로 옮김(초점 검사) · 클립보드 사용 중 · 수정키 눌림 · Classic Outlook · 원인 없음
+    for cause in [FocusLostError("user switched window"), SafetyError("x"), Error("clipboard busy"), ""] {
+        v := ComposeFailureView(open, cause, useLang)
         T.False(v.OfferTiming, "시간으로 고쳐지지 않는 원인에 단추가 붙었습니다: " . (IsObject(cause) ? Type(cause) : "없음"))
         T.True(InStr(v.Text, "멈췄습니다") > 0, "단계 이름은 그대로 말해야 합니다")
         T.False(InStr(v.Text, "Safe"), "속도 안내가 붙었습니다")
     }
-    ; Classic Outlook 이 뜬 경우 (창을 놓친 것이지만 시간 문제가 아니다)
-    wrong := FocusLostError("classic")
-    wrong.NoTimingFix := true
-    T.False(ComposeFailureView({ Stage: "OpenCompose", Message: "m", DraftLeftOpen: true }, wrong, useLang).OfferTiming)
 }
-T.Case("★ 속도 설정 단추는 창을 놓친 원인에만", "F-107", CaseFailureViewOfferByCause)
+T.Case("★ 속도 설정 단추는 전달 창이 제때 안 뜬 원인에만", "F-107", CaseFailureViewOfferByCause)
+
+CaseAdapterMarksOnlyLateWindow() {
+    useLang := Lang("ko")
+    ; (a) 전달 키 뒤 활성 창이 없다 = 전달 창이 제때 안 떴다 -> 표시 + 단추
+    s := MakeSetup()
+    s.Drv.OnWait((d, n) => (n = 1 ? d.SetActive(0) : 0))
+    caught := ""
+    try {
+        s.Service.Execute(MakeDraft(["a@corp.example"], []))
+    } catch as err {
+        caught := err
+    }
+    T.True(IsObject(caught), "창이 안 떴는데 성공했습니다")
+    T.True(HasProp(caught.Cause, "TimingFix") && caught.Cause.TimingFix, "★ 창이 안 뜬 원인에 표시가 없습니다")
+    T.True(ComposeFailureView(caught.Result, caught.Cause, useLang).OfferTiming, "창이 안 떴는데 단추가 없습니다")
+    ; (b) 작성 중 사용자가 다른 창으로 옮겼다 (드라이버의 초점 검사) -> 표시 없음, 단추 없음
+    s := MakeSetup()
+    s.Drv.OnWait((d, n) => (n >= 3 ? d.SetActive(9999) : 0))
+    caught := ""
+    try {
+        s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    } catch as err {
+        caught := err
+    }
+    T.True(IsObject(caught), "창이 바뀌었는데 성공했습니다")
+    T.False(HasProp(caught.Cause, "TimingFix"), "★ 사용자가 창을 옮긴 오류에 속도 표시가 붙었습니다")
+    T.False(ComposeFailureView(caught.Result, caught.Cause, useLang).OfferTiming, "★ 창을 옮긴 경우에 단추가 붙었습니다")
+}
+T.Case("★ 어댑터는 전달 창이 안 뜬 오류에만 속도 표시를 붙인다 (창을 옮긴 경우는 아니다)", "F-107", CaseAdapterMarksOnlyLateWindow)
 
 CaseFailureViewNoOffer() {
     useLang := Lang("en")

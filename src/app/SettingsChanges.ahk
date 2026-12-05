@@ -63,17 +63,24 @@ class SettingsChanges {
             sha := this._CachedSha(path)
             if (sha = "")
                 return "unknown"
-            rec := SettingsPublisher({ Lang: this._lang }).ReadApplied(this._dataDir)
-            if !IsObject(rec)
+            pub := SettingsPublisher({ Lang: this._lang })
+            rec := pub.ReadApplied(this._dataDir)
+            if IsObject(rec) {
+                ; 자동 백업으로 되돌린 뒤: 통합문서는 되돌리기 전의 내용일 수 있어 지금 설정과 다를 수 있다
+                if (rec.Has("source.kind") && rec["source.kind"] = "snapshot")
+                    return "restored"
+                ; 통합문서에서 들여온 기록이 있으면 그것이 기준이다 (성공한 발행은 언제나 이쪽을 다시 정본으로 만든다)
+                if (rec.Has("source.kind") && rec["source.kind"] = "workbook") {
+                    if !(rec.Has("source.sha256") && Trim(rec["source.sha256"]) != "")
+                        return "unknown"
+                    return (StrUpper(Trim(rec["source.sha256"])) = StrUpper(sha)) ? "applied" : "changed"
+                }
+            }
+            ; 적용 기록이 없거나 통합문서 것이 아니다 (새 설치): [엑셀에서 편집하기] 가 만든 · 읽어 본 파일의 지문이 기준선이다
+            base := pub.ReadWorkbookBaseline(this._dataDir)
+            if !IsObject(base)
                 return "unknown"
-            ; 자동 백업으로 되돌린 뒤: 통합문서는 되돌리기 전의 내용 그대로라 지금 설정과 다르다
-            if (rec.Has("source.kind") && rec["source.kind"] = "snapshot")
-                return "restored"
-            if !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
-                return "unknown"
-            if !(rec.Has("source.sha256") && Trim(rec["source.sha256"]) != "")
-                return "unknown"
-            return (StrUpper(Trim(rec["source.sha256"])) = StrUpper(sha)) ? "applied" : "changed"
+            return (StrUpper(base.Sha) = StrUpper(sha)) ? "applied" : "changed"
         } catch {
             return "unknown"
         }
@@ -289,7 +296,15 @@ class SettingsChanges {
     ; 지금 돌고 있는 설정으로 통합문서를 만든다 (창이 먼저 물어 승인을 받은 뒤에 부른다).
     ;   { Ok, Problem }
     CreateWorkbook(path) {
-        return this.Workbook().Create(this._repo.Parts(), path, this._lang)
+        res := this.Workbook().Create(this._repo.Parts(), path, this._lang)
+        ; 지금 설정에서 만들었으니 이 파일이 기준선이다 - 이후 엑셀에서 고쳐 저장하면 changed 로 알린다.
+        if res.Ok {
+            try {
+                fp := res.HasProp("Fingerprint") ? res.Fingerprint : this._hasher.Sha256(path)
+                this.NoteWorkbookRead(path, fp)
+            }
+        }
+        return res
     }
 
     ; ==========================================================================

@@ -95,6 +95,12 @@ class SettingsPublisher {
         base := RTrim(String(dataDir), " `t\/")
         return (base = "") ? "" : base . "\" . SettingsPublisher.StateFolderName
     }
+    ; 통합문서를 만들었거나 읽어 보았을 때 그 파일의 지문 (applied 기록이 아직 없는 새 설치의 기준선)
+    static BaselineName := "workbook-checked.tsv"
+    static BaselinePathFor(dataDir) {
+        d := SettingsPublisher.StateDirFor(dataDir)
+        return (d = "") ? "" : d . "\" . SettingsPublisher.BaselineName
+    }
     static PendingPathFor(dataDir) {
         d := SettingsPublisher.StateDirFor(dataDir)
         return (d = "") ? "" : d . "\" . SettingsPublisher.PendingName
@@ -222,6 +228,34 @@ class SettingsPublisher {
         return this._ReadRecord(SettingsPublisher.AppliedPathFor(dataDir))
     }
 
+    ; 기준선: { Sha } 또는 읽을 수 없으면 "" (던지지 않는다).
+    ReadWorkbookBaseline(dataDir) {
+        try {
+            rec := this._ReadRecord(SettingsPublisher.BaselinePathFor(dataDir))
+            if IsObject(rec) && rec.Has("source.sha256") && Trim(rec["source.sha256"]) != ""
+                return { Sha: Trim(rec["source.sha256"]) }
+        }
+        return ""
+    }
+
+    ; 기준선을 원자적으로 쓴다 (표 · applied · pending 은 건드리지 않는다). { Ok, Problem }
+    WriteWorkbookBaseline(dataDir, fingerprint) {
+        sha := Trim(String(fingerprint))
+        path := SettingsPublisher.BaselinePathFor(dataDir)
+        if (path = "" || sha = "")
+            return { Ok: false, Problem: "" }
+        try {
+            SettingsPublisher._EnsureParent(path)
+            rec := Map()
+            rec["source.sha256"] := sha
+            rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
+            this._WriteRecord(path, rec)
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+        return { Ok: true }
+    }
+
     ; 통합문서를 다시 읽어 봤더니 설정과 같았다 - 마지막 적용 기록의 source.sha256 을 그 파일의 지문으로 고치고
     ; source.checkedAtUtc 를 적는다 (applied.tsv 를 원자적으로 다시 쓴다).
     ;   * 마지막 기록의 source.kind 가 workbook 일 때만 (표가 그 통합문서에서 온 것일 때만 "같다" 가 말이 된다)
@@ -235,6 +269,8 @@ class SettingsPublisher {
             return { Ok: false, Problem: "" }
         if SettingsPublisher.HasPending(base)
             return { Ok: false, Problem: "" }
+        ; 기준선도 이 지문으로 (applied 기록이 통합문서 것이 아니어도 "읽어 본 파일" 은 알아 둔다)
+        this.WriteWorkbookBaseline(base, sha)
         rec := ""
         try {
             rec := this.ReadApplied(base)
