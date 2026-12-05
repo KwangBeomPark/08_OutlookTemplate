@@ -124,6 +124,34 @@ CasePopupHeaderEscapesAmpersand() {
 }
 T.Case("단계 이름의 & 는 이스케이프한다", "F-140", CasePopupHeaderEscapesAmpersand)
 
+CasePopupHeaderTruncatesLongLevelName() {
+    longName := ""
+    loop 255
+        longName .= "L"
+    levels := [Fx.Level("1", longName), Fx.Level("2", "C")]
+    items := [Fx.Item("1", "G", "I1", "EmailTo1"), Fx.Item("2", "G", "I1", "EmailTo1")]
+    cat := Catalog(levels, items, [Fx.Rcpt("EmailTo1", "a@corp.example")], [])
+    popup := ""
+    T.NoThrow(() => (popup := MakePresenter(cat).BuildPopup(1)), "★ 긴 단계 이름이 팝업 전체를 깨뜨립니다")
+    head := MenuItemText(popup, 0)
+    T.True(InStr(head, "1/2 · ") = 1, "제목이 없습니다: " . head)
+    T.True(StrLen(head) < 100, "제목이 잘리지 않았습니다: " . StrLen(head))
+    T.Equal(SubStr(head, -1), "…")
+}
+T.Case("★ 아주 긴 단계 이름은 제목에서 자른다 (메뉴 항목 260자 제한)", "F-140", CasePopupHeaderTruncatesLongLevelName)
+
+CasePopupHeaderSkippedWhenNameClashes() {
+    ; 1단계의 진짜 그룹 이름이 제목 글자와 같다 - Menu.Add 가 그 그룹을 덮어 비활성으로 만들던 자리
+    levels := [Fx.Level("1", "Alpha"), Fx.Level("2", "C")]
+    items := [Fx.Item("1", "1/2 · Alpha", "I1", "EmailTo1"), Fx.Item("2", "G", "I1", "EmailTo1")]
+    cat := Catalog(levels, items, [Fx.Rcpt("EmailTo1", "a@corp.example")], [])
+    popup := MakePresenter(cat).BuildPopup(1)
+    T.Equal(MenuItemText(popup, 0), "1/2 · Alpha")
+    T.False(MenuItemFlags(popup, 0) & 3, "★ 진짜 그룹이 비활성이 됐습니다")
+    T.True(MenuItemFlags(popup, 0) & 0x10, "그룹이 하위 메뉴가 아닙니다")
+}
+T.Case("★ 제목이 진짜 그룹 이름과 겹치면 제목을 두지 않는다", "F-140", CasePopupHeaderSkippedWhenNameClashes)
+
 CasePopupNoHeaderWithOneLevel() {
     cat := MakeLevels(1)
     popup := MakePresenter(cat).BuildPopup(1)

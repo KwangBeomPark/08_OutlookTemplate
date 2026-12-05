@@ -652,7 +652,6 @@ class CountingHasher {
 }
 
 CaseApplyStateAppliedChangedUnknown() {
-    SettingsChanges.ClearMemory()
     dir := NewDir()
     hs := CountingHasher()
     ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
@@ -680,7 +679,6 @@ CaseApplyStateAppliedChangedUnknown() {
 T.Case("★ 통합문서 적용 상태: applied · changed · unknown", "CHG-07", CaseApplyStateAppliedChangedUnknown)
 
 CaseApplyStatePendingAndErrors() {
-    SettingsChanges.ClearMemory()
     dir := NewDir()
     hs := CountingHasher()
     ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
@@ -694,7 +692,6 @@ CaseApplyStatePendingAndErrors() {
     T.Equal(ch.WorkbookApplyState(), "pending", "★ 끝나지 않은 적용이 있는데 pending 이 아닙니다")
     FileDelete(SettingsPublisher.PendingPathFor(dir))
     ; 해시가 실패하면 던지지 않고 unknown (새 파일 - 기억에 없다)
-    SettingsChanges.ClearMemory()
     hs.Fail := true
     got := ""
     T.NoThrow(() => (got := ch.WorkbookApplyState()), "해시 오류가 밖으로 나왔습니다")
@@ -708,37 +705,61 @@ CaseApplyStatePendingAndErrors() {
 }
 T.Case("★ 끝나지 않은 적용은 pending, 읽기 · 해시 오류는 던지지 않고 unknown", "CHG-07", CaseApplyStatePendingAndErrors)
 
-CaseApplyStateCachesByPathSizeTime() {
-    SettingsChanges.ClearMemory()
+CaseApplyStateDetectsSameSizeSameSecondReplacement() {
     dir := NewDir()
-    hs := CountingHasher()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
-    wb := WriteFakeWorkbook(dir, "cache me")
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
+    wb := WriteFakeWorkbook(dir, "AAAA bytes")
     WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
-    loop 3
-        T.Equal(ch.WorkbookApplyState(), "applied")
-    T.Equal(hs.Calls, 1, "★ 바뀌지 않은 파일을 매번 다시 해시합니다: " . hs.Calls)
-    WriteFakeWorkbook(dir, "cache me, now a different size")
-    T.Equal(ch.WorkbookApplyState(), "changed")
-    T.Equal(hs.Calls, 2, "크기가 바뀐 파일은 다시 해시해야 합니다")
+    T.Equal(ch.WorkbookApplyState(), "applied")
+    ; 같은 크기 · 같은 수정 시각으로 바꿔치기한다 (동기화 도구)
+    stamp := FileGetTime(wb, "M")
+    WriteFakeWorkbook(dir, "BBBB bytes")
+    FileSetTime(stamp, wb, "M")
+    T.Equal(ch.WorkbookApplyState(), "changed", "★ 같은 크기 · 같은 초의 교체를 놓칩니다")
 }
-T.Case("바뀌지 않은 통합문서는 다시 해시하지 않는다", "CHG-07", CaseApplyStateCachesByPathSizeTime)
+T.Case("★ 같은 크기 · 같은 초에 바꿔치기한 통합문서도 changed 로 본다", "CHG-07", CaseApplyStateDetectsSameSizeSameSecondReplacement)
 
-CaseApplyStateSameReadCountsAsApplied() {
-    SettingsChanges.ClearMemory()
+CaseSameReadPersistsAcrossInstances() {
     dir := NewDir()
-    hs := CountingHasher()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
     wb := WriteFakeWorkbook(dir, "saved again without edits")
     WriteApplied(dir, "workbook", "0000")
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("recordVersion", "1"
+        , "source.kind", "workbook", "source.sha256", "0000", "operation", "workbook-import"))
     T.Equal(ch.WorkbookApplyState(), "changed")
-    ; 읽어 봤더니 설정과 같았다 (발행 없음) - 더는 changed 로 말하지 않는다
-    ch.NoteWorkbookRead(wb, FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "applied", "★ 변경 없이 읽어 온 통합문서를 계속 changed 라고 합니다")
+    T.True(ch.NoteWorkbookRead(wb, FileHasher.Sha256(wb)), "기록을 고치지 못했습니다")
+    ; 다시 시작한 것과 같다: 새 인스턴스
+    ch2 := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
+    T.Equal(ch2.WorkbookApplyState(), "applied", "★ 변경 없이 읽어 온 통합문서를 다시 시작하면 changed 라고 합니다")
+    rec := SettingsPublisher().ReadApplied(dir)
+    T.Equal(rec["operation"], "workbook-import", "다른 칸이 바뀌었습니다")
+    T.True(rec.Has("source.checkedAtUtc"), "확인 시각이 없습니다")
     ; 엑셀에서 또 고쳤다 -> 다시 changed
     WriteFakeWorkbook(dir, "saved again, edited this time")
-    T.Equal(ch.WorkbookApplyState(), "changed")
+    T.Equal(ch2.WorkbookApplyState(), "changed")
 }
-T.Case("변경 없이 읽어 온 통합문서는 applied 로 본다", "CHG-07", CaseApplyStateSameReadCountsAsApplied)
+T.Case("★ 변경 없이 읽어 온 통합문서는 적용 기록에 남아 새 인스턴스에서도 applied", "CHG-07", CaseSameReadPersistsAcrossInstances)
+
+CaseSameReadLeavesOtherRecordsAlone() {
+    dir := NewDir()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
+    wb := WriteFakeWorkbook(dir, "x")
+    ; 기록이 통합문서에서 온 것이 아니면 고치지 않는다
+    WriteApplied(dir, "snapshot", "0000")
+    T.False(ch.NoteWorkbookRead(wb, "ABCD"), "스냅샷 기록을 고쳤습니다")
+    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "0000")
+    ; pending 이 있으면 손대지 않는다
+    WriteApplied(dir, "workbook", "0000")
+    SettingsPublisher()._WriteRecord(SettingsPublisher.PendingPathFor(dir), Map("operationId", "x"))
+    T.False(ch.NoteWorkbookRead(wb, "ABCD"), "★ pending 이 있는데 기록을 고쳤습니다")
+    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "0000")
+    T.True(FileExist(SettingsPublisher.PendingPathFor(dir)) != "", "pending 이 사라졌습니다")
+    ; 기록이 없으면 만들지 않는다
+    FileDelete(SettingsPublisher.PendingPathFor(dir))
+    FileDelete(SettingsPublisher.AppliedPathFor(dir))
+    T.False(ch.NoteWorkbookRead(wb, "ABCD"))
+    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) = "", "없던 기록을 만들었습니다")
+}
+T.Case("변경 없음 기록은 통합문서 기록에만, pending 이 없을 때만 고친다", "CHG-07", CaseSameReadLeavesOtherRecordsAlone)
 
 ExitApp T.Summary()

@@ -220,6 +220,37 @@ class SettingsPublisher {
         return this._ReadRecord(SettingsPublisher.AppliedPathFor(dataDir))
     }
 
+    ; 통합문서를 다시 읽어 봤더니 설정과 같았다 - 마지막 적용 기록의 source.sha256 을 그 파일의 지문으로 고치고
+    ; source.checkedAtUtc 를 적는다 (applied.tsv 를 원자적으로 다시 쓴다).
+    ;   * 마지막 기록의 source.kind 가 workbook 일 때만 (표가 그 통합문서에서 온 것일 때만 "같다" 가 말이 된다)
+    ;   * pending 이 있으면 손대지 않는다 (하던 일이 applied 를 쓸 차례다)
+    ;   * 표 · 백업 · pending 은 건드리지 않는다
+    ;   { Ok, Problem }
+    MarkWorkbookChecked(dataDir, fingerprint) {
+        base := RTrim(String(dataDir), " `t\/")
+        sha := Trim(String(fingerprint))
+        if (base = "" || sha = "")
+            return { Ok: false, Problem: "" }
+        if SettingsPublisher.HasPending(base)
+            return { Ok: false, Problem: "" }
+        rec := ""
+        try {
+            rec := this.ReadApplied(base)
+        } catch {
+            return { Ok: false, Problem: "" }
+        }
+        if !IsObject(rec) || !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
+            return { Ok: false, Problem: "" }
+        rec["source.sha256"] := sha
+        rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
+        try {
+            this._WriteRecord(SettingsPublisher.AppliedPathFor(base), rec)
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+        return { Ok: true }
+    }
+
     ; ------------------------------------------------------------------------------
     ; 발행
     ;

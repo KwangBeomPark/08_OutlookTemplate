@@ -470,8 +470,9 @@ class SettingsWindow {
 
         this._tab.UseTab()
         ; 상태 글은 en · pl 에서 두 줄이 될 수 있다 - 세로 가운데 맞춤(+0x200)을 쓰지 않는다.
-        ; (윗줄에 통합문서 적용 상태가 붙으면 세 줄까지 간다)
-        this._status := g.Add("Text", "x22 y661 w556 h44", "")
+        ; 탭은 y650 에서 끝난다. 윗줄(통합문서 적용 상태) + 오류 · 경고 + 빈 본문이 붙으면 en · pl 에서 네 줄까지 간다
+        ; (tests/test_settings_window 가 가장 긴 조합을 재어 본다).
+        this._status := g.Add("Text", "x22 y654 w556 h64", "")
 
         ; ★★ 아래 줄이 이 판의 전부다.
         ;

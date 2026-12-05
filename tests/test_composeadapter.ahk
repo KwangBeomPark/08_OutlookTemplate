@@ -523,11 +523,11 @@ T.Case("지연값이 코드에 박혀 있지 않다", "F-108", CaseNoHardcodedDe
 ; ------------------------------------------------------------------------------
 CaseFailureViewByStage() {
     useLang := Lang("ko")
-    ; 단계마다: 첫 줄에 단계 이름, 단추 제안, 초안 문장은 한 번만
+    ; 대상 창을 놓친 경우 (FocusLostError): 단계마다 첫 줄에 단계 이름, 단추 제안, 초안 문장은 한 번만
     for stage, name in Map("OpenCompose", "전달 창 열기", "To", "받는 사람(To)", "Cc", "참조(Cc)"
         , "NavigateBody", "본문 칸으로 이동", "Body", "본문 붙여넣기") {
         msg := "원인." . useLang.Tr("root.draftMayRemain")
-        v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, false, useLang)
+        v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, FocusLostError("x"), useLang)
         T.True(v.OfferTiming, stage . ": 단추를 줘야 합니다")
         T.True(InStr(v.Text, useLang.Tr("root.stoppedAt", name)) = 1, stage . ": 첫 줄이 단계 이름이 아닙니다: " . v.Text)
         T.Contains(v.Text, "원인.", stage . ": 원래 메시지가 빠졌습니다")
@@ -535,20 +535,37 @@ CaseFailureViewByStage() {
         T.Contains(v.Text, "Safe", stage . ": 속도 안내가 없습니다")
     }
 }
-T.Case("멈춘 단계마다 이름 한 줄과 속도 설정 제안", "F-107", CaseFailureViewByStage)
+T.Case("멈춘 단계마다 이름 한 줄과 속도 설정 제안 (창을 놓친 경우)", "F-107", CaseFailureViewByStage)
+
+CaseFailureViewOfferByCause() {
+    useLang := Lang("ko")
+    res := { Stage: "To", Message: "원인", DraftLeftOpen: true }
+    T.True(ComposeFailureView(res, FocusLostError("x"), useLang).OfferTiming, "창을 놓쳤는데 단추가 없습니다")
+    ; 시간으로 고쳐지지 않는 원인: 클립보드 사용 중 · 수정키 눌림 · 그 밖의 오류 · 원인 없음
+    for cause in [SafetyError("x"), Error("clipboard busy"), ""] {
+        v := ComposeFailureView(res, cause, useLang)
+        T.False(v.OfferTiming, "시간으로 고쳐지지 않는 원인에 단추가 붙었습니다: " . (IsObject(cause) ? Type(cause) : "없음"))
+        T.True(InStr(v.Text, "멈췄습니다") > 0, "단계 이름은 그대로 말해야 합니다")
+        T.False(InStr(v.Text, "Safe"), "속도 안내가 붙었습니다")
+    }
+    ; Classic Outlook 이 뜬 경우 (창을 놓친 것이지만 시간 문제가 아니다)
+    wrong := FocusLostError("classic")
+    wrong.NoTimingFix := true
+    T.False(ComposeFailureView({ Stage: "OpenCompose", Message: "m", DraftLeftOpen: true }, wrong, useLang).OfferTiming)
+}
+T.Case("★ 속도 설정 단추는 창을 놓친 원인에만", "F-107", CaseFailureViewOfferByCause)
 
 CaseFailureViewNoOffer() {
     useLang := Lang("en")
     ; 사전 검사: 메시지만
-    v := ComposeFailureView({ Stage: "Precheck", Message: "bad input", DraftLeftOpen: false }, false, useLang)
+    v := ComposeFailureView({ Stage: "Precheck", Message: "bad input", DraftLeftOpen: false }, "", useLang)
     T.False(v.OfferTiming, "사전 검사 실패에 단추가 붙었습니다")
     T.Equal(v.Text, "bad input", "사전 검사 실패의 글이 바뀌었습니다")
-    ; 사용자가 Esc 로 멈춤: 단계 이름은 말하되 단추는 없다
-    v := ComposeFailureView({ Stage: "To", Message: "cancelled", DraftLeftOpen: true }, true, useLang)
+    ; 사용자가 Esc 로 멈춤: 취소 메시지만 - 단계 제목도 단추도 없다
+    v := ComposeFailureView({ Stage: "To", Message: "cancelled", DraftLeftOpen: true }, CancelledError("x"), useLang)
     T.False(v.OfferTiming, "취소에 단추가 붙었습니다")
-    T.Contains(v.Text, "recipients (To)", "취소에도 어느 단계인지는 말해야 합니다")
-    T.False(InStr(v.Text, "Safe"), "취소에 속도 안내가 붙었습니다")
+    T.Equal(v.Text, "cancelled", "★ 취소에 단계 제목이 붙었습니다")
 }
-T.Case("사전 검사 실패와 직접 취소는 단추 없이 메시지만", "F-107", CaseFailureViewNoOffer)
+T.Case("사전 검사 실패와 직접 취소는 단추 · 제목 없이 메시지만", "F-107", CaseFailureViewNoOffer)
 
 ExitApp T.Summary()

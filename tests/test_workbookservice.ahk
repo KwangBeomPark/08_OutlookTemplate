@@ -220,6 +220,32 @@ CaseMissingSheetIsNamed() {
 }
 T.Case("빠진 시트를 이름까지 말한다", "WS-02", CaseMissingSheetIsNamed)
 
+; 읽는 사이에 파일이 바뀐다 (동기화 도구가 바꿔치기) - 읽기 전 · 후 지문이 다르면 거절한다
+class SwapWhileReadingBridge extends FakeBridge {
+    ReadSheets(path, wanted) {
+        out := super.ReadSheets(path, wanted)
+        if this.HasProp("SwapTo") {
+            f := FileOpen(path, "w", "UTF-8-RAW")
+            f.Write(this.SwapTo)
+            f.Close()
+        }
+        return out
+    }
+}
+
+CaseFileSwappedWhileReadingIsRefused() {
+    b := SwapWhileReadingBridge()
+    svc := MakeService(b)
+    made := svc.Create(SampleParts(), BookPath())
+    T.True(svc.ReadCandidate(made.Path).Ok, "바뀌지 않았는데 거절했습니다")
+    b.SwapTo := "someone else's workbook"
+    got := svc.ReadCandidate(made.Path)
+    T.False(got.Ok, "★ 읽는 사이에 바뀐 파일을 받아들였습니다")
+    T.Contains(got.Problem, "읽는 사이에", "이유를 말하지 않습니다")
+    T.Contains(got.Problem, "그대로", "설정이 그대로라고 말하지 않습니다")
+}
+T.Case("★ 읽는 사이에 통합문서가 바뀌면 거절한다", "WS-02", CaseFileSwappedWhileReadingIsRefused)
+
 CaseMissingColumnIsNamed() {
     b := FakeBridge()
     svc := MakeService(b)

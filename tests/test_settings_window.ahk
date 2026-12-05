@@ -1825,8 +1825,64 @@ CaseStatusLineWorkbookApplyState() {
 }
 T.Case("상태 줄: 통합문서에 읽어오지 않은 변경이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLineWorkbookApplyState)
 
+CaseStatusLabelFitsLongestCombination() {
+    ; 가장 긴 조합: 읽어오지 않은 변경 + 오류 · 경고 + 빈 본문 (100 % 배율)
+    res := { Errors: [1, 2], Warnings: [1] }
+    dir := NewDataDir()
+    mw := OpenWindow(dir)
+    try {
+        px := 0, py := 0, pw := 0, ph := 0
+        mw._status.GetPos(&px, &py, &pw, &ph)
+        T.True(py >= 650, "상태 줄이 탭(y650) 위로 올라갔습니다: y" . py)
+        for code in ["ko", "en", "pl"] {
+            txt := SettingsWindow.StatusLine(res, 3, Lang(code), "changed")
+            need := MeasureTextHeight(txt, "s9", pw)
+            T.True(need <= ph, code . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
+        }
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ 상태 줄 칸에 가장 긴 en · pl 조합이 들어간다", "MGR-40", CaseStatusLabelFitsLongestCombination)
+
+CaseActivateMessageRefreshesStatus() {
+    dir := NewDataDir()
+    wbPath := WorkbookService.PathFor(dir)
+    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
+    DirCreate(SettingsPublisher.StateDirFor(dir))
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("source.kind", "workbook"
+        , "source.sha256", FileHasher.Sha256(wbPath)))
+    mw := OpenWindow(dir)
+    prevHidden := A_DetectHiddenWindows
+    DetectHiddenWindows(true)      ; 창을 띄우지 않고 만들었다 (Show(false))
+    try {
+        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0)
+        FileAppend(" edited in Excel", wbPath, "UTF-8-RAW")
+        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "새로 고치기 전에 바뀌었습니다")
+        ; 비활성(wParam 0)은 무시
+        SendMessage(0x0006, 0, 0, , "ahk_id " . mw._gui.Hwnd)
+        Sleep(150)
+        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "비활성 메시지에 새로 고쳤습니다")
+        ; 활성(WM_ACTIVATE, wParam 1)
+        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
+        deadline := A_TickCount + 3000
+        while (A_TickCount < deadline && !InStr(mw.StatusText, "읽어오지 않은 변경"))
+            Sleep(20)
+        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 창이 다시 활성이 됐는데 상태 줄이 새로 고쳐지지 않았습니다")
+        ; 닫은 뒤에는 수신자가 없다
+        hwnd := mw._gui.Hwnd
+        mw.Destroy()
+        T.Equal(mw._onActivate, "", "수신자를 떼지 않았습니다")
+        T.NoThrow(() => mw._OnActivateMsg(1, 0, 0x0006, hwnd), "닫힌 창에 메시지가 오면 오류가 납니다")
+        Sleep(100)
+    } finally {
+        DetectHiddenWindows(prevHidden)
+        mw.Destroy()
+    }
+}
+T.Case("★ WM_ACTIVATE 로 상태 줄이 새로 고쳐지고, 닫은 뒤에는 수신자가 없다", "MGR-40", CaseActivateMessageRefreshesStatus)
+
 CaseWindowShowsWorkbookChanged() {
-    SettingsChanges.ClearMemory()
     dir := NewDataDir()
     wbPath := WorkbookService.PathFor(dir)
     FileAppend("workbook v1", wbPath, "UTF-8-RAW")

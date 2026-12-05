@@ -11,6 +11,7 @@
 ; ==============================================================================
 
 class MenuPresenter {
+    static MaxLevelTitleChars := 60    ; 팝업 맨 위 제목에 쓰는 단계 이름의 길이 (메뉴 항목은 260자까지)
     static HotkeyName := "+#z"
 
     ; --- 비공개 필드 (변수 이름에 타입 이름을 쓰지 않는다: ARCHITECTURE.md §5 의 2번) ---
@@ -106,16 +107,34 @@ class MenuPresenter {
         root := Menu()
         ; 단계가 둘 이상이면 맨 위에 어느 단계인지 적어 둔다 (Win+Shift 를 떼면 힌트가 사라진다).
         ; 눌러지지 않는 항목이고, 하나뿐이면 군더더기라 두지 않는다.
+        ; ★ 이름이 아주 길면 메뉴 항목 글자 수 제한(260)을 넘어 팝업 전체가 안 만들어진다 - 단계 이름을 자른다.
+        ; ★ 같은 이름의 항목이 이미 있으면 Menu.Add 는 새로 더하지 않고 그 항목을 바꿔 버린다
+        ;   (진짜 그룹이 비활성이 된다) - 겹치는 이름이면 제목을 두지 않는다.
+        entries := this._cat.Level1Entries(lvlObj.Seq)
         if (this._cat.Levels.Length > 1) {
-            head := this._Esc(this._lang.Tr("root.popupLevel", this._IndexOfLevel(lvlObj), this._cat.Levels.Length, lvlObj.Name))
-            root.Add(head, (*) => 0)
-            root.Disable(head)
-            root.Add()
+            name := lvlObj.Name
+            if (StrLen(name) > MenuPresenter.MaxLevelTitleChars)
+                name := SubStr(name, 1, MenuPresenter.MaxLevelTitleChars) . "…"
+            head := this._Esc(this._lang.Tr("root.popupLevel", this._IndexOfLevel(lvlObj), this._cat.Levels.Length, name))
+            clash := false
+            for entry in entries {
+                if (this._Esc(entry) = head)
+                    clash := true
+            }
+            for key in ["root.popupManager", "root.popupPreview", "root.popupReload"] {
+                if (this._Esc(this._lang.Tr(key)) = head)
+                    clash := true
+            }
+            if !clash {
+                root.Add(head, (*) => 0)
+                root.Disable(head)
+                root.Add()
+            }
         }
         ; DEC-10: 메뉴는 누름 횟수마다 통째로 따로 있다. 그 단계의 행만 본다.
         ; ★ Level1Entries 다. Level1Names 는 구분선을 빼고 주므로, 그걸 쓰면
         ;   아래 구분선 가지가 영영 실행되지 않는다 (실제로 그랬다).
-        for name in this._cat.Level1Entries(lvlObj.Seq) {
+        for name in entries {
             if (name = MenuRow.SeparatorToken) {
                 root.Add()
                 continue

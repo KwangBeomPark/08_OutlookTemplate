@@ -116,6 +116,18 @@ class WorkbookService {
         if (FileExist(path) = "")
             return { Ok: false, Problem: useLang.Tr("wb.missingWorkbook", path) }
 
+        ; ★★ 지문은 **읽기 전에** 구한다 (동기화 도구가 읽는 도중 파일을 바꿔치면, 읽은 것은 A 인데 기록은
+        ;    B 의 지문이 된다). 읽은 뒤에 한 번 더 구해 같은지 본다 - 아래.
+        ;    지문을 못 구하면 **거절한다.** 지문은 "무엇을 읽어 들여놓았는가" 의 유일한 증거다.
+        fp := ""
+        try {
+            fp := this._hasher.Sha256(path)
+        } catch as err {
+            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailedWhy", useLang.ErrText(err)) }
+        }
+        if (Trim(fp) = "")
+            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailed") }
+
         sheets := ""
         try {
             sheets := this._bridge.ReadSheets(path, WorkbookSchema.SheetNames())
@@ -139,17 +151,15 @@ class WorkbookService {
                 parts.Warnings.Push(w)
         }
 
-        ; ★★ 지문을 못 구하면 **거절한다.** 전에는 빈 try 로 삼키고 Ok 를 돌려줬다.
-        ;    지문은 "무엇을 읽어 들여놓았는가" 의 유일한 증거다. 그것이 비어 있는
-        ;    기록은 나중에 아무것도 증명하지 못한다. 검토에서 짚었다.
-        fp := ""
+        ; 읽는 사이에 파일이 바뀌지 않았는가 - 읽기 전 지문과 같아야 한다.
+        fpAfter := ""
         try {
-            fp := this._hasher.Sha256(path)
+            fpAfter := this._hasher.Sha256(path)
         } catch as err {
             return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailedWhy", useLang.ErrText(err)) }
         }
-        if (Trim(fp) = "")
-            return { Ok: false, Problem: useLang.Tr("wb.fingerprintFailed") }
+        if (StrUpper(Trim(fpAfter)) != StrUpper(Trim(fp)))
+            return { Ok: false, Problem: useLang.Tr("wb.changedWhileReading") }
 
         return { Ok: true, Parts: parts, Fingerprint: fp, Path: path }
     }

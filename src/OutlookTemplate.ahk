@@ -603,9 +603,9 @@ ShowActionFailure(err) {
         MsgBox(AppLang.ErrText(err), AppName, "Icon!")
         return
     }
-    cancelled := false
-    try cancelled := HasProp(err, "Cause") && (err.Cause is CancelledError)
-    view := ComposeFailureView(result, cancelled, AppLang)
+    cause := ""
+    try cause := HasProp(err, "Cause") ? err.Cause : ""
+    view := ComposeFailureView(result, cause, AppLang)
     if !view.OfferTiming {
         MsgBox(view.Text, AppName, "Icon!")
         return

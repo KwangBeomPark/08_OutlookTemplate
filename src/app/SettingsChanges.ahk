@@ -47,11 +47,10 @@ class SettingsChanges {
     ;   changed : 통합문서가 있고, 마지막 적용 기록이 통합문서에서 온 것이며, 지금 파일의 SHA-256 이 다르다
     ;   applied : 같다
     ;   unknown : 통합문서 · 기록이 없거나, 마지막 기록이 통합문서에서 온 것이 아니거나, 읽기 · 해시가 실패했다
-    ; ★ 변경 없이 읽어온 통합문서(plan.Same)는 기록을 새로 쓰지 않는다. 그 지문은 이 프로세스 안에서만
-    ;   "읽어 들였음" 으로 기억한다 (NoteWorkbookRead) - 엑셀이 내용은 같고 바이트만 바꿔 저장해도 계속 changed 로 말하지 않게.
-    static _hashCache := Map()     ; 경로 -> { Size, Time, Sha }
-    static _readSha := Map()       ; 경로 -> 변경 없이 읽어 들인 지문
-
+    ; ★ 파일은 매번 해시한다 (통합문서는 작다). 크기 + 수정 시각(1초 단위)으로 기억하면, 같은 초에 같은 크기로
+    ;   바꿔치기한 파일을 놓친다.
+    ; ★ 변경 없이 읽어온 통합문서(plan.Same)는 NoteWorkbookRead 가 적용 기록의 지문을 갱신해 둔다 -
+    ;   엑셀이 내용은 같고 바이트만 바꿔 저장해도, 다시 시작한 뒤에도 changed 로 말하지 않게.
     WorkbookApplyState() {
         try {
             if this.HasPending()
@@ -59,11 +58,9 @@ class SettingsChanges {
             path := this.WorkbookPath()
             if (path = "" || !CsvStore.IsRegularFile(path))
                 return "unknown"
-            sha := this._CachedSha(path)
+            sha := Trim(String(this._hasher.Sha256(path)))
             if (sha = "")
                 return "unknown"
-            if (SettingsChanges._readSha.Has(path) && SettingsChanges._readSha[path] = sha)
-                return "applied"
             rec := SettingsPublisher({ Lang: this._lang }).ReadApplied(this._dataDir)
             if !IsObject(rec)
                 return "unknown"
@@ -77,36 +74,15 @@ class SettingsChanges {
         }
     }
 
-    ; 통합문서를 읽어 봤더니 지금 설정과 같았다 - 이 지문은 적용된 것으로 본다 (이 프로세스 안에서만).
+    ; 통합문서를 읽어 봤더니 지금 설정과 같았다 - 마지막 적용 기록(통합문서에서 온 것)의 지문을 이 파일의 것으로
+    ; 고쳐 둔다. 던지지 않는다. 돌려주는 것: 기록을 고쳤는가.
     NoteWorkbookRead(path, fingerprint) {
-        if (Trim(String(path)) != "" && Trim(String(fingerprint)) != "")
-            SettingsChanges._readSha[path] := StrUpper(Trim(String(fingerprint)))
-    }
-
-    ; 시험용: 기억을 비운다.
-    static ClearMemory() {
-        SettingsChanges._hashCache := Map()
-        SettingsChanges._readSha := Map()
-    }
-
-    ; (경로, 크기, 수정 시각) 이 같으면 다시 해시하지 않는다. 못 구하면 "".
-    _CachedSha(path) {
-        size := 0, stamp := ""
         try {
-            size := FileGetSize(path)
-            stamp := FileGetTime(path, "M")
+            res := SettingsPublisher({ Lang: this._lang }).MarkWorkbookChecked(this._dataDir, fingerprint)
+            return res.Ok
         } catch {
-            return ""
+            return false
         }
-        cache := SettingsChanges._hashCache
-        if (cache.Has(path) && cache[path].Size = size && cache[path].Time = stamp)
-            return cache[path].Sha
-        sha := ""
-        try sha := Trim(String(this._hasher.Sha256(path)))
-        if (sha = "")
-            return ""
-        cache[path] := { Size: size, Time: stamp, Sha: sha }
-        return sha
     }
 
     ; ==========================================================================
@@ -217,7 +193,6 @@ class SettingsChanges {
         ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
         ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
         ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
-        SettingsChanges._readSha := Map()    ; 표가 바뀐다 - "읽어 들였음" 의 기억은 더 믿지 않는다
         pub := this._NewPublisher()
         snaps := this.Snapshots()
         res := pub.Publish(this._dataDir, files, stage

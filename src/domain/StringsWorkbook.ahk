@@ -114,6 +114,10 @@ class StringsWorkbook {
             , "통합문서의 지문을 구하지 못해 멈췄습니다. 설정은 그대로입니다."
             , "Stopped because the workbook fingerprint could not be computed. Your settings are unchanged."
             , ""],
+        ["wb.changedWhileReading"
+            , "읽는 사이에 통합문서가 바뀌었습니다 (엑셀이나 동기화 프로그램이 저장했을 수 있습니다). 설정은 그대로입니다. 잠시 뒤 다시 시도하세요."
+            , "The workbook changed while it was being read (Excel or a sync tool may have saved it). Your settings are unchanged. Try again in a moment."
+            , "Skoroszyt zmienił się w trakcie odczytu (mógł go zapisać Excel lub narzędzie synchronizacji). Ustawienia pozostały bez zmian. Spróbuj ponownie za chwilę."],
         ["wb.sheetUnreadable"
             , "{1} 시트({2})를 읽지 못했습니다.`n`n{3}"
             , "Could not read sheet {1} ({2}).`n`n{3}"
