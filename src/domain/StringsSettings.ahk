@@ -374,6 +374,14 @@ class StringsSettings {
             , "경고 {1}개 — 동작은 합니다. [{2}] 으로 확인해 보세요.{3}"
             , "Warnings: {1} — it still works. Click [{2}] to check.{3}"
             , "Ostrzeżenia: {1} — działa nadal. Kliknij [{2}], aby sprawdzić.{3}"],
+        ["settings.statusWbChanged"
+            , "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [{1}] 을 누르세요."
+            , "The workbook has changes that are not imported yet - save and close it in Excel, then click [{1}]."
+            , "Skoroszyt ma zmiany, które nie zostały jeszcze zaimportowane - zapisz i zamknij go w Excelu, a potem kliknij [{1}]."],
+        ["settings.statusWbPending"
+            , "끝나지 않은 설정 적용이 남아 있습니다 - 앱을 다시 켜면 이어서 마무리합니다."
+            , "An earlier settings change was not finished - it will be completed when the app restarts."
+            , "Poprzednia zmiana ustawień nie została dokończona - zostanie dokończona po ponownym uruchomieniu aplikacji."],
         ["settings.statusCheckError"
             , "검증 중 오류: {1}"
             , "Error during validation: {1}"

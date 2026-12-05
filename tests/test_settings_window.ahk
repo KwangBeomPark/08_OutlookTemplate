@@ -1809,6 +1809,48 @@ CaseStatusLineEmptyBodyWording() {
 }
 T.Case("상태 줄과 파일 칸 문구", "MGR-39", CaseStatusLineEmptyBodyWording)
 
+CaseStatusLineWorkbookApplyState() {
+    p := WithoutExampleDomain(Fx.StandardParts())
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
+    ok := ses.Validate()
+    base := SettingsWindow.StatusLine(ok, 0)
+    ; applied · unknown 은 오늘의 글 그대로
+    T.Equal(SettingsWindow.StatusLine(ok, 0, 0, "applied"), base)
+    T.Equal(SettingsWindow.StatusLine(ok, 0, 0, "unknown"), base)
+    ; changed: 윗줄에 안내 + 아랫줄에 지금 검증 요약
+    got := SettingsWindow.StatusLine(ok, 0, 0, "changed")
+    T.Equal(got, "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [엑셀에서 읽어오기] 을 누르세요.`n" . base)
+    T.Contains(SettingsWindow.StatusLine(ok, 0, Lang("en"), "changed"), "[Import from Excel]")
+    T.Contains(SettingsWindow.StatusLine(ok, 0, 0, "pending"), "끝나지 않은")
+}
+T.Case("상태 줄: 통합문서에 읽어오지 않은 변경이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLineWorkbookApplyState)
+
+CaseWindowShowsWorkbookChanged() {
+    SettingsChanges.ClearMemory()
+    dir := NewDataDir()
+    wbPath := WorkbookService.PathFor(dir)
+    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
+    DirCreate(SettingsPublisher.StateDirFor(dir))
+    rec := Map()
+    rec["source.kind"] := "workbook"
+    rec["source.sha256"] := FileHasher.Sha256(wbPath)
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), rec)
+    mw := OpenWindow(dir)
+    try {
+        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "읽어 온 그대로인데 변경이 있다고 합니다: " . mw.StatusText)
+        T.Contains(mw.StatusText, "문제 없습니다")
+        ; 엑셀에서 고쳐 저장하고 창으로 돌아온다
+        FileAppend(" and more bytes", wbPath, "UTF-8-RAW")
+        mw.RefreshStatus()
+        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 고친 통합문서를 상태 줄이 알리지 않습니다")
+        T.Contains(mw.StatusText, "문제 없습니다", "검증 요약이 사라졌습니다")
+        T.Contains(mw.StatusText, "엑셀에서 읽어오기")
+    } finally {
+        mw.Destroy()
+    }
+}
+T.Case("★ 창을 열 때와 새로 고칠 때 통합문서의 읽어오지 않은 변경을 상태 줄이 말한다", "MGR-40", CaseWindowShowsWorkbookChanged)
+
 ; ==============================================================================
 ; 리뷰 반영 - 읽어오기가 만든 빈 파일의 뒷정리 · 덮어쓰지 않기 · 폴더 · 새로 고침
 ; ==============================================================================

@@ -35,6 +35,78 @@ class SettingsChanges {
         this._lang := (opts.HasProp("Lang") && IsObject(opts.Lang)) ? opts.Lang : Lang("ko")
         this._publisher := opts.HasProp("Publisher") ? opts.Publisher : ""
         this._workbook := opts.HasProp("Workbook") ? opts.Workbook : ""
+        this._hasher := opts.HasProp("Hasher") ? opts.Hasher : FileHasher
+    }
+
+    ; ==========================================================================
+    ; 통합문서의 마지막 저장이 적용됐는가 (읽기만 한다 - 화면 없음, 던지지 않음)
+    ; ==========================================================================
+
+    ; "pending" | "changed" | "applied" | "unknown"
+    ;   pending : 하던 적용이 남아 있다
+    ;   changed : 통합문서가 있고, 마지막 적용 기록이 통합문서에서 온 것이며, 지금 파일의 SHA-256 이 다르다
+    ;   applied : 같다
+    ;   unknown : 통합문서 · 기록이 없거나, 마지막 기록이 통합문서에서 온 것이 아니거나, 읽기 · 해시가 실패했다
+    ; ★ 변경 없이 읽어온 통합문서(plan.Same)는 기록을 새로 쓰지 않는다. 그 지문은 이 프로세스 안에서만
+    ;   "읽어 들였음" 으로 기억한다 (NoteWorkbookRead) - 엑셀이 내용은 같고 바이트만 바꿔 저장해도 계속 changed 로 말하지 않게.
+    static _hashCache := Map()     ; 경로 -> { Size, Time, Sha }
+    static _readSha := Map()       ; 경로 -> 변경 없이 읽어 들인 지문
+
+    WorkbookApplyState() {
+        try {
+            if this.HasPending()
+                return "pending"
+            path := this.WorkbookPath()
+            if (path = "" || !CsvStore.IsRegularFile(path))
+                return "unknown"
+            sha := this._CachedSha(path)
+            if (sha = "")
+                return "unknown"
+            if (SettingsChanges._readSha.Has(path) && SettingsChanges._readSha[path] = sha)
+                return "applied"
+            rec := SettingsPublisher({ Lang: this._lang }).ReadApplied(this._dataDir)
+            if !IsObject(rec)
+                return "unknown"
+            if !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
+                return "unknown"
+            if !(rec.Has("source.sha256") && Trim(rec["source.sha256"]) != "")
+                return "unknown"
+            return (StrUpper(Trim(rec["source.sha256"])) = StrUpper(sha)) ? "applied" : "changed"
+        } catch {
+            return "unknown"
+        }
+    }
+
+    ; 통합문서를 읽어 봤더니 지금 설정과 같았다 - 이 지문은 적용된 것으로 본다 (이 프로세스 안에서만).
+    NoteWorkbookRead(path, fingerprint) {
+        if (Trim(String(path)) != "" && Trim(String(fingerprint)) != "")
+            SettingsChanges._readSha[path] := StrUpper(Trim(String(fingerprint)))
+    }
+
+    ; 시험용: 기억을 비운다.
+    static ClearMemory() {
+        SettingsChanges._hashCache := Map()
+        SettingsChanges._readSha := Map()
+    }
+
+    ; (경로, 크기, 수정 시각) 이 같으면 다시 해시하지 않는다. 못 구하면 "".
+    _CachedSha(path) {
+        size := 0, stamp := ""
+        try {
+            size := FileGetSize(path)
+            stamp := FileGetTime(path, "M")
+        } catch {
+            return ""
+        }
+        cache := SettingsChanges._hashCache
+        if (cache.Has(path) && cache[path].Size = size && cache[path].Time = stamp)
+            return cache[path].Sha
+        sha := ""
+        try sha := Trim(String(this._hasher.Sha256(path)))
+        if (sha = "")
+            return ""
+        cache[path] := { Size: size, Time: stamp, Sha: sha }
+        return sha
     }
 
     ; ==========================================================================
@@ -145,6 +217,7 @@ class SettingsChanges {
         ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
         ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
         ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
+        SettingsChanges._readSha := Map()    ; 표가 바뀐다 - "읽어 들였음" 의 기억은 더 믿지 않는다
         pub := this._NewPublisher()
         snaps := this.Snapshots()
         res := pub.Publish(this._dataDir, files, stage
@@ -313,8 +386,10 @@ class SettingsChanges {
             this._RemoveCreatedBodies(made)
             return { Ok: false, Problem: failure }
         }
-        if plan.Same
+        if plan.Same {
+            this.NoteWorkbookRead(plan.Path, plan.Fingerprint)
             return { Ok: true, Published: false, Created: made.Length }
+        }
 
         src := Map()
         src["kind"] := "workbook"

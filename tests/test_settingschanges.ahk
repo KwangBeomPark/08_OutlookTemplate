@@ -616,4 +616,129 @@ CaseL2ClassesShowNothing() {
 }
 T.Case("★ SettingsChanges · SettingsSnapshots 는 화면을 띄우지 않는다 (L2)", "CHG-06", CaseL2ClassesShowNothing)
 
+; ------------------------------------------------------------------------------
+; 통합문서의 마지막 저장이 적용됐는가 (WorkbookApplyState)
+; ------------------------------------------------------------------------------
+
+; 설정 폴더에 가짜 통합문서(아무 바이트)와 마지막 적용 기록을 둔다. 엑셀은 필요 없다 - 지문만 본다.
+WriteFakeWorkbook(dir, text) {
+    path := WorkbookService.PathFor(dir)
+    f := FileOpen(path, "w", "UTF-8-RAW")
+    f.Write(text)
+    f.Close()
+    return path
+}
+
+WriteApplied(dir, kind, sha) {
+    DirCreate(SettingsPublisher.StateDirFor(dir))
+    rec := Map()
+    rec["recordVersion"] := "1"
+    if (kind != "")
+        rec["source.kind"] := kind
+    if (sha != "")
+        rec["source.sha256"] := sha
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), rec)
+}
+
+class CountingHasher {
+    Calls := 0
+    Fail := false
+    Sha256(path) {
+        this.Calls++
+        if this.Fail
+            throw Error("hash failed")
+        return FileHasher.Sha256(path)
+    }
+}
+
+CaseApplyStateAppliedChangedUnknown() {
+    SettingsChanges.ClearMemory()
+    dir := NewDir()
+    hs := CountingHasher()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    ; 통합문서도 기록도 없다
+    T.Equal(ch.WorkbookApplyState(), "unknown", "아무것도 없는데 unknown 이 아닙니다")
+    wb := WriteFakeWorkbook(dir, "version one")
+    T.Equal(ch.WorkbookApplyState(), "unknown", "기록이 없는데 unknown 이 아닙니다")
+    ; 기록이 통합문서에서 온 것이 아니다
+    WriteApplied(dir, "snapshot", FileHasher.Sha256(wb))
+    T.Equal(ch.WorkbookApplyState(), "unknown", "스냅샷 기록인데 unknown 이 아닙니다")
+    ; 같은 지문 -> applied
+    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
+    T.Equal(ch.WorkbookApplyState(), "applied")
+    ; 지문이 비어 있는 기록
+    WriteApplied(dir, "workbook", "")
+    T.Equal(ch.WorkbookApplyState(), "unknown", "지문 없는 기록은 unknown 입니다")
+    ; 엑셀에서 고쳐 저장했다 (바이트가 달라진다) -> changed
+    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
+    WriteFakeWorkbook(dir, "version two, longer")
+    T.Equal(ch.WorkbookApplyState(), "changed", "★ 바이트가 바뀌었는데 changed 가 아닙니다")
+    ; 통합문서를 지웠다
+    FileDelete(wb)
+    T.Equal(ch.WorkbookApplyState(), "unknown", "통합문서가 없는데 unknown 이 아닙니다")
+}
+T.Case("★ 통합문서 적용 상태: applied · changed · unknown", "CHG-07", CaseApplyStateAppliedChangedUnknown)
+
+CaseApplyStatePendingAndErrors() {
+    SettingsChanges.ClearMemory()
+    dir := NewDir()
+    hs := CountingHasher()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    wb := WriteFakeWorkbook(dir, "abc")
+    WriteApplied(dir, "workbook", "0000")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+    ; pending 이 있으면 다른 것보다 먼저
+    pend := Map()
+    pend["operationId"] := "x"
+    SettingsPublisher()._WriteRecord(SettingsPublisher.PendingPathFor(dir), pend)
+    T.Equal(ch.WorkbookApplyState(), "pending", "★ 끝나지 않은 적용이 있는데 pending 이 아닙니다")
+    FileDelete(SettingsPublisher.PendingPathFor(dir))
+    ; 해시가 실패하면 던지지 않고 unknown (새 파일 - 기억에 없다)
+    SettingsChanges.ClearMemory()
+    hs.Fail := true
+    got := ""
+    T.NoThrow(() => (got := ch.WorkbookApplyState()), "해시 오류가 밖으로 나왔습니다")
+    T.Equal(got, "unknown", "★ 해시 오류인데 unknown 이 아닙니다")
+    ; 읽을 수 없는 기록 (빈 파일) -> unknown, 던지지 않는다
+    hs.Fail := false
+    f := FileOpen(SettingsPublisher.AppliedPathFor(dir), "w")
+    f.Close()
+    T.NoThrow(() => (got := ch.WorkbookApplyState()))
+    T.Equal(got, "unknown", "★ 못 읽는 기록인데 unknown 이 아닙니다")
+}
+T.Case("★ 끝나지 않은 적용은 pending, 읽기 · 해시 오류는 던지지 않고 unknown", "CHG-07", CaseApplyStatePendingAndErrors)
+
+CaseApplyStateCachesByPathSizeTime() {
+    SettingsChanges.ClearMemory()
+    dir := NewDir()
+    hs := CountingHasher()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    wb := WriteFakeWorkbook(dir, "cache me")
+    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
+    loop 3
+        T.Equal(ch.WorkbookApplyState(), "applied")
+    T.Equal(hs.Calls, 1, "★ 바뀌지 않은 파일을 매번 다시 해시합니다: " . hs.Calls)
+    WriteFakeWorkbook(dir, "cache me, now a different size")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+    T.Equal(hs.Calls, 2, "크기가 바뀐 파일은 다시 해시해야 합니다")
+}
+T.Case("바뀌지 않은 통합문서는 다시 해시하지 않는다", "CHG-07", CaseApplyStateCachesByPathSizeTime)
+
+CaseApplyStateSameReadCountsAsApplied() {
+    SettingsChanges.ClearMemory()
+    dir := NewDir()
+    hs := CountingHasher()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    wb := WriteFakeWorkbook(dir, "saved again without edits")
+    WriteApplied(dir, "workbook", "0000")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+    ; 읽어 봤더니 설정과 같았다 (발행 없음) - 더는 changed 로 말하지 않는다
+    ch.NoteWorkbookRead(wb, FileHasher.Sha256(wb))
+    T.Equal(ch.WorkbookApplyState(), "applied", "★ 변경 없이 읽어 온 통합문서를 계속 changed 라고 합니다")
+    ; 엑셀에서 또 고쳤다 -> 다시 changed
+    WriteFakeWorkbook(dir, "saved again, edited this time")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+}
+T.Case("변경 없이 읽어 온 통합문서는 applied 로 본다", "CHG-07", CaseApplyStateSameReadCountsAsApplied)
+
 ExitApp T.Summary()

@@ -244,10 +244,15 @@ class SettingsWindow {
 
     ;   emptyBodies : 보이는 글자가 없는 본문의 수. 오류가 아니라 **경고**다 - 전달은 동작하되
     ;                 붙여넣을 글이 없다.
-    static StatusLine(res, emptyBodies := 0, useLang := 0) {
+    static StatusLine(res, emptyBodies := 0, useLang := 0, applyState := "") {
         if (!IsObject(res))
             return ""
         tr := SettingsWindow.PickLang(useLang)
+        ; 통합문서의 마지막 저장이 적용됐는가 - changed · pending 일 때만 윗줄을 더한다 (applied · unknown 은 말이 없다)
+        if (applyState = "changed")
+            return tr.Tr("settings.statusWbChanged", tr.Tr("settings.btnImportExcel")) . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
+        if (applyState = "pending")
+            return tr.Tr("settings.statusWbPending") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         btnCheck := tr.Tr("settings.btnValidate")
         ; ★ 이 창에는 [저장] 이 없다 (1.3.0). 그래서 "저장할 수 있다/없다" 고 말하지
         ;   않는다 - 누를 데가 없는 버튼을 가리키게 된다. 지금 돌고 있는 설정의 상태와
@@ -297,6 +302,7 @@ class SettingsWindow {
     _workbook := ""           ; 시험이 끼워 넣는 통합문서 서비스 (안 주면 진짜 WorkbookService)
 
     _gui := ""
+    _onActivate := ""    ; WM_ACTIVATE 수신자 (Destroy 에서 뗀다)
     _tab := ""
     _ddLevel := ""
     _lvMenu := ""
@@ -373,6 +379,7 @@ class SettingsWindow {
                     this._gui.Show()
                     WinActivate("ahk_id " . this._gui.Hwnd)
                 }
+                try this.RefreshStatus()
                 this._GoToTab(tabIndex)
                 return
             }
@@ -389,8 +396,23 @@ class SettingsWindow {
         this._Build()
         this.RefreshAll()
         this._GoToTab(tabIndex)
+        ; 엑셀에서 저장하고 돌아오면 (이 창이 다시 활성이 되면) 통합문서 적용 상태를 다시 본다.
+        this._onActivate := ObjBindMethod(this, "_OnActivateMsg")
+        OnMessage(0x0006, this._onActivate)    ; WM_ACTIVATE
         if display
             this._gui.Show()
+    }
+
+    ; WM_ACTIVATE: 이 창이 활성이 될 때만. 해시는 바로 하지 않고 메시지 처리를 벗어난 뒤에 한다.
+    _OnActivateMsg(wParam, lParam, msg, hwnd) {
+        if (this._gui = "" || hwnd != this._gui.Hwnd || (wParam & 0xFFFF) = 0)
+            return
+        SetTimer(ObjBindMethod(this, "_RefreshStatusLater"), -10)
+    }
+
+    _RefreshStatusLater() {
+        if (this._gui != "")
+            try this.RefreshStatus()
     }
 
     ; 0 이하면 지금 탭을 그대로 둔다.
@@ -402,6 +424,10 @@ class SettingsWindow {
 
     ; 묻지 않고 닫는다 (테스트와 비상 종료용). 저장하지 않은 변경은 버린다.
     Destroy() {
+        if IsObject(this._onActivate) {
+            try OnMessage(0x0006, this._onActivate, 0)
+            this._onActivate := ""
+        }
         try this._gui.Destroy()
         this._gui := ""
         this._ses := ""
@@ -444,7 +470,8 @@ class SettingsWindow {
 
         this._tab.UseTab()
         ; 상태 글은 en · pl 에서 두 줄이 될 수 있다 - 세로 가운데 맞춤(+0x200)을 쓰지 않는다.
-        this._status := g.Add("Text", "x22 y661 w556 h30", "")
+        ; (윗줄에 통합문서 적용 상태가 붙으면 세 줄까지 간다)
+        this._status := g.Add("Text", "x22 y661 w556 h44", "")
 
         ; ★★ 아래 줄이 이 판의 전부다.
         ;
@@ -1196,7 +1223,8 @@ class SettingsWindow {
     RefreshStatus() {
         txt := ""
         try {
-            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang)
+            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang
+                , this._Changes().WorkbookApplyState())
         } catch as err {
             txt := this._lang.Tr("settings.statusCheckError", this._lang.ErrText(err))
         }
@@ -1905,6 +1933,8 @@ class SettingsWindow {
         if plan.Same {
             ; 표는 그대로여도 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
             if (plan.ToCreate.Length = 0) {
+                this._Changes().NoteWorkbookRead(plan.Path, plan.Fingerprint)
+                try this.RefreshStatus()
                 this._Note(this._lang.Tr("settings.same"))
                 return
             }
