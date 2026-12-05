@@ -417,4 +417,40 @@ T.Case("언어를 주면 요약 · 줄이 그 언어로 나온다", "DIFF-10", (
     T.Contains(res.Lines[1], "[Rows that will be removed]")
 ))
 
+; ------------------------------------------------------------------------------
+; 같은 키가 여러 번 나올 때 붙이는 "몇 번째" 가 진짜 키와 겹치지 않는다
+; ------------------------------------------------------------------------------
+CaseDuplicateKeySuffixDoesNotCollideGroups() {
+    mk := (name) => [Fx.Rcpt("Review", "a@corp.example", "off", "0")
+        , Fx.Rcpt("Review", "a@corp.example", name, "1")
+        , Fx.Rcpt("Review", "a@corp.example #2", "real")]
+    a := Fx.StandardParts()
+    b := Fx.StandardParts()
+    a.Groups := mk("before")
+    b.Groups := mk("after")
+    res := TableDiff.Compare(a, b)
+    T.True(res.HasChanges, "★ 키가 겹쳐 진짜 변경이 사라졌습니다")
+    T.Equal(res.Changed.Length, 1, "바뀐 행은 하나입니다")
+    T.False(InStr(res.Summary . "`n" . T.Join(res.Lines, "`n"), Chr(31)) > 0, "화면 글에 내부 키가 나왔습니다")
+    same := TableDiff.Compare(a, a)
+    T.False(same.HasChanges, "같은 표인데 변경이 있다고 합니다")
+}
+T.Case("★ 수신자: 중복 키의 순번이 진짜 키와 겹쳐 변경을 지우지 않는다", "DIFF-01", CaseDuplicateKeySuffixDoesNotCollideGroups)
+
+CaseDuplicateKeySuffixDoesNotCollideMenus() {
+    mk := (to) => [Fx.Item("1", "Request A", "Review", "EmailTo1")
+        , Fx.Item("1", "Request A", "Review", to)
+        , Fx.Item("1", "Request A", "Review #2", "EmailTo1")]
+    a := Fx.StandardParts()
+    b := Fx.StandardParts()
+    a.Menus := mk("EmailTo1")
+    b.Menus := mk("EmailTo2")
+    res := TableDiff.Compare(a, b)
+    T.True(res.HasChanges, "★ 키가 겹쳐 진짜 변경이 사라졌습니다")
+    T.Equal(res.Changed.Length, 1)
+    T.False(InStr(res.Summary . "`n" . T.Join(res.Lines, "`n"), Chr(31)) > 0, "화면 글에 내부 키가 나왔습니다")
+    T.False(TableDiff.Compare(a, a).HasChanges)
+}
+T.Case("★ 메뉴: 중복 키의 순번이 진짜 키와 겹쳐 변경을 지우지 않는다", "DIFF-01", CaseDuplicateKeySuffixDoesNotCollideMenus)
+
 ExitApp T.Summary()

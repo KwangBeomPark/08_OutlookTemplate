@@ -1822,6 +1822,12 @@ CaseStatusLineWorkbookApplyState() {
     T.Equal(got, "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [엑셀에서 읽어오기] 을 누르세요.`n" . base)
     T.Contains(SettingsWindow.StatusLine(ok, 0, Lang("en"), "changed"), "[Import from Excel]")
     T.Contains(SettingsWindow.StatusLine(ok, 0, 0, "pending"), "끝나지 않은")
+    ; 백업으로 되돌린 뒤: 그 사실과 "읽어오면 되돌리기 전 내용" 만 말한다 - 읽어오라고 시키지 않는다
+    rs := SettingsWindow.StatusLine(ok, 0, 0, "restored")
+    T.Contains(rs, "자동 백업으로 되돌린")
+    T.Contains(rs, "되돌리기 전")
+    T.False(InStr(rs, "[엑셀에서 읽어오기]") > 0, "★ 되돌린 뒤인데 읽어오라고 시킵니다")
+    T.False(InStr(SettingsWindow.StatusLine(ok, 0, Lang("en"), "restored"), "[Import") > 0)
 }
 T.Case("상태 줄: 통합문서에 읽어오지 않은 변경이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLineWorkbookApplyState)
 
@@ -1835,9 +1841,11 @@ CaseStatusLabelFitsLongestCombination() {
         mw._status.GetPos(&px, &py, &pw, &ph)
         T.True(py >= 650, "상태 줄이 탭(y650) 위로 올라갔습니다: y" . py)
         for code in ["ko", "en", "pl"] {
-            txt := SettingsWindow.StatusLine(res, 3, Lang(code), "changed")
-            need := MeasureTextHeight(txt, "s9", pw)
-            T.True(need <= ph, code . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
+            for st in ["changed", "restored", "pending"] {
+                txt := SettingsWindow.StatusLine(res, 3, Lang(code), st)
+                need := MeasureTextHeight(txt, "s9", pw)
+                T.True(need <= ph, code . "/" . st . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
+            }
         }
     } finally {
         mw.Destroy()
@@ -1881,6 +1889,43 @@ CaseActivateMessageRefreshesStatus() {
     }
 }
 T.Case("★ WM_ACTIVATE 로 상태 줄이 새로 고쳐지고, 닫은 뒤에는 수신자가 없다", "MGR-40", CaseActivateMessageRefreshesStatus)
+
+CaseActivateSchedulesSecondCheck() {
+    dir := NewDataDir()
+    wbPath := WorkbookService.PathFor(dir)
+    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
+    DirCreate(SettingsPublisher.StateDirFor(dir))
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("source.kind", "workbook"
+        , "source.sha256", FileHasher.Sha256(wbPath)))
+    mw := OpenWindow(dir)
+    prevHidden := A_DetectHiddenWindows
+    DetectHiddenWindows(true)
+    try {
+        T.False(mw._laterArmed)
+        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
+        T.True(mw._laterArmed, "★ 2 초 뒤 두 번째 확인이 예약되지 않았습니다")
+        ; 첫 확인 뒤(엑셀이 아직 저장 중이었다고 보고) 파일이 바뀐다 - 두 번째 확인이 잡는다
+        Sleep(300)
+        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0)
+        FileAppend(" saved late", wbPath, "UTF-8-RAW")
+        deadline := A_TickCount + 4000
+        while (A_TickCount < deadline && !InStr(mw.StatusText, "읽어오지 않은 변경"))
+            Sleep(50)
+        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 두 번째 확인이 늦은 저장을 잡지 못했습니다")
+        T.False(mw._laterArmed, "두 번째 확인이 끝났는데 예약 표시가 남았습니다")
+        ; 예약만 해 두고 닫으면 타이머가 꺼진다 (닫힌 창에 오류 없음)
+        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
+        T.True(mw._laterArmed)
+        mw.Destroy()
+        T.False(mw._laterArmed, "★ 닫았는데 타이머 표시가 남았습니다")
+        Sleep(2400)
+        T.Equal(mw._tLater, "", "타이머 개체가 남았습니다")
+    } finally {
+        DetectHiddenWindows(prevHidden)
+        mw.Destroy()
+    }
+}
+T.Case("★ 활성이 되면 2 초 뒤 두 번째 확인을 예약하고, 닫으면 끈다", "MGR-40", CaseActivateSchedulesSecondCheck)
 
 CaseWindowShowsWorkbookChanged() {
     dir := NewDataDir()
@@ -3077,6 +3122,79 @@ CaseRealDialogsAnswerNoOnEscAndX() {
     }
 }
 T.Case("★★ 진짜 질문 창: Esc · X 는 [아니오]/취소, Enter 는 기본 단추 (YesNo · LongConfirm · Pick)", "MGR-53", CaseRealDialogsAnswerNoOnEscAndX)
+
+; 창이 뜨면 단추(Button) 컨트롤의 글자와 크기를 기록하고 닫는다.
+InspectButtons(title, found) {
+    state := { Done: false }
+    act := () => InspectButtonsOnce(title, found, state)
+    SetTimer(act, 100)
+    SetTimer(() => (state.Done ? 0 : (SetTimer(act, 0), state.Done := true, DialogForceClose(title))), -10000)
+}
+InspectButtonsOnce(title, found, state) {
+    if state.Done
+        return
+    hwnd := WinExist(title)
+    if !hwnd
+        return
+    state.Done := true
+    SetTimer(, 0)
+    cw := 0, ch := 0
+    rc := Buffer(16, 0)
+    DllCall("GetClientRect", "ptr", hwnd, "ptr", rc)
+    cw := NumGet(rc, 8, "int")
+    found.ClientW := cw
+    for ctl in WinGetControls("ahk_id " . hwnd) {
+        if !InStr(ctl, "Button")
+            continue
+        x := 0, y := 0, w := 0, h := 0
+        ControlGetPos(&x, &y, &w, &h, ctl, "ahk_id " . hwnd)
+        found.Buttons.Push({ Text: ControlGetText(ctl, "ahk_id " . hwnd), X: x, W: w })
+    }
+    WinClose("ahk_id " . hwnd)
+}
+
+CaseDialogButtonsFitTheirLabels() {
+    owner := Gui(, "QZ-OWNER2")
+    owner.Show("w300 h200 NoActivate")
+    try {
+        for code in ["ko", "en", "pl"] {
+            tr := Lang(code)
+            ; AskDialog.Show: 속도 설정 질문 · 예/아니요 · 닫기 확인(예/아니요/취소)
+            for set in [[tr.Tr("root.btnTimingSettings"), tr.Tr("settings.btnClose")]
+                , AskDialog.YesNoLabels(tr), [tr.Tr("settings.btnYes"), tr.Tr("settings.btnNo"), tr.Tr("settings.btnCancel")]] {
+                title := "QZ-BTN-" . code . "-" . set.Length . "-" . StrLen(set[1])
+                found := { Buttons: [], ClientW: 0 }
+                InspectButtons(title, found)
+                AskDialog.Show("본문", title, set, 1, set.Length, owner.Hwnd)
+                T.Equal(found.Buttons.Length, set.Length, code . ": 단추 수 " . title)
+                for b in found.Buttons {
+                    need := MeasureTextWidth(b.Text) + 12
+                    T.True(b.W >= need, "★ " . code . " [" . b.Text . "] 단추(" . b.W . "px)에 글자(" . need . "px)가 안 들어갑니다")
+                    T.True(b.X >= 0 && b.X + b.W <= found.ClientW, code . " [" . b.Text . "] 단추가 창 밖입니다")
+                }
+            }
+            ; 긴 확인 창 · 목록 고르기
+            found := { Buttons: [], ClientW: 0 }
+            InspectButtons("QZ-LCB-" . code, found)
+            AskDialog.LongConfirm(owner, "QZ-LCB-" . code, "x", tr.Tr("settings.askYes"), tr.Tr("settings.askNo"))
+            for b in found.Buttons
+                T.True(b.W >= MeasureTextWidth(b.Text) + 12, "★ " . code . " 긴 확인 [" . b.Text . "] 단추가 좁습니다")
+            found := { Buttons: [], ClientW: 0 }
+            InspectButtons("QZ-PKB-" . code, found)
+            AskDialog.Pick(owner, "QZ-PKB-" . code, "안내", ["a", "b"], 1, tr.Tr("settings.btnOk"), tr.Tr("settings.btnCancel"))
+            for b in found.Buttons
+                T.True(b.W >= MeasureTextWidth(b.Text) + 12 && b.X + b.W <= found.ClientW, "★ " . code . " 고르기 [" . b.Text . "] 단추가 좁습니다")
+            found := { Buttons: [], ClientW: 0 }
+            InspectButtons("QZ-ROB-" . code, found)
+            AskDialog.ReadOnly(owner, "QZ-ROB-" . code, "x", tr.Tr("settings.btnClose"))
+            for b in found.Buttons
+                T.True(b.W >= MeasureTextWidth(b.Text) + 12, "★ " . code . " 읽기 전용 [" . b.Text . "] 단추가 좁습니다")
+        }
+    } finally {
+        owner.Destroy()
+    }
+}
+T.Case("★ 질문 창 단추가 ko · en · pl 글자에 맞는다 (속도 설정 · 예/아니요 · 긴 확인 · 고르기 · 읽기 전용)", "MGR-53", CaseDialogButtonsFitTheirLabels)
 
 CloseOpenWindows()
 ExitApp T.Summary()

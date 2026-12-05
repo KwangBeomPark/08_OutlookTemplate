@@ -42,13 +42,15 @@ class SettingsChanges {
     ; 통합문서의 마지막 저장이 적용됐는가 (읽기만 한다 - 화면 없음, 던지지 않음)
     ; ==========================================================================
 
-    ; "pending" | "changed" | "applied" | "unknown"
+    ; "pending" | "restored" | "changed" | "applied" | "unknown"
+    ;   restored: 마지막 적용이 자동 백업으로 되돌린 것이고 통합문서가 있다 (통합문서는 되돌리기 전 내용이다)
     ;   pending : 하던 적용이 남아 있다
     ;   changed : 통합문서가 있고, 마지막 적용 기록이 통합문서에서 온 것이며, 지금 파일의 SHA-256 이 다르다
     ;   applied : 같다
     ;   unknown : 통합문서 · 기록이 없거나, 마지막 기록이 통합문서에서 온 것이 아니거나, 읽기 · 해시가 실패했다
-    ; ★ 파일은 매번 해시한다 (통합문서는 작다). 크기 + 수정 시각(1초 단위)으로 기억하면, 같은 초에 같은 크기로
-    ;   바꿔치기한 파일을 놓친다.
+    ; ★ 해시는 (경로, 크기, 마지막 쓴 시각 FILETIME - 100 ns 단위) 이 바뀔 때만 다시 한다. 창이 활성이 될 때마다
+    ;   느린 · 네트워크 드라이브의 파일을 읽느라 멈추지 않게. (FileGetTime 은 초 단위라 같은 초에 같은 크기로
+    ;   바꿔치기한 파일을 놓친다 - 그래서 쓰지 않는다.)
     ; ★ 변경 없이 읽어온 통합문서(plan.Same)는 NoteWorkbookRead 가 적용 기록의 지문을 갱신해 둔다 -
     ;   엑셀이 내용은 같고 바이트만 바꿔 저장해도, 다시 시작한 뒤에도 changed 로 말하지 않게.
     WorkbookApplyState() {
@@ -58,12 +60,15 @@ class SettingsChanges {
             path := this.WorkbookPath()
             if (path = "" || !CsvStore.IsRegularFile(path))
                 return "unknown"
-            sha := Trim(String(this._hasher.Sha256(path)))
+            sha := this._CachedSha(path)
             if (sha = "")
                 return "unknown"
             rec := SettingsPublisher({ Lang: this._lang }).ReadApplied(this._dataDir)
             if !IsObject(rec)
                 return "unknown"
+            ; 자동 백업으로 되돌린 뒤: 통합문서는 되돌리기 전의 내용 그대로라 지금 설정과 다르다
+            if (rec.Has("source.kind") && rec["source.kind"] = "snapshot")
+                return "restored"
             if !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
                 return "unknown"
             if !(rec.Has("source.sha256") && Trim(rec["source.sha256"]) != "")
@@ -72,6 +77,34 @@ class SettingsChanges {
         } catch {
             return "unknown"
         }
+    }
+
+    static _hashCache := Map()     ; 경로 -> { Stamp, Sha }
+
+    ; "크기|마지막 쓴 시각(FILETIME)". 못 구하면 "".
+    static StampOf(path) {
+        buf := Buffer(36, 0)       ; WIN32_FILE_ATTRIBUTE_DATA
+        if !DllCall("GetFileAttributesExW", "wstr", path, "int", 0, "ptr", buf, "int")
+            return ""
+        return (NumGet(buf, 32, "uint") + (NumGet(buf, 28, "uint") << 32)) . "|" . NumGet(buf, 20, "int64")
+    }
+
+    _CachedSha(path) {
+        stamp := SettingsChanges.StampOf(path)
+        cache := SettingsChanges._hashCache
+        if (stamp != "" && cache.Has(path) && cache[path].Stamp = stamp)
+            return cache[path].Sha
+        sha := ""
+        try sha := Trim(String(this._hasher.Sha256(path)))
+        if (sha = "" || stamp = "")
+            return sha
+        cache[path] := { Stamp: stamp, Sha: sha }
+        return sha
+    }
+
+    ; 시험용: 해시 기억을 비운다.
+    static ClearMemory() {
+        SettingsChanges._hashCache := Map()
     }
 
     ; 통합문서를 읽어 봤더니 지금 설정과 같았다 - 마지막 적용 기록(통합문서에서 온 것)의 지문을 이 파일의 것으로

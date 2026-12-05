@@ -84,6 +84,8 @@ class SettingsPublisher {
             ? String(opts.AppVersion) : ""
         ; 화면 언어 (Lang). 안 주면 한국어다 - Problem 글이 이 언어로 나온다.
         this._lang := (IsObject(opts) && opts.HasProp("Lang")) ? opts.Lang : Lang("ko")
+        ; 시험이 읽기와 쓰기 사이에 끼어드는 자리 (MarkWorkbookChecked)
+        this._beforeMarkWrite := (IsObject(opts) && opts.HasProp("BeforeMarkWrite")) ? opts.BeforeMarkWrite : ""
     }
 
     ; ------------------------------------------------------------------------------
@@ -241,8 +243,31 @@ class SettingsPublisher {
         }
         if !IsObject(rec) || !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
             return { Ok: false, Problem: "" }
+        ; 읽은 기록의 사본 (아래에서 "그 사이 바뀌지 않았는가" 를 본다)
+        before := Map()
+        before.CaseSense := "Off"
+        for k, v in rec
+            before[k] := v
         rec["source.sha256"] := sha
         rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
+        ; ★ 쓰기 직전에 다시 읽는다. 그 사이 다른 적용이 applied 를 새로 썼다면(operationId · 표 지문이 다르다)
+        ;   그 기록을 우리가 읽은 옛 기록으로 덮어쓰면 안 된다 - 아무것도 하지 않는다.
+        if HasMethod(this._beforeMarkWrite)
+            this._beforeMarkWrite.Call()
+        if SettingsPublisher.HasPending(base)
+            return { Ok: false, Problem: "" }
+        now := ""
+        try {
+            now := this.ReadApplied(base)
+        } catch {
+            return { Ok: false, Problem: "" }
+        }
+        if !IsObject(now) || now.Count != before.Count
+            return { Ok: false, Problem: "" }
+        for k, v in before {
+            if !now.Has(k) || now[k] != v
+                return { Ok: false, Problem: "" }
+        }
         try {
             this._WriteRecord(SettingsPublisher.AppliedPathFor(base), rec)
         } catch as err {

@@ -661,7 +661,10 @@ CaseApplyStateAppliedChangedUnknown() {
     T.Equal(ch.WorkbookApplyState(), "unknown", "기록이 없는데 unknown 이 아닙니다")
     ; 기록이 통합문서에서 온 것이 아니다
     WriteApplied(dir, "snapshot", FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "unknown", "스냅샷 기록인데 unknown 이 아닙니다")
+    T.Equal(ch.WorkbookApplyState(), "restored", "백업으로 되돌린 기록인데 restored 가 아닙니다")
+    ; 통합문서에서도 백업에서도 오지 않은 기록은 말할 것이 없다
+    WriteApplied(dir, "other", FileHasher.Sha256(wb))
+    T.Equal(ch.WorkbookApplyState(), "unknown", "알 수 없는 출처인데 unknown 이 아닙니다")
     ; 같은 지문 -> applied
     WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
     T.Equal(ch.WorkbookApplyState(), "applied")
@@ -692,6 +695,7 @@ CaseApplyStatePendingAndErrors() {
     T.Equal(ch.WorkbookApplyState(), "pending", "★ 끝나지 않은 적용이 있는데 pending 이 아닙니다")
     FileDelete(SettingsPublisher.PendingPathFor(dir))
     ; 해시가 실패하면 던지지 않고 unknown (새 파일 - 기억에 없다)
+    WriteFakeWorkbook(dir, "abc, but changed so nothing is cached for it")
     hs.Fail := true
     got := ""
     T.NoThrow(() => (got := ch.WorkbookApplyState()), "해시 오류가 밖으로 나왔습니다")
@@ -761,5 +765,62 @@ CaseSameReadLeavesOtherRecordsAlone() {
     T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) = "", "없던 기록을 만들었습니다")
 }
 T.Case("변경 없음 기록은 통합문서 기록에만, pending 이 없을 때만 고친다", "CHG-07", CaseSameReadLeavesOtherRecordsAlone)
+
+CaseApplyStateCachesByPathSizeFileTime() {
+    dir := NewDir()
+    hs := CountingHasher()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
+    wb := WriteFakeWorkbook(dir, "cache me")
+    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
+    loop 3
+        T.Equal(ch.WorkbookApplyState(), "applied")
+    T.Equal(hs.Calls, 1, "★ 바뀌지 않은 파일을 매번 다시 해시합니다: " . hs.Calls)
+    WriteFakeWorkbook(dir, "cache me, now a different size")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+    T.Equal(hs.Calls, 2, "크기가 바뀐 파일은 다시 해시해야 합니다")
+    ; 같은 크기로 바꿔치기하고 초 단위 수정 시각을 되돌려도 FILETIME(100 ns)이 달라 다시 해시한다
+    stamp := FileGetTime(wb, "M")
+    WriteFakeWorkbook(dir, "cache me, now a DIFFERENT size")
+    FileSetTime(stamp, wb, "M")
+    ch.WorkbookApplyState()
+    T.Equal(hs.Calls, 3, "★ 같은 크기 · 같은 초의 교체에 기억을 썼습니다")
+}
+T.Case("★ 바뀌지 않은 통합문서는 다시 해시하지 않는다 (경로 · 크기 · FILETIME)", "CHG-07", CaseApplyStateCachesByPathSizeFileTime)
+
+CaseApplyStateRestoredAfterBackupRestore() {
+    dir := NewDir()
+    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
+    ; 통합문서가 없으면 말할 것이 없다
+    WriteApplied(dir, "snapshot", "")
+    T.Equal(ch.WorkbookApplyState(), "unknown")
+    WriteFakeWorkbook(dir, "workbook from before the restore")
+    T.Equal(ch.WorkbookApplyState(), "restored", "★ 백업 복원 뒤인데 restored 가 아닙니다")
+    ; 통합문서를 읽어 오면(기록이 workbook 이 된다) restored 가 아니다
+    WriteApplied(dir, "workbook", "0000")
+    T.Equal(ch.WorkbookApplyState(), "changed")
+}
+T.Case("★ 자동 백업으로 되돌린 뒤에는 restored", "CHG-07", CaseApplyStateRestoredAfterBackupRestore)
+
+CaseMarkCheckedRefusesWhenRecordReplaced() {
+    dir := NewDir()
+    wb := WriteFakeWorkbook(dir, "x")
+    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("operationId", "op-1"
+        , "source.kind", "workbook", "source.sha256", "0000", "table.1.sha256", "AAAA"))
+    ; 읽은 뒤 쓰기 전에 다른 적용이 applied 를 새로 썼다
+    swap := () => SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("operationId", "op-2"
+        , "source.kind", "workbook", "source.sha256", "1111", "table.1.sha256", "BBBB"))
+    pub := SettingsPublisher({ BeforeMarkWrite: swap })
+    res := pub.MarkWorkbookChecked(dir, "ABCD")
+    T.False(res.Ok, "★ 그 사이 바뀐 기록을 덮어썼습니다")
+    rec := SettingsPublisher().ReadApplied(dir)
+    T.Equal(rec["operationId"], "op-2")
+    T.Equal(rec["source.sha256"], "1111", "새 기록의 지문이 바뀌었습니다")
+    T.False(rec.Has("source.checkedAtUtc"), "새 기록에 확인 시각을 적었습니다")
+    ; 바뀌지 않았으면 쓴다
+    res := SettingsPublisher().MarkWorkbookChecked(dir, "ABCD")
+    T.True(res.Ok)
+    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "ABCD")
+}
+T.Case("★ 확인 기록은 읽은 뒤 applied 가 바뀌었으면 쓰지 않는다", "CHG-07", CaseMarkCheckedRefusesWhenRecordReplaced)
 
 ExitApp T.Summary()

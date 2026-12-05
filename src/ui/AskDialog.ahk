@@ -25,6 +25,25 @@ class AskDialog {
         return [useLang.Tr("settings.btnYes"), useLang.Tr("settings.btnNo")]
     }
 
+    ; 단추 글자 폭에 맞춘 단추 너비들 (최소 100). g 는 글꼴을 이미 정한 Gui.
+    static ButtonWidths(g, labels, minW := 100) {
+        ; (컨트롤은 지울 수 없으므로 글자만 재는 숨긴 Gui 를 따로 쓴다)
+        m := Gui("-Caption")
+        m.SetFont("s9", "Segoe UI")
+        out := []
+        try {
+            for lab in labels {
+                t := m.Add("Text", "x0 y0", lab)
+                px := 0, py := 0, pw := 0, ph := 0
+                t.GetPos(&px, &py, &pw, &ph)
+                out.Push(Max(minW, pw + 28))
+            }
+        } finally {
+            m.Destroy()
+        }
+        return out
+    }
+
     ; 누른 단추의 번호(1부터). Esc · X 면 cancelIdx.
     ;   ownerHwnd: 위치 · 앞뒤 순서의 기준 창. 0 이면 앞에 있는 이 앱의 창 (없으면 주인 없음).
     static Show(text, title, labels, defaultIdx := 1, cancelIdx := 0, ownerHwnd := 0) {
@@ -35,22 +54,28 @@ class AskDialog {
         g.SetFont("s9", "Segoe UI")
         ; 높이를 주지 않으면 줄바꿈만큼 자란다. ★ 0x80 = SS_NOPREFIX: 없으면 & 가 단축키 표시로 먹혀
         ;   "a && b" 가 "a & b" 로 보인다 - 실행할 명령을 다르게 보이고 승인받게 된다.
-        tc := g.Add("Text", "x20 y16 w460 +0x80", text)
+        ; 단추는 글자 폭에 맞춘다 (최소 100, 양옆 여백 포함). 줄이 460 보다 넓어지면 창도 넓힌다.
+        widths := AskDialog.ButtonWidths(g, labels)
+        total := (labels.Length - 1) * 8
+        for w in widths
+            total += w
+        textW := Max(460, total)
+        tc := g.Add("Text", "x20 y16 w" . textW . " +0x80", text)
         px := 0, py := 0, pw := 0, ph := 0
         tc.GetPos(&px, &py, &pw, &ph)
         ; GetPos · 칸 크기는 GUI 단위(배율 적용 전)이고 A_ScreenHeight 는 픽셀이다 - 단위로 바꿔 비교한다.
         maxH := Floor(A_ScreenHeight / 2 * 96 / A_ScreenDPI)
         if (ph > maxH) {
             tc.Visible := false
-            g.Add("Edit", "x20 y16 w460 h" . maxH . " ReadOnly VScroll -WantReturn", text)
+            g.Add("Edit", "x20 y16 w" . textW . " h" . maxH . " ReadOnly VScroll -WantReturn", text)
             ph := maxH
         }
         by := 16 + ph + 20
-        bw := 100
-        total := labels.Length * bw + (labels.Length - 1) * 8
         btns := []
+        bx := 20 + textW - total
         for n, lab in labels {
-            opt := "x" . (480 - total + (n - 1) * (bw + 8)) . " y" . by . " w" . bw . " h30"
+            opt := "x" . bx . " y" . by . " w" . widths[n] . " h30"
+            bx += widths[n] + 8
             if (n = defaultIdx)
                 opt .= " +Default"
             btn := g.Add("Button", opt, lab)
@@ -65,7 +90,7 @@ class AskDialog {
         ;   [아니요] 로 끝나 버린다 (창을 되살려 [예] 를 눌러도 아무 일이 없다). 숨은 창도 보며 기다린다.
         prevHidden := A_DetectHiddenWindows
         try {
-            g.Show("w500 h" . (by + 50))
+            g.Show("w" . (textW + 40) . " h" . (by + 50))
             try btns[defaultIdx].Focus()
             DetectHiddenWindows(true)
             WinWaitClose("ahk_id " . dlgHwnd)
@@ -125,8 +150,11 @@ class AskDialog {
         g.SetFont("s9", "Consolas")
         g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
         g.SetFont("s9", "Segoe UI")
-        ok := g.Add("Button", "x" . (w - 228) . " y" . (h + 22) . " w130 h30", yesLabel)
-        no := g.Add("Button", "x" . (w - 88) . " y" . (h + 22) . " w100 h30 +Default", noLabel)
+        ; 단추는 글자 폭에 맞춘다 (최소 130 · 100). 오른쪽 끝(글 칸의 오른쪽)에 붙인다.
+        bw := [AskDialog.ButtonWidths(g, [yesLabel], 130)[1], AskDialog.ButtonWidths(g, [noLabel], 100)[1]]
+        noX := w + 12 - bw[2]
+        ok := g.Add("Button", "x" . (noX - 8 - bw[1]) . " y" . (h + 22) . " w" . bw[1] . " h30", yesLabel)
+        no := g.Add("Button", "x" . noX . " y" . (h + 22) . " w" . bw[2] . " h30 +Default", noLabel)
         ok.OnEvent("Click", (*) => (answer := true, g.Destroy()))
         no.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
@@ -146,7 +174,9 @@ class AskDialog {
         g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox", title)
         g.SetFont("s9", "Consolas")
         g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
-        btn := g.Add("Button", "x652 y442 w80 h28 +Default", closeLabel)
+        g.SetFont("s9", "Segoe UI")
+        cw := AskDialog.ButtonWidths(g, [closeLabel], 80)[1]
+        btn := g.Add("Button", "x" . (732 - cw) . " y442 w" . cw . " h28 +Default", closeLabel)
         btn.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
@@ -175,8 +205,9 @@ class AskDialog {
         dd := g.Add("DropDownList", "x20 y" . y . " w" . (width - 40), items)
         dd.Value := items.Has(preselect) ? preselect : (items.Length > 0 ? 1 : 0)
         y += 28 + 4 + 6
-        btnOk := g.Add("Button", "x" . (width - 190) . " y" . y . " w80 h28 +Default", okLabel)
-        btnCancel := g.Add("Button", "x" . (width - 100) . " y" . y . " w80 h28", cancelLabel)
+        bw := [AskDialog.ButtonWidths(g, [okLabel], 80)[1], AskDialog.ButtonWidths(g, [cancelLabel], 80)[1]]
+        btnOk := g.Add("Button", "x" . (width - 20 - bw[2] - 10 - bw[1]) . " y" . y . " w" . bw[1] . " h28 +Default", okLabel)
+        btnCancel := g.Add("Button", "x" . (width - 20 - bw[2]) . " y" . y . " w" . bw[2] . " h28", cancelLabel)
         btnOk.OnEvent("Click", (*) => (picked := dd.Value, g.Destroy()))
         btnCancel.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())

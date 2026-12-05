@@ -251,6 +251,8 @@ class SettingsWindow {
         ; 통합문서의 마지막 저장이 적용됐는가 - changed · pending 일 때만 윗줄을 더한다 (applied · unknown 은 말이 없다)
         if (applyState = "changed")
             return tr.Tr("settings.statusWbChanged", tr.Tr("settings.btnImportExcel")) . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
+        if (applyState = "restored")
+            return tr.Tr("settings.statusWbRestored") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         if (applyState = "pending")
             return tr.Tr("settings.statusWbPending") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         btnCheck := tr.Tr("settings.btnValidate")
@@ -303,6 +305,9 @@ class SettingsWindow {
 
     _gui := ""
     _onActivate := ""    ; WM_ACTIVATE 수신자 (Destroy 에서 뗀다)
+    _tSoon := ""         ; 활성이 된 직후의 새로 고침 타이머
+    _tLater := ""        ; 2 초 뒤의 새로 고침 타이머 (Destroy 에서 끈다)
+    _laterArmed := false
     _tab := ""
     _ddLevel := ""
     _lvMenu := ""
@@ -398,6 +403,8 @@ class SettingsWindow {
         this._GoToTab(tabIndex)
         ; 엑셀에서 저장하고 돌아오면 (이 창이 다시 활성이 되면) 통합문서 적용 상태를 다시 본다.
         this._onActivate := ObjBindMethod(this, "_OnActivateMsg")
+        this._tSoon := ObjBindMethod(this, "_RefreshStatusSoon")
+        this._tLater := ObjBindMethod(this, "_RefreshStatusLater")
         OnMessage(0x0006, this._onActivate)    ; WM_ACTIVATE
         if display
             this._gui.Show()
@@ -407,10 +414,19 @@ class SettingsWindow {
     _OnActivateMsg(wParam, lParam, msg, hwnd) {
         if (this._gui = "" || hwnd != this._gui.Hwnd || (wParam & 0xFFFF) = 0)
             return
-        SetTimer(ObjBindMethod(this, "_RefreshStatusLater"), -10)
+        ; 한 번은 바로, 한 번은 2 초 뒤에: 엑셀이 저장하는 중(임시 파일 -> 이름 바꾸기)에 첫 확인이 걸릴 수 있다.
+        SetTimer(this._tSoon, -10)
+        SetTimer(this._tLater, -2000)
+        this._laterArmed := true
+    }
+
+    _RefreshStatusSoon() {
+        if (this._gui != "")
+            try this.RefreshStatus()
     }
 
     _RefreshStatusLater() {
+        this._laterArmed := false
         if (this._gui != "")
             try this.RefreshStatus()
     }
@@ -428,6 +444,13 @@ class SettingsWindow {
             try OnMessage(0x0006, this._onActivate, 0)
             this._onActivate := ""
         }
+        for t in [this._tSoon, this._tLater] {
+            if IsObject(t)
+                try SetTimer(t, 0)
+        }
+        this._tSoon := ""
+        this._tLater := ""
+        this._laterArmed := false
         try this._gui.Destroy()
         this._gui := ""
         this._ses := ""

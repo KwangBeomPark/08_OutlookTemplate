@@ -378,6 +378,10 @@ class StringsSettings {
             , "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [{1}] 을 누르세요."
             , "The workbook has changes that are not imported yet - save and close it in Excel, then click [{1}]."
             , "Skoroszyt ma zmiany, które nie zostały jeszcze zaimportowane - zapisz i zamknij go w Excelu, a potem kliknij [{1}]."],
+        ["settings.statusWbRestored"
+            , "자동 백업으로 되돌린 설정이 돌고 있습니다. 통합문서는 되돌리기 전 그대로라서, 통합문서를 읽어오면 되돌리기 전의 내용이 다시 들어옵니다."
+            , "Settings restored from an automatic backup are in use. The workbook is still as it was before the restore, so importing it would bring back the content from before the restore."
+            , "Używane są ustawienia przywrócone z automatycznej kopii. Skoroszyt jest nadal taki, jaki był przed przywróceniem, więc jego import przywróciłby treść sprzed przywrócenia."],
         ["settings.statusWbPending"
             , "끝나지 않은 설정 적용이 남아 있습니다 - 앱을 다시 켜면 이어서 마무리합니다."
             , "An earlier settings change was not finished - it will be completed when the app restarts."

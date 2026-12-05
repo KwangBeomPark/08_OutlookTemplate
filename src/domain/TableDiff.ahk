@@ -201,7 +201,12 @@ class TableDiff {
             base := TableDiff._BaseKey(tableName, row)
             n := dupes.Has(base) ? dupes[base] + 1 : 1
             dupes[base] := n
-            key := (n = 1) ? base : (base . " #" . n)
+            ; ★ 몇 번째인지를 붙이는 글자는 칸 값에 나올 수 없는 제어문자(Chr(31))다. " #2" 처럼 사람이 쓸 수 있는
+            ;   글자를 쓰면 진짜 키("Review #2")와 겹쳐 한 행이 다른 행을 덮어쓰고 변경이 사라진다.
+            ;   (이 키는 짝짓기에만 쓰고 화면에는 나오지 않는다 - 화면은 Label 이다.)
+            key := (n = 1) ? base : (base . Chr(31) . n)
+            while (n > 1 && m.Has(key))
+                key .= Chr(31)
             m[key] := { Row: row }
             order.Push(key)
         }
