@@ -68,10 +68,38 @@ class StringsRoot {
             , "설정 관리자 실행 실패:`n{1}"
             , "The settings manager failed to start:`n{1}"
             , "Nie udało się uruchomić menedżera ustawień:`n{1}"],
-        ["root.draftLeftOpen"
-            , "`n`nOutlook 에 작성 중이던 초안이 남아 있습니다. 직접 확인하고 필요하면 닫으세요."
-            , "`n`nThe draft that was being written is still open in Outlook. Check it yourself and close it if needed."
-            , "`n`nSzkic, który był tworzony, nadal jest otwarty w Outlooku. Sprawdź go samodzielnie i w razie potrzeby zamknij."],
+        ["root.stoppedAt"
+            , "{1} 단계에서 멈췄습니다."
+            , "Stopped at the step: {1}."
+            , "Zatrzymano na etapie: {1}."],
+        ["root.stepOpenCompose"
+            , "전달 창 열기"
+            , "opening the forward window"
+            , "otwieranie okna przekazywania"],
+        ["root.stepTo"
+            , "받는 사람(To)"
+            , "recipients (To)"
+            , "odbiorcy (Do)"],
+        ["root.stepCc"
+            , "참조(Cc)"
+            , "Cc"
+            , "Kopia (DW)"],
+        ["root.stepNavigateBody"
+            , "본문 칸으로 이동"
+            , "moving to the body field"
+            , "przechodzenie do pola treści"],
+        ["root.stepBody"
+            , "본문 붙여넣기"
+            , "pasting the body"
+            , "wklejanie treści"],
+        ["root.timingHint"
+            , "이 단계의 대기 시간을 늘리거나 입력 속도를 Safe 로 두면 대개 해결됩니다. 입력 속도 설정을 열까요?"
+            , "Raising the wait time of this step, or setting the input speed to Safe, usually helps. Open the input speed settings?"
+            , "Zwiększenie czasu oczekiwania na tym etapie lub ustawienie szybkości wprowadzania na Safe zwykle pomaga. Otworzyć ustawienia szybkości wprowadzania?"],
+        ["root.btnTimingSettings"
+            , "입력 속도 설정"
+            , "Input speed settings"
+            , "Szybkość wprowadzania"],
         ["root.noEngineSettings"
             , "설정을 읽지 못한 상태라 설정 화면을 열 수 없습니다.`n`n설정 폴더: {1}"
             , "The settings could not be read, so the settings window cannot be opened.`n`nSettings folder: {1}"

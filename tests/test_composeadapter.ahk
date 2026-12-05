@@ -518,4 +518,37 @@ CaseNoHardcodedDelays() {
 }
 T.Case("지연값이 코드에 박혀 있지 않다", "F-108", CaseNoHardcodedDelays)
 
+; ------------------------------------------------------------------------------
+; 멈춘 전달의 안내 (ComposeFailureView): 어느 단계인지, 속도 설정 단추를 줄지
+; ------------------------------------------------------------------------------
+CaseFailureViewByStage() {
+    useLang := Lang("ko")
+    ; 단계마다: 첫 줄에 단계 이름, 단추 제안, 초안 문장은 한 번만
+    for stage, name in Map("OpenCompose", "전달 창 열기", "To", "받는 사람(To)", "Cc", "참조(Cc)"
+        , "NavigateBody", "본문 칸으로 이동", "Body", "본문 붙여넣기") {
+        msg := "원인." . useLang.Tr("root.draftMayRemain")
+        v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, false, useLang)
+        T.True(v.OfferTiming, stage . ": 단추를 줘야 합니다")
+        T.True(InStr(v.Text, useLang.Tr("root.stoppedAt", name)) = 1, stage . ": 첫 줄이 단계 이름이 아닙니다: " . v.Text)
+        T.Contains(v.Text, "원인.", stage . ": 원래 메시지가 빠졌습니다")
+        T.Equal(StrSplit(v.Text, useLang.Tr("root.draftMayRemain")).Length, 2, stage . ": 초안 문장이 두 번 나옵니다")
+        T.Contains(v.Text, "Safe", stage . ": 속도 안내가 없습니다")
+    }
+}
+T.Case("멈춘 단계마다 이름 한 줄과 속도 설정 제안", "F-107", CaseFailureViewByStage)
+
+CaseFailureViewNoOffer() {
+    useLang := Lang("en")
+    ; 사전 검사: 메시지만
+    v := ComposeFailureView({ Stage: "Precheck", Message: "bad input", DraftLeftOpen: false }, false, useLang)
+    T.False(v.OfferTiming, "사전 검사 실패에 단추가 붙었습니다")
+    T.Equal(v.Text, "bad input", "사전 검사 실패의 글이 바뀌었습니다")
+    ; 사용자가 Esc 로 멈춤: 단계 이름은 말하되 단추는 없다
+    v := ComposeFailureView({ Stage: "To", Message: "cancelled", DraftLeftOpen: true }, true, useLang)
+    T.False(v.OfferTiming, "취소에 단추가 붙었습니다")
+    T.Contains(v.Text, "recipients (To)", "취소에도 어느 단계인지는 말해야 합니다")
+    T.False(InStr(v.Text, "Safe"), "취소에 속도 안내가 붙었습니다")
+}
+T.Case("사전 검사 실패와 직접 취소는 단추 없이 메시지만", "F-107", CaseFailureViewNoOffer)
+
 ExitApp T.Summary()

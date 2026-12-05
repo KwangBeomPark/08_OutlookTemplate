@@ -591,17 +591,28 @@ EngineSelect(level, menuRow) {
     }
 }
 
-; 실패를 사람 말로 보여준다. 초안이 남았을 수 있으면 그 사실을 분명히 말한다.
+; 실패를 사람 말로 보여준다. 어느 단계에서 멈췄는지와 초안이 남았을 수 있다는 것은
+; 어댑터의 메시지에 이미 들어 있다 (ComposeFailureView 가 정한다 - 여기서는 보이기만 한다).
 ShowActionFailure(err) {
-    msg := AppLang.ErrText(err)
-    leftOpen := false
+    result := ""
     try {
-        if (HasProp(err, "Result") && IsObject(err.Result) && err.Result.DraftLeftOpen)
-            leftOpen := true
+        if (HasProp(err, "Result") && IsObject(err.Result))
+            result := err.Result
     }
-    if leftOpen
-        msg .= AppLang.Tr("root.draftLeftOpen")
-    MsgBox(msg, AppName, "Icon!")
+    if !IsObject(result) {
+        MsgBox(AppLang.ErrText(err), AppName, "Icon!")
+        return
+    }
+    cancelled := false
+    try cancelled := HasProp(err, "Cause") && (err.Cause is CancelledError)
+    view := ComposeFailureView(result, cancelled, AppLang)
+    if !view.OfferTiming {
+        MsgBox(view.Text, AppName, "Icon!")
+        return
+    }
+    labels := [AppLang.Tr("root.btnTimingSettings"), AppLang.Tr("settings.btnClose")]
+    if (AskDialog.Show(view.Text, AppName, labels, 2, 2) = 1)
+        ShowSettingsWindow(SettingsWindow.TabSettings)
 }
 
 ShowSettingsWindow(tabIndex := 0) {

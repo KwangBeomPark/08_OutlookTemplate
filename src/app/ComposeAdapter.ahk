@@ -36,6 +36,28 @@ class ComposeError extends Error {
     Cause := ""    ; 원래 던져진 값(SafetyError / FocusLostError / CancelledError 등)
 }
 
+; 멈춘 전달을 사람에게 어떻게 말할지 정한다. 화면은 없다 - 루트가 Text 를 보여 주고,
+; OfferTiming 이면 [입력 속도 설정] 단추를 덧붙인다.
+;   result: ComposeError.Result ({ Stage, Message, ... })
+;   cancelled: 사용자가 Esc 로 직접 멈췄다 (err.Cause is CancelledError)
+; 사전 검사 실패와 사용자의 취소는 메시지만 보인다 (대기 시간으로 고칠 일이 아니다).
+; 메시지에는 ComposeAdapter._Fail 이 이미 "초안이 남아 있을 수 있다" 를 붙여 두었다 - 다시 붙이지 않는다.
+ComposeFailureView(result, cancelled, useLang) {
+    msg := String(result.Message)
+    switch String(result.Stage) {
+        case "OpenCompose": step := useLang.Tr("root.stepOpenCompose")
+        case "To": step := useLang.Tr("root.stepTo")
+        case "Cc": step := useLang.Tr("root.stepCc")
+        case "NavigateBody": step := useLang.Tr("root.stepNavigateBody")
+        case "Body": step := useLang.Tr("root.stepBody")
+        default: return { Text: msg, OfferTiming: false }
+    }
+    text := useLang.Tr("root.stoppedAt", step) . "`n`n" . msg
+    if cancelled
+        return { Text: text, OfferTiming: false }
+    return { Text: text . "`n`n" . useLang.Tr("root.timingHint"), OfferTiming: true }
+}
+
 ; ------------------------------------------------------------------------------
 ; NewOutlookAdapter - New Outlook(웹 기반, 창 클래스 "Outlook Host") 전용
 ; ------------------------------------------------------------------------------
