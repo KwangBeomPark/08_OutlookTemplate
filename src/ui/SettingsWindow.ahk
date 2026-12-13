@@ -123,8 +123,8 @@ class SettingsWindow {
                 Level1: mrow.Level1,
                 Level2: mrow.Level2,
                 Action: ActionRegistry.DisplayName(act, tr),
-                To: usesTo ? mrow.ToGroups : notUsed,
-                Cc: usesTo ? mrow.CcGroups : notUsed,
+                To: usesTo ? SettingsWindow.JoinCells(mrow.ToGroups, mrow.ToEmails) : notUsed,
+                Cc: usesTo ? SettingsWindow.JoinCells(mrow.CcGroups, mrow.CcEmails) : notUsed,
                 Body: bodyText,
                 Note: (act = "openurl" || act = "runcommand")
                     ? Trim(mrow.Target . "  " . mrow.Note)
@@ -132,6 +132,17 @@ class SettingsWindow {
                 Enabled: mrow.IsEnabled, IsSep: false })
         }
         return out
+    }
+
+    ; 받는 사람 그룹 칸과 주소 칸을 한 칸에 보인다 ("grpA; kim@corp.example"). 다음 판의 메뉴 표가
+    ; 칸을 나눠 보이기 전까지 이 읽기 전용 목록이 주소 칸을 숨기지 않게 한다.
+    static JoinCells(groups, emails) {
+        g := Trim(groups), e := Trim(emails)
+        if (g = "")
+            return e
+        if (e = "")
+            return g
+        return g . "; " . e
     }
 
     ; 그룹 목록. 인원수와 "메뉴에서 몇 곳이 쓰는가" 를 함께 보여준다.
@@ -265,6 +276,9 @@ class SettingsWindow {
             return (empty != "") ? empty : tr.Tr("settings.statusOk")
         if (res.Errors.Length > 0)
             return tr.Tr("settings.statusErrors", res.Errors.Length, res.Warnings.Length, btnCheck, more)
+        ; ★ 주소가 필요한 그룹이 있으면 그 메뉴는 전달되지 않는다 - "동작은 합니다" 라고 말하면 안 된다.
+        if (res.HasProp("PendingGroups") && res.PendingGroups > 0)
+            return tr.Tr("settings.statusPending", res.Warnings.Length, res.PendingGroups, btnCheck, more)
         return tr.Tr("settings.statusWarnings", res.Warnings.Length, btnCheck, more)
     }
 
@@ -296,6 +310,12 @@ class SettingsWindow {
     ; 예/아니요 질문에 대신 답하는 자리. 테스트만 채운다 (MGR-22).
     ; (text, title) -> true(예) / false(아니요)
     _confirm := ""
+    _onClosed := ""           ; 사람이 창을 닫은 뒤 부른다 (루트가 준다 - 전달 기능 없이 이 창만 켜져 있을 때 앱을 끝낸다)
+    _running := ""            ; 전달 기능이 지금 쓰는 설정을 묻는 함수 (루트가 준다 - SettingsChanges 로 넘긴다)
+    _reloadWanted := false    ; 일하는 동안 트레이에서 다시 읽었다 (일이 끝나면 표를 새로 그린다)
+    IsApplying := false       ; 승인을 다시 견주고 기록하는 중 (그동안 트레이의 [다시 읽기] 를 받지 않는다)
+    _inWork := false          ; 엑셀 읽기 · 되돌리기 같은 긴 일을 하는 중 (그동안 창을 닫지 않는다)
+    _closeWanted := false     ; 긴 일을 하는 중에 사람이 닫으려 했다 -> 끝나면 닫는다
     _onRestart := ""          ; 화면 언어를 바꿔 저장한 뒤 [지금 다시 시작] 을 고르면 부른다 (루트가 준다)
     _langDD := ""             ; [일반] 탭 화면 언어 고르기. _setCtrls 밖에 둔다 - [기본값으로] 가 건드리지 않게
     _choose := ""
@@ -361,6 +381,8 @@ class SettingsWindow {
         this._shell := deps.HasProp("Shell") ? deps.Shell : ""
         this._onApplied := deps.HasProp("OnApplied") ? deps.OnApplied : ""
         this._onRestart := deps.HasProp("OnRestart") ? deps.OnRestart : ""
+        this._onClosed := deps.HasProp("OnClosed") ? deps.OnClosed : ""
+        this._running := deps.HasProp("Running") ? deps.Running : ""
         this._settings := deps.HasProp("Settings") ? deps.Settings : ""
         this._version := deps.HasProp("Version") ? Trim(String(deps.Version)) : ""
         this._setCtrls := Map()
@@ -412,7 +434,9 @@ class SettingsWindow {
 
     ; WM_ACTIVATE: 이 창이 활성이 될 때만. 해시는 바로 하지 않고 메시지 처리를 벗어난 뒤에 한다.
     _OnActivateMsg(wParam, lParam, msg, hwnd) {
-        if (this._gui = "" || hwnd != this._gui.Hwnd || (wParam & 0xFFFF) = 0)
+        own := 0
+        try own := this._gui.Hwnd              ; 앱이 끝나는 중이면 창이 먼저 없어져 있다 (물으면 오류 창이 뜬다)
+        if (own = 0 || hwnd != own || (wParam & 0xFFFF) = 0)
             return
         ; 한 번은 바로, 한 번은 2 초 뒤에: 엑셀이 저장하는 중(임시 파일 -> 이름 바꾸기)에 첫 확인이 걸릴 수 있다.
         SetTimer(this._tSoon, -10)
@@ -512,7 +536,9 @@ class SettingsWindow {
         ;   창의 X · Esc 와 같은 일이라 뺐다.
         this._Btn(g, "x590 y660 w132 h28", this._lang.Tr("settings.btnEditExcel"), (*) => this._EditInExcel())
         this._Btn(g, "x726 y660 w132 h28", this._lang.Tr("settings.btnImportExcel"), (*) => this._ImportFromExcel())
-        this._Btn(g, "x862 y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._ShowValidation())
+        ; ★ [검증] 도 일하는 동안에는 시작하지 않는다. 읽어오기 · 적용이 엑셀을 기다리는 사이 눌리면 검증 창이 닫힐 때까지
+        ;   하던 일이 멈추고, 바뀌는 중인 표를 검증한다 (22라운드, 네온).
+        this._Btn(g, "x862 y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._Exclusive(() => this._ShowValidation()))
     }
 
     _Btn(g, opts, text, handler) {
@@ -597,12 +623,12 @@ class SettingsWindow {
         this._lvBody := g.Add("ListView", "x25 y46 w560 h404 Grid -Multi ReadOnly",
             [this._lang.Tr("settings.colBodyId"), this._lang.Tr("settings.colName")
             , this._lang.Tr("settings.colFile"), this._lang.Tr("settings.colFileState")
-            , this._lang.Tr("settings.colUsed"), this._lang.Tr("settings.colState")])
+            , this._lang.Tr("settings.colUsed"), this._lang.Tr("settings.colState"), ""])   ; 7: 표 안의 자리 (숨김)
         this._lvBody.OnEvent("ItemSelect", (*) => this._ShowBodyPreview())
         this._bodyPreview := g.Add("Edit", "x595 y46 w340 h404 ReadOnly Multi VScroll")
 
         ; 버튼 폭은 가장 긴 글(pl)에 맞춰 넓혔다. 오른쪽 끝(935)까지는 여유가 있다.
-        this._Btn(g, "x25 y470 w175 h28", this._lang.Tr("settings.btnPreview"), (*) => this._PreviewBody())
+        this._Btn(g, "x25 y470 w175 h28", this._lang.Tr("settings.btnPreview"), (*) => this._Exclusive(() => this._PreviewBody()))
         this._Btn(g, "x204 y470 w140 h28", this._lang.Tr("settings.btnEditHtml"), (*) => this._EditBodyHtml())
         this._Btn(g, "x348 y470 w250 h28", this._lang.Tr("settings.btnImportClip"),
             (*) => this._ImportBodyFromClipboard())
@@ -698,7 +724,7 @@ class SettingsWindow {
         this._SectionTitle(g, 25, 44, this._lang.Tr("settings.sectionForward"))
         ; (저장 칸 110 -> 150, 기본값 버튼 120 -> 130: en · pl 글자가 더 길다)
         this._AddSaveButton(g, 650, 40, 150, 26)
-        this._Btn(g, "x805 y40 w130 h26", this._lang.Tr("settings.btnReset"), (*) => this._ResetSettings())
+        this._Btn(g, "x805 y40 w130 h26", this._lang.Tr("settings.btnReset"), (*) => this._Exclusive(() => this._ResetSettings()))
         g.SetFont("s8 c707070")
         g.Add("Text", "x25 y66 w910 h16",
             this._lang.Tr("settings.saveHint", this._lang.Tr("settings.btnSaveSettings")))
@@ -876,7 +902,8 @@ class SettingsWindow {
         pos := "x" . x . " y" . y . " w" . w . " h" . h
         this._saveBg := g.Add("Progress", pos . " Smooth Disabled", 100)
         ctl := g.Add("Text", pos . " Center 0x200 BackgroundTrans", this._lang.Tr("settings.btnSaveSettings"))
-        ctl.OnEvent("Click", (*) => this._SaveSettings())
+        ; (창을 닫을 때의 저장은 _OnClose 가 바로 부른다. 언어를 바꿔 저장하면 앱이 다시 시작할 수 있어 여기서도 겹치지 않게 한다)
+        ctl.OnEvent("Click", (*) => this._Exclusive(() => this._SaveSettings()))
         this._saveBtn := ctl
         this._PaintSaveButton(false)
     }
@@ -1016,6 +1043,21 @@ class SettingsWindow {
 
     ; 표 네 장과 상태줄만 다시 그린다. [일반] 탭은 건드리지 않는다 -
     ; 저장하지 않은 이 PC 설정이 말없이 사라지면 안 되는 자리(발행 뒤)가 쓴다.
+    ; 트레이 [다시 읽기] 로 설정이 바뀌었다 -> 열려 있는 창의 표도 새로 그린다. (전에는 전달은 새 설정인데 창에는 옛
+    ;   받는 사람이 보였다.) 창에서 일하는 중이면 기억했다가 **그 일이 어떻게 끝나든** 그린다 (_Exclusive). 전에는 두고 가기만 해서,
+    ;   확인 창에서 [아니오] 하면 창에 옛 받는 사람과 옛 본문 자리가 남았다 - 그 본문을 고치면 다른 파일을 덮는다 (16라운드).
+    ShowReloaded() {
+        if !this.IsOpen
+            return
+        if this._inWork {
+            this._reloadWanted := true
+            return
+        }
+        this._reloadWanted := false
+        this._ses := this._repo.OpenDraft()
+        this.RefreshTablesAndStatus()
+    }
+
     RefreshTablesAndStatus() {
         this.RefreshTables()
         this.RefreshStatus()
@@ -1181,7 +1223,18 @@ class SettingsWindow {
     }
 
     RefreshBodies() {
-        keep := this._SelectedBodyId()
+        ; 고른 줄을 기억한다. 꺼진 줄과 켜진 줄은 같은 body_id 를 써도 되므로 파일 이름까지 본다.
+        ; 켜짐까지 본다 - 같은 id · 같은 파일의 꺼진 줄과 켜진 줄이 함께 있을 수 있다. 초점 줄이 없으면(0) GetText 가
+        ; 열 제목을 읽으니 기억하지 않는다 (22라운드, 네온).
+        keep := "", keepFile := "", keepOn := "", keepIdx := 0, keepName := ""
+        try {
+            was := this._lvBody.GetNext(0, "Focused")
+            if (was > 0)
+                keep := this._lvBody.GetText(was, 1), keepFile := this._lvBody.GetText(was, 3)
+                    , keepOn := (this._lvBody.GetText(was, 6) = this._lang.Tr("settings.markOn"))
+                    , keepIdx := Integer("0" . this._lvBody.GetText(was, 7))
+                    , keepName := this._lvBody.GetText(was, 2)
+        }
         rows := SettingsWindow.BuildBodyTable(this._ses)
         this._bodyIdx := []
         this._lvBody.Opt("-Redraw")
@@ -1198,7 +1251,8 @@ class SettingsWindow {
             this._lvBody.Add("", r.BodyId, r.Name, r.FileName,
                 SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full), this._lang),
                 r.UsedCount,
-                r.Enabled ? onMark : offMark)
+                r.Enabled ? onMark : offMark,
+                r.Index)
         }
         this._lvBody.ModifyCol(1, 80)
         this._lvBody.ModifyCol(2, 115)
@@ -1206,12 +1260,24 @@ class SettingsWindow {
         this._lvBody.ModifyCol(4, 85)
         this._lvBody.ModifyCol(5, "60 Integer")
         this._lvBody.ModifyCol(6, 55)
+        this._lvBody.ModifyCol(7, 0)          ; 숨긴 칸: 줄마다 표 안의 자리 (정렬해도 줄과 함께 다닌다)
         this._lvBody.Opt("+Redraw")
 
-        pick := 0
+        ; 같은 id 중에서 파일 > 켜짐 > 같은 표 자리 순으로 견준다. 표 자리는 파일 · 켜짐이 같은 줄이 여럿일 때만 가른다 -
+        ; 줄 순서만 바꿔 다시 읽으면 같은 자리에 다른 파일의 줄이 온다 (25라운드, 솔).
+        pick := 0, best := -1
+        ; 파일은 PathKey 로 견준다 - team/notice.html 과 team\notice.html 은 같은 파일이다 (26라운드, 솔)
+        keepKey := (keepFile = "") ? "" : BodyTemplate.PathKey(this._BodyFullPath(keepFile))
         for i, idx in this._bodyIdx {
-            if (StrCompare(this._ses.Bodies[idx].BodyId, keep, false) = 0)
-                pick := i
+            b := this._ses.Bodies[idx]
+            if (keep = "" || StrCompare(b.BodyId, keep, false) != 0)
+                continue
+            ; 같은 파일 > 파일 이름을 적은 글자까지 같음 > 켜짐 > 이름 > 표 자리 (27라운드, 솔 - 같은 파일을 / 와 \ 로 적은 두 줄)
+            score := (keepKey != "" && BodyTemplate.PathKey(this._BodyFullPath(b.FileName)) == keepKey ? 16 : 0)
+                + (b.FileName == keepFile ? 8 : 0) + ((b.IsEnabled ? true : false) = keepOn ? 4 : 0)
+                + (b.Name == keepName ? 2 : 0) + (idx = keepIdx ? 1 : 0)
+            if (score > best)
+                pick := i, best := score
         }
         if (pick = 0 && this._bodyIdx.Length > 0)
             pick := 1
@@ -1223,8 +1289,7 @@ class SettingsWindow {
     _ShowBodyPreview() {
         if !IsObject(this._bodyPreview)
             return
-        bid := this._SelectedBodyId()
-        idx := (bid = "") ? 0 : this._ses.BodyIndexById(bid)
+        idx := this._SelectedBodyIndex()
         if (idx < 1) {
             this._bodyPreview.Value := ""
             return
@@ -1305,12 +1370,29 @@ class SettingsWindow {
     }
 
     _SelectedBodyId() {
+        idx := this._SelectedBodyIndex()
+        return (idx > 0) ? this._ses.Bodies[idx].BodyId : ""
+    }
+
+    ; 고른 **그 줄**의 자리 (없으면 0). ★ body_id 로 다시 찾지 않는다 - 꺼진 줄과 켜진 줄이 같은 id 를 쓰면 첫 줄이
+    ;   걸려, 고른 것과 다른 파일을 열고 덮어썼다 (21라운드). 화면의 줄 번호로도 찾지 않는다 - 머리글을 눌러 정렬하면 화면의
+    ;   순서가 표의 순서와 다르다. 보이는 글자로도 찾지 않는다 - id · 파일 · 켜짐이 모두 같은 두 줄을 가르지 못한다
+    ;   (23라운드, 솔). 줄마다 숨긴 칸(7)에 표 안의 자리를 적어 두고 그것을 읽는다 (정렬해도 줄과 함께 다닌다).
+    ;   그 자리의 줄이 보이는 id · 파일 · 켜짐과 다르면(그린 뒤 표가 바뀌었다) 0 - 고르지 않은 줄을 집지 않는다.
+    _SelectedBodyIndex() {
         row := 0
         try row := this._lvBody.GetNext(0, "Focused")
-        if (row < 1 || row > this._bodyIdx.Length)
-            return ""
-        bid := this._lvBody.GetText(row, 1)
-        return (this._ses.BodyIndexById(bid) > 0) ? bid : ""
+        if (row < 1)
+            return 0
+        idx := Integer("0" . this._lvBody.GetText(row, 7))
+        if (idx < 1 || idx > this._ses.Bodies.Length)
+            return 0
+        bod := this._ses.Bodies[idx]
+        on := (this._lvBody.GetText(row, 6) = this._lang.Tr("settings.markOn"))
+        if (bod.BodyId == this._lvBody.GetText(row, 1) && bod.FileName == this._lvBody.GetText(row, 3)
+            && (bod.IsEnabled ? true : false) = on)
+            return idx
+        return 0
     }
 
 
@@ -1363,7 +1445,7 @@ class SettingsWindow {
             this._NeedSelection(this._lang.Tr("settings.needBody"))
             return ""
         }
-        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
+        bod := this._ses.Bodies[this._SelectedBodyIndex()]
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
             this._Note(this._lang.Tr("settings.noDataDir"))
@@ -1416,13 +1498,17 @@ class SettingsWindow {
     ; presets\_snapshots 에 디스크의 지금 설정을 한 벌 복사한다.
     ; 스크립트 실행은 없다 — 글자만 다룬다.
     ; --------------------------------------------------------------------------
-    _EditBodyHtml() {
-        bid := this._SelectedBodyId()
-        if (bid = "") {
+    _EditBodyHtml() => this._Exclusive(() => this._DoEditBodyHtml())
+
+    _DoEditBodyHtml() {
+        idx := this._SelectedBodyIndex()
+        if (idx < 1) {
             this._NeedSelection(this._lang.Tr("settings.editNeedBody"))
             return
         }
-        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
+        bod := this._ses.Bodies[idx]
+        own := this._BodyOwner(bod)
+        bid := bod.BodyId
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
             this._Note(this._lang.Tr("settings.noDataDir"))
@@ -1445,7 +1531,7 @@ class SettingsWindow {
         g.Add("Text", "x12 y10 w800 h18",
             exists ? full : this._lang.Tr("settings.editNewFile", full))
         g.SetFont("s10", "Consolas")
-        ed := g.Add("Edit", "x12 y32 w800 h420 Multi WantReturn WantTab +HScroll", text)
+        ed := AskDialog._LongText(g, "x12 y32 w800 h420 Multi WantReturn WantTab +HScroll", text)
         g.SetFont("s8 c707070", "Segoe UI")
         g.Add("Text", "x12 y460 w800 h30",
             this._lang.Tr("settings.editFooter", exists ? this._lang.Tr("settings.editBackupNote") : ""
@@ -1455,17 +1541,13 @@ class SettingsWindow {
         no := g.Add("Button", "x722 y494 w90 h30 +Default", this._lang.Tr("settings.btnCancel"))
 
         ; 쓰기에 실패하면 창을 닫지 않는다. 닫아 버리면 고친 글이 사라진다.
-        ok.OnEvent("Click", (*) => (this._SaveBody(full, ed.Value)
+        ok.OnEvent("Click", (*) => (this._SaveBody(full, ed.Value, "", own)
             ? (saved := true, g.Destroy()) : 0))
         no.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
 
-        this._gui.Opt("+Disabled")
-        g.Show("w824 h536")
-        WinWaitClose("ahk_id " . g.Hwnd)
-        this._gui.Opt("-Disabled")
-        try WinActivate("ahk_id " . this._gui.Hwnd)
+        AskDialog.WaitModal(this._gui, g, "w824 h536")
 
         if saved {
             ; 목록의 '파일' 칸과 상태 줄을 바로 새로 고친다 ("비어 있음" 표시가 남지 않게)
@@ -1484,7 +1566,8 @@ class SettingsWindow {
     ; [★ 클립보드에서 본문 가져오기] 가 함께 지난다 - 쓰기 직전에 pending 과 파일 존재를 다시 본다).
     ; 여기서는 묻는 것만 한다: 빈 글을 저장할지, 덮어쓰기 전 한 벌을 남기지 못했는데 그래도 쓸지.
     ; 돌려주는 것: 저장했는가 (아니면 창을 닫지 않는다 - 닫으면 고친 글이 사라진다).
-    _SaveBody(full, text, title := "") {
+    ; owner: 이 글의 주인인 본문 (표의 줄). 주면 쓰기 직전마다 그 본문이 아직 full 을 쓰는지 본다.
+    _SaveBody(full, text, title := "", owner := "") {
         if (title = "")
             title := this._lang.Tr("settings.btnEditHtml")
         if this._BlockedByPending(title)
@@ -1493,12 +1576,16 @@ class SettingsWindow {
             if !this._Ask(this._lang.Tr("settings.emptyConfirm"), title, true)
                 return false
         }
-        res := this._Changes().WriteBody(full, text)
+        res := this._WriteOwnBody(owner, full, text, false)
+        if res.HasProp("Moved")
+            return this._NoteBodyMoved(owner, full)
         ; 되돌릴 자리 없이 덮어써도 되는가 - **명시적 재승인.** 묻는 경고는 [아니요] 가 기본이다.
         if (!res.Ok && res.HasProp("NeedsApproval")) {
             if !this._Ask(this._lang.Tr("settings.snapFailed", res.Reason), title, true)
                 return false
-            res := this._Changes().WriteBody(full, text, true)
+            res := this._WriteOwnBody(owner, full, text, true)
+            if res.HasProp("Moved")
+                return this._NoteBodyMoved(owner, full)
         }
         if !res.Ok {
             if res.HasProp("Blocked")
@@ -1510,6 +1597,70 @@ class SettingsWindow {
             return false
         }
         return true
+    }
+
+    ; ★ 편집 창 · 확인 창이 떠 있는 동안 트레이의 [설정 다시 읽기] 는 된다. 표에서 본문의 file_name 이 바뀌었으면 처음
+    ;   알아 둔 파일은 이제 **다른 본문**의 것일 수 있고, 거기에 쓰면 남의 글을 덮는다 (20라운드). 쓰지 않고 말한다 -
+    ;   고친 글은 편집 창에 그대로 있다.
+    ;   꺼진 줄과 켜진 줄이 같은 body_id 를 쓸 수 있고, 꺼진 줄은 여럿일 수도 있다. 그래서 **고친 그 줄**을 찾는다: 같은 id ·
+    ;   같은 켜짐인 줄 가운데 몇째였는지(owner.Nth, _BodyOwner)가 같은 줄이 여전히 full 을 써야 한다. 꺼진 두 줄의 파일을
+    ;   맞바꾸면 full 은 이제 **다른 줄**의 것이다 (22라운드, 솔). 켜짐이 같은 줄이 없으면(켜고 끈 것이 바뀌었다) 같은 id 의
+    ;   줄이 **하나뿐일 때만** 그 줄과 견준다 - 여럿이면 어느 것이 이 본문인지 알 수 없으니 쓰지 않는다 (21라운드, 솔).
+    _BodyMoved(owner, full) {
+        if !IsObject(owner)
+            return false
+        key := BodyTemplate.PathKey(full)
+        nth := owner.HasProp("Nth") ? owner.Nth : 1
+        same := [], all := []
+        for bod in this._repo.OpenDraft().Bodies {
+            if (StrCompare(Trim(bod.BodyId), Trim(owner.BodyId), false) != 0)
+                continue
+            all.Push(bod)
+            if (bod.IsEnabled = owner.IsEnabled)
+                same.Push(bod)
+        }
+        if (same.Length > 0)
+            return !(nth >= 1 && nth <= same.Length && this._SameBodyRow(same[nth], owner, key))
+        return !(all.Length = 1 && this._SameBodyRow(all[1], owner, key))
+    }
+
+    ; 그 자리의 줄이 고친 그 줄인가: 파일이 같고, 이름 · 설명도 편집을 시작할 때와 같다. 표에는 줄의 열쇠가 없다 - 같은 id ·
+    ;   파일을 쓰는 앞줄을 지우면 뒷줄이 그 자리로 올라온다 (24라운드, 솔). 이름 · 설명까지 같으면 가를 수 없는 같은 줄이다.
+    _SameBodyRow(bod, owner, key) {
+        if (BodyTemplate.PathKey(this._BodyFullPath(bod.FileName)) != key)
+            return false
+        ; 글자 그대로 견준다 (!==) - PL 과 pl 은 다른 줄이다 (25라운드, 솔)
+        if (owner.HasProp("Name") && bod.Name !== owner.Name)
+            return false
+        if (owner.HasProp("Description") && bod.Description !== owner.Description)
+            return false
+        return true
+    }
+
+    ; 고친 글의 주인: id · 켜짐 · 같은 id 와 같은 켜짐인 줄 가운데 몇째인지 (편집을 시작할 때 잡아 둔다 - _BodyMoved 가 견준다)
+    _BodyOwner(bod) {
+        nth := 0
+        for b in this._ses.Bodies {
+            if (StrCompare(Trim(b.BodyId), Trim(bod.BodyId), false) = 0 && b.IsEnabled = bod.IsEnabled)
+                nth += 1
+            if (b == bod)
+                break
+        }
+        return { BodyId: bod.BodyId, IsEnabled: bod.IsEnabled, Nth: nth, Name: bod.Name, Description: bod.Description }
+    }
+
+    _NoteBodyMoved(owner, full) {
+        this._Note(this._lang.Tr("settings.bodyMoved", owner.BodyId, full))
+        return false
+    }
+
+    ; ★ 본문이 아직 full 을 쓰는지 보는 것부터 파일을 바꾸기까지 트레이의 [설정 다시 읽기] 를 받지 않는다 (_WhileApplying).
+    ;   쓰기 전 자동 백업을 뜨는 동안 다시 읽기가 끼어들면, 방금 본 연결이 바뀐 뒤에 남의 파일을 덮는다 (21라운드, 솔).
+    ;   본문이 옮겨졌으면 { Ok: false, Moved: true } - 알리는 것은 부른 쪽이 한다 (이 동안 창을 띄우지 않는다).
+    _WriteOwnBody(owner, full, text, allowUnbacked) {
+        return this._WhileApplying(() => this._BodyMoved(owner, full)
+            ? { Ok: false, Moved: true }
+            : this._Changes().WriteBody(full, text, allowUnbacked))
     }
 
     _OpenDataDir() {
@@ -1571,16 +1722,23 @@ class SettingsWindow {
 
     ; 클립보드의 내용을 본문 HTML 파일로 저장한다. 가장 많이 쓰는 길.
     ; Outlook 서식이 있으면 그대로, 없으면 글자만 (줄바꿈만 남는다).
-    _ImportBodyFromClipboard() {
+    _ImportBodyFromClipboard() => this._Exclusive(() => this._DoImportBodyFromClipboard())
+
+    _DoImportBodyFromClipboard() {
         ; ★ 쓰기 직전에도 SettingsChanges.WriteBody 가 한 번 더 막지만, 여기서 먼저 막는다.
         ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
         if this._BlockedByPending(this._lang.Tr("settings.importTitle"))
             return
-        bid := this._SelectedBodyId()
-        if (bid = "") {
+        ; ★ 고른 줄은 **여기서 한 번** 정한다. 클립보드를 읽는 사이 다른 줄을 고르면, 다시 읽은 줄과 섞여 확인 창에 A 의
+        ;   id 와 B 의 이름 · 파일이 나오고 B 에 썼다 (25라운드, 솔).
+        idx := this._SelectedBodyIndex()
+        if (idx < 1) {
             this._NeedSelection(this._lang.Tr("settings.impNeedBody"))
             return
         }
+        bod := this._ses.Bodies[idx]
+        own := this._BodyOwner(bod)
+        bid := bod.BodyId
         if (!IsObject(this._clip)) {
             this._Note(this._lang.Tr("settings.impNoClip"))
             return
@@ -1605,7 +1763,6 @@ class SettingsWindow {
             }
         }
 
-        bod := this._ses.Bodies[this._ses.BodyIndexById(bid)]
         full := this._BodyFullPath(bod.FileName)
         if (full = "") {
             this._Note(this._lang.Tr("settings.noDataDir"))
@@ -1636,7 +1793,7 @@ class SettingsWindow {
         ; ★★ **[HTML 직접 수정] 과 같은 쓰기 길(_SaveBody -> SettingsChanges.WriteBody)을 지난다.** 전에는
         ;    여기서 폴더 만들기·스냅샷·원자적 쓰기를 **똑같이 베껴** 갖고 있었고, 그래서 pending
         ;    관문만 빠져 있었다. 같은 일을 두 벌 적어 두면 한쪽에만 생긴 관문은 반드시 빠진다.
-        if !this._SaveBody(full, doc, this._lang.Tr("settings.importTitle"))
+        if !this._SaveBody(full, doc, this._lang.Tr("settings.importTitle"), own)
             return
         this._RefreshBodyViews()
         this._Note(this._lang.Tr("settings.savedBody", full, this._lang.Tr("settings.previewWord")))
@@ -1757,7 +1914,42 @@ class SettingsWindow {
     _Changes() {
         ; (상태가 없다 - 부를 때마다 만든다. 시험이 _publisher · _workbook 을 나중에 바꿔도 따라온다)
         return SettingsChanges({ Repo: this._repo, DataDir: this._dataDir, Version: this._version
-            , Lang: this._lang, Publisher: this._publisher, Workbook: this._workbook })
+            , Lang: this._lang, Publisher: this._publisher, Workbook: this._workbook, Running: this._running })
+    }
+
+    ; 설정 폴더를 읽고 쓰는 일(엑셀 · 되돌리기 · 본문 저장 · 설정 저장)은 한 번에 하나만 하고, 그동안 창을 닫지 않는다.
+    ; ★ 되돌리는 도중에 본문 편집 창을 열어 저장하면, 되돌리기가 이어지면서 방금 저장한 글을 덮어쓴다. 백업에도
+    ;   저장하기 전 글만 있어 되찾을 수 없다 (15라운드).
+    ; ★ 하는 중에도 창의 X 는 눌린다 (AHK 는 일하는 도중에 다른 이벤트를 끼워 넣는다). 그때 창을 없애면 기록은 됐는데
+    ;   전달 기능에 알리지 못하거나(14라운드), 전달 기능 없이 이 창만 켜진 앱은 **기록하다 말고 꺼진다.**
+    ;   닫으려 한 것은 기억했다가 일이 끝나면 닫는다.
+    _Exclusive(work) {
+        if this._inWork {
+            ToolTip(this._lang.Tr("settings.busy"))     ; 눌렀는데 아무 일도 없는 것처럼 보이지 않게
+            SetTimer(() => ToolTip(), -1800)
+            return
+        }
+        this._inWork := true
+        this._closeWanted := false
+        this._reloadWanted := false
+        failure := 0
+        try
+            work.Call()
+        catch Any as err
+            failure := err
+        this._inWork := false
+        if this._reloadWanted          ; (닫기를 취소할 수도 있으므로 닫으려 했어도 그린다)
+            try this.ShowReloaded()
+        ; ★ 일이 오류로 끝나도 닫으려 한 것은 지킨다 (17라운드). 닫으면 앱까지 끝날 수 있으므로 오류를 먼저 말한다.
+        if (this._closeWanted && this.IsOpen) {
+            if IsObject(failure)
+                this._Note(this._lang.ErrText(failure))
+            if this.IsOpen
+                this._OnClose()
+            return
+        }
+        if (failure !== 0)
+            throw failure
     }
 
 
@@ -1876,7 +2068,9 @@ class SettingsWindow {
     ; ★ 시작할 때 조용히 만들지 않는다. 그러면 사용자가 모르는 사이에 "원본" 이
     ;   하나 더 생기고, 그 뒤에 앱에서 무엇을 고치면 둘이 어긋난다. 처음 누르실 때
     ;   확인을 받고 만든다.
-    _EditInExcel() {
+    _EditInExcel() => this._Exclusive(() => this._DoEditInExcel())
+
+    _DoEditInExcel() {
         if this._BlockedByPending(this._lang.Tr("settings.argOpenWorkbook"))
             return
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnEditExcel"))
@@ -1924,12 +2118,16 @@ class SettingsWindow {
     }
 
     ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
-    _ImportFromExcel() {
+    _ImportFromExcel() => this._Exclusive(() => this._DoImportFromExcel())
+
+    _DoImportFromExcel() {
         if this._BlockedByPending(this._lang.Tr("settings.argRead"))
             return
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
             return
         got := this._Changes().ReadCandidate()
+        if this._closeWanted             ; 읽는 사이 닫으려 했다 - 묻지 않고 그만둔다 (아직 아무것도 바꾸지 않았다)
+            return
         if !got.Ok {
             this._Note(got.Problem)
             return
@@ -1949,6 +2147,8 @@ class SettingsWindow {
 
         ; 거절 검사 + 차이. ★ 검사나 차이 계산이 실패하면 멈춘다 (닫히는 쪽으로 실패).
         plan := this._Changes().PlanImport(got, createMissing)
+        if this._closeWanted             ; 위의 질문이나 계산 사이에 닫으려 했다 - 승인을 묻지 않고 그만둔다
+            return
         if !plan.Ok {
             this._Note(plan.Problem)
             return
@@ -1962,11 +2162,19 @@ class SettingsWindow {
                 this._Note(this._lang.Tr("settings.same"))
                 return
             }
-        } else if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), this._ImportConfirmText(plan)) {
-            return
+        } else {
+            shown := this._ImportConfirmText(plan)
+            if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), shown)
+                return
         }
 
-        res := this._Changes().ApplyImport(plan)
+        res := plan.Same
+            ? this._WhileApplying(() => this._Changes().ApplyImport(plan))
+            : this._WhileApplying(() => this._ApplyApprovedImport(got, createMissing, shown))
+        if !IsObject(res) {
+            this._Note(this._lang.Tr("settings.changedMeanwhile"))
+            return
+        }
         if !res.Ok && !res.HasProp("Publish") {
             this._Note(res.Problem)
             return
@@ -1977,6 +2185,34 @@ class SettingsWindow {
             return
         }
         this._ShowPublished(res.Publish)
+    }
+
+    ; ★ 승인 창이 떠 있는 동안 트레이의 [다시 읽기] 로 지금 설정이 바뀔 수 있다. 승인하신 글이 지금도 맞을 때만 적용한다.
+    ;   돌려주는 것: ApplyImport 의 결과, 글이 더는 맞지 않으면 "" (아무것도 바꾸지 않았다).
+    _ApplyApprovedImport(got, createMissing, shown) {
+        plan := this._Changes().PlanImport(got, createMissing)
+        if (!plan.Ok || plan.Same || this._ImportConfirmText(plan) !== shown)
+            return ""
+        return this._Changes().ApplyImport(plan)
+    }
+
+    ; 되돌리기도 같다.
+    _ApplyApprovedRestore(snapshotDir, shown) {
+        plan := this._Changes().PlanRestore(snapshotDir)
+        if (!plan.Ok || !plan.HasChanges || SnapshotRestore.Summary(plan, this._lang) !== shown)
+            return ""
+        return this._Changes().Restore(plan, snapshotDir)
+    }
+
+    ; 승인을 다시 견주는 것부터 기록이 끝날 때까지. 그 사이 트레이에서 다시 읽으면 견준 설정과 바뀌는 설정이 달라져,
+    ;   승인 글에 없던 받는 사람 변화가 생긴다 (18라운드) - ReloadEngine 이 이 값을 보고 받지 않는다.
+    _WhileApplying(work) {
+        was := this.IsApplying
+        this.IsApplying := true
+        try
+            return work.Call()
+        finally
+            this.IsApplying := was
     }
 
     ; 차이 확인 창에 보여줄 글 (무엇이 달라지는지 · 의심스러운 것 · 경고 · 받아들이면 어떻게 되는지).
@@ -1990,6 +2226,12 @@ class SettingsWindow {
             for f in diff.Flags
                 body .= this._lang.Tr("settings.suspicious", f)
         }
+        if (plan.HasProp("FilesDiffer") && plan.FilesDiffer)
+            body .= "`n" . this._lang.Tr("wb.filesDiffer") . "`n"
+        if (plan.HasProp("FilesAhead") && plan.FilesAhead)
+            body .= "`n" . this._lang.Tr("wb.filesAhead") . "`n"
+        if (plan.HasProp("Retry") && plan.Retry)
+            body .= "`n" . this._lang.Tr("wb.retryStart") . "`n"
         for w in plan.Warnings
             body .= "`n★ " . w
         body .= this._lang.Tr("settings.acceptNote", this._lang.Tr("settings.restoreLabel")
@@ -2000,7 +2242,9 @@ class SettingsWindow {
     ; 자동 백업 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
     ; (안에서는 여전히 snapshot 이라고 부른다 - 폴더 이름 presets\_snapshots 도 그대로다.
     ;  화면에 나오는 말만 "자동 백업" 이다. 1.4.1)
-    _RestoreSnapshot() {
+    _RestoreSnapshot() => this._Exclusive(() => this._DoRestoreSnapshot())
+
+    _DoRestoreSnapshot() {
         restoreLabel := this._lang.Tr("settings.restoreLabel")
         if this._BlockedByPending(this._lang.Tr("settings.argRestore"))
             return
@@ -2014,10 +2258,12 @@ class SettingsWindow {
         for one in sets
             labels.Push(SettingsWindow.StampText(one.Stamp, this._lang))
         pick := this._AskChoice(restoreLabel, this._lang.Tr("settings.restorePick"), labels, 1)
-        if (pick = 0)
+        if (pick = 0 || this._closeWanted)
             return
 
         plan := this._Changes().PlanRestore(sets[pick].Path)
+        if this._closeWanted             ; 백업과 비교하는 사이 닫으려 했다 - 묻지 않고 그만둔다
+            return
         if !plan.Ok {
             this._Note(plan.Problem)
             return
@@ -2027,12 +2273,16 @@ class SettingsWindow {
             return
         }
 
+        shown := SnapshotRestore.Summary(plan, this._lang)
         if !this._AskLongConfirm(restoreLabel
-            , this._lang.Tr("settings.restoreConfirm", SettingsWindow.StampText(sets[pick].Stamp, this._lang)
-                , SnapshotRestore.Summary(plan, this._lang)))
+            , this._lang.Tr("settings.restoreConfirm", SettingsWindow.StampText(sets[pick].Stamp, this._lang), shown))
             return
-
-        this._ShowPublished(this._Changes().Restore(plan, sets[pick].Path))
+        res := this._WhileApplying(() => this._ApplyApprovedRestore(sets[pick].Path, shown))
+        if !IsObject(res) {
+            this._Note(this._lang.Tr("settings.changedMeanwhile"))
+            return
+        }
+        this._ShowPublished(res)
     }
 
     ; ==========================================================================
@@ -2054,18 +2304,11 @@ class SettingsWindow {
         ; ★★ 그리고 갈아 끼우다 실패하면 **그 사실을 말한다.** 전에는 바깥을 빈 try 로
         ;    감싸 놓고 "바로 적용됩니다" 라고 말했다. 기록은 됐는데 적용이 안 된 것을
         ;    "됐다" 로 알려 주면, 사용자는 새 설정이 돌고 있다고 믿고 쓴다.
+        ;
+        ; ★★ 전달 기능에 알리는 것이 먼저고, 화면을 새로 그리는 것과 **따로** 한다. 전에는 화면 그리기가 실패하면
+        ;    (적용하는 사이 창이 닫힌 경우) 전달 기능에 알리지 않았다 - 파일은 새 설정인데 메일은 옛 사람에게 갔다.
         activated := res.Activated
         activateProblem := res.ActivateProblem
-        if activated {
-            try {
-                this._ses := res.Session
-                ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
-                this.RefreshTablesAndStatus()
-            } catch as err {
-                activated := false
-                activateProblem := this._lang.ErrText(err)
-            }
-        }
         if (activated && IsObject(this._onApplied)) {
             try this._onApplied.Call()
             catch as err {
@@ -2073,17 +2316,31 @@ class SettingsWindow {
                 activateProblem := this._lang.ErrText(err)
             }
         }
+        viewProblem := ""
+        if (res.Activated && this.IsOpen) {
+            try {
+                this._ses := res.Session
+                ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
+                this.RefreshTablesAndStatus()
+            } catch as err {
+                viewProblem := this._lang.Tr("settings.publishViewStale", this._lang.ErrText(err))
+            }
+        }
 
         tail := ""
         if (res.SnapshotName != "")
             tail := this._lang.Tr("settings.publishTail", res.SnapshotName)
+        tail .= viewProblem
 
         if !activated {
             this._Note(this._lang.Tr("settings.publishNotActive", res.Written.Length, activateProblem, tail
                 , this._lang.Tr("settings.btnValidate")))
             return true
         }
-        this._Note(this._lang.Tr("settings.publishApplied", res.Written.Length, tail))
+        ; 알릴 엔진이 없으면(설정 화면만 켠 --manager) "바로 적용됩니다" 는 거짓이다.
+        this._Note(IsObject(this._onApplied)
+            ? this._lang.Tr("settings.publishApplied", res.Written.Length, tail)
+            : this._lang.Tr("settings.publishSaved", res.Written.Length, tail))
         return true
     }
 
@@ -2092,20 +2349,41 @@ class SettingsWindow {
     ;   눌러야 기록된다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
     ;   돌려주는 true 는 "닫지 않는다" 다 (Gui Close 의 기본 동작을 막는다).
     _OnClose(*) {
+        if this._inWork {
+            this._closeWanted := true    ; 하던 일이 끝나면 닫는다 (_Exclusive)
+            return true
+        }
         if this.SettingsDirty {
             ; 저장(예) · 버림(아니요) · 취소 - 번역한 단추를 가진 창. X · Esc 는 취소다.
-            ans := this._AskButtons(this._lang.Tr("settings.closeUnsaved"), this._lang.Tr("settings.closeTitle")
-                , [this._lang.Tr("settings.btnYes"), this._lang.Tr("settings.btnNo"), this._lang.Tr("settings.btnCancel")]
-                , 1, 3)
-            if (ans = 3)
-                return true
-            if (ans = 1) {
-                this._SaveSettings()
-                if this.SettingsDirty
-                    return true       ; 저장하지 못했다 - 창을 그대로 둔다
+            ; ★ 묻고 저장하는 것도 "하는 일" 이다. "저장했습니다" 안내가 떠 있는 동안 뒤의 창에서 읽어오기를 누르면,
+            ;   안내를 닫는 순간 **그 일을 하는 도중에** 창이 없어진다 (19라운드). 또 누른 X 도 여기서 걸린다.
+            stay := false
+            this._inWork := true
+            this._reloadWanted := false
+            try {
+                ans := this._AskButtons(this._lang.Tr("settings.closeUnsaved"), this._lang.Tr("settings.closeTitle")
+                    , [this._lang.Tr("settings.btnYes"), this._lang.Tr("settings.btnNo"), this._lang.Tr("settings.btnCancel")]
+                    , 1, 3)
+                stay := (ans = 3)
+                if (ans = 1) {
+                    this._SaveSettings()
+                    stay := this.SettingsDirty       ; 저장하지 못했다 - 창을 그대로 둔다
+                }
+            } finally {
+                this._inWork := false
+                this._closeWanted := false           ; 묻는 동안 또 누른 X 는 이 답으로 끝났다
             }
+            if stay {
+                if this._reloadWanted
+                    try this.ShowReloaded()
+                return true
+            }
+            if !this.IsOpen                          ; 그 사이 앱이 창을 치웠다
+                return
         }
         this.Destroy()
+        if IsObject(this._onClosed)
+            this._onClosed.Call()
     }
 
 

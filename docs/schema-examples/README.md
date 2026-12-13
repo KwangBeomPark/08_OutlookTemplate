@@ -21,9 +21,9 @@
 ### 1. 한 줄만 읽으면 그 버튼이 뭘 하는지 안다 (DEC-10)
 
 ```tsv
-seq  level1             level2        to_groups     cc_groups                            body_id  action
-1    Approval Request - Team A    MailTemplate01    EmailTo1    member.a1@…;Common_1;Team_A          BODY1    forward
-2    Approval Request - Team A    MailTemplate01    EmailTo2    member.a1@…;Common_1;Team_A;EmailTo1  BODY2  forward
+seq  level1                       level2            to_groups  to_emails  cc_groups              cc_emails     body_id  action
+1    Approval Request - Team A    MailTemplate01    eRole1                grpComm1;grpA          member.a1@…   BODY1    forward
+2    Approval Request - Team A    MailTemplate01    eRole2                grpComm1;grpA;eRole1   member.a1@…   BODY2    forward
 ```
 
 같은 메뉴 항목이 `seq=1`과 `seq=2`에 **따로 적혀 있다.** 물려받는 것이 없다.
@@ -37,7 +37,7 @@ seq  level1             level2        to_groups     cc_groups                   
 
 ### 2. 중복이 비싸지 않은 이유: 칸에 든 것은 주소가 아니라 그룹 이름
 
-`to_groups`에 `EmailTo1`이 수십 줄 반복되지만, `EmailTo1`이 바뀌어도 그 줄들은
+`to_groups`에 `eRole1`이 수십 줄 반복되지만, `eRole1`이 바뀌어도 그 줄들은
 **한 글자도 고치지 않는다.** `emailGroup_current.tsv`의 한 줄만 바꾸면 전부 따라온다.
 
 반복되는 것이 주소였다면 중복은 사고의 원인이 됐을 것이다. 반복되는 것이 이름이라서
@@ -45,8 +45,8 @@ seq  level1             level2        to_groups     cc_groups                   
 
 ### 3. 결재선 통일 (DEC-02)
 
-결정(DEC-02)에 따라 **2단계 승인 시 `EmailTo1`을 항상 참조에 넣는다.** 그래서 `seq=2`의 모든
-`forward` 행 `cc_groups` 끝에 `EmailTo1`이 붙어 있다.
+결정(DEC-02)에 따라 **2단계 승인 시 `eRole1`을 항상 참조에 넣는다.** 그래서 `seq=2`의 모든
+`forward` 행 `cc_groups` 끝에 `eRole1`이 붙어 있다.
 
 1.0.1에서 이 참조가 팀마다 갈렸던 사고(일부 행만 포함, 나머지 행은 누락)는
 **눈으로 확인할 방법이 없어서** 생겼다. 이제 미리보기 표에서 모든 조합의 참조를
@@ -57,23 +57,23 @@ seq  level1             level2        to_groups     cc_groups                   
 
 ### 3.1 To와 겹치는 주소는 Cc에서 알아서 빠진다
 
-`EmailTo1`은 `Common_1` 그룹에도 들어 있다 (`EmailTo1`이 공통 검토자이기도 하므로).
+`eRole1`은 `grpComm1` 그룹에도 들어 있다 (`eRole1`이 공통 검토자이기도 하므로).
 그래서 `seq=1` 행은 같은 주소가 To와 Cc 양쪽 토큰에 나타난다.
 
-| | `seq=1` (`to_groups = EmailTo1`) | `seq=2` (`to_groups = EmailTo2`) |
+| | `seq=1` (`to_groups = eRole1`) | `seq=2` (`to_groups = eRole2`) |
 |---|---|---|
-| `EmailTo1` 주소 | To에 있으므로 **Cc에서 자동 제외** | To에 없으므로 **Cc에 남음** |
-| 결과 | `EmailTo1`이 받는 사람, 중복 없음 | `EmailTo2`가 받는 사람, `EmailTo1`은 참조 |
+| `eRole1` 주소 | To에 있으므로 **Cc에서 자동 제외** | To에 없으므로 **Cc에 남음** |
+| 결과 | `eRole1`이 받는 사람, 중복 없음 | `eRole2`가 받는 사람, `eRole1`은 참조 |
 
-행을 적는 사람이 "이 단계에서는 `EmailTo1`이 To니까 Cc에서 빼야지"를 **생각할 필요가 없다.**
+행을 적는 사람이 "이 단계에서는 `eRole1`이 To니까 Cc에서 빼야지"를 **생각할 필요가 없다.**
 토큰을 그대로 적어두면 프로그램이 정리한다.
 
 ### 4. 전달이 아닌 행은 수신자 칸을 비운다
 
 ```tsv
-seq  level1    level2          to_groups  cc_groups  body_id  action        target
-1    Tools  Insert Body 2                           BODY2    pastesnippet
-1    Tools  Open the document portal                                  openurl       https://portal.corp.example
+seq  level1  level2                     to_groups  to_emails  cc_groups  cc_emails  body_id  action        target
+1    Tools   Insert Body 2                                                          BODY2    pastesnippet
+1    Tools   Open the document portal                                                        openurl       https://portal.corp.example
 ```
 
 `pastesnippet`은 커서 자리에 서식만 붙여넣고, `openurl`은 브라우저를 연다.
@@ -84,20 +84,21 @@ seq  level1    level2          to_groups  cc_groups  body_id  action        targ
 그리고 `body_id`를 행이 직접 적으므로, 1번 단계에서 `Insert Body 2`를 골라도
 본문 2가 붙는다.
 
-### 5. 담당자 본인 주소는 리터럴로 적는다
+### 5. 담당자 본인 주소는 주소 칸에 바로 적는다
 
-`cc_groups`에는 **그룹 ID와 이메일 주소를 섞어 쓸 수 있다.**
-`member.a1@corp.example;Common_1;Team_A`처럼 담당자 본인 주소는 직접 적고
-공통 참조선은 그룹으로 가리킨다. 현재 `menu1.csv`/`menu2.csv`가 쓰는 방식과 같아
-이관이 단순하다.
+그룹 칸(`to_groups`·`cc_groups`)에는 **그룹 이름만**, 주소 칸(`to_emails`·`cc_emails`)에는 **이메일 주소만** 적는다.
+`cc_groups`에 `grpComm1;grpA`, `cc_emails`에 `member.a1@corp.example`처럼 공통 참조선은 그룹으로 가리키고
+담당자 본인 주소는 바로 적는다. 본인 주소까지 그룹으로 만들 필요가 없다.
 
-본인 주소까지 그룹으로 만들고 싶지는 않을 테니 리터럴을 허용한다.
-단 **형식 검증은 그룹과 똑같이 적용한다** — 유효하지 않은 주소나 미등록 그룹 이름은 거부한다.
+칸에 맞지 않는 글자(그룹 칸의 주소, 주소 칸의 주소 아닌 글자)는 검증이 막는다. 그룹 칸의 이름에 아직 주소가
+없으면 막지 않고 "주소가 필요한 그룹"으로 알리며, 주소를 넣을 때까지 그 메뉴는 전달하지 않는다.
+
+1.5.0 까지는 칸이 둘뿐이라 한 칸에 섞어 적었다. 그 모양도 읽을 때 저절로 나뉜다 (SPEC §5.3).
 
 ### 6. 같은 담당자가 여러 메뉴에 나올 수 있다
 
 `member.a1@corp.example`는 `Approval Request - Team A`와 `Payment Request - Team A`에 모두 있다 (`MailTemplate01`과 `MailTemplate16`).
-참조선이 다르므로(`Common_1` vs `Common_2`) 별개 행이 맞다.
+참조선이 다르므로(`grpComm1` vs `grpComm2`) 별개 행이 맞다.
 
 ### 7. 구분선과 순서
 

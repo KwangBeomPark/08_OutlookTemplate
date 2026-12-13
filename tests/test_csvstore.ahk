@@ -25,6 +25,7 @@
 #Include ..\src\domain\StringsWorkbook.ahk
 #Include ..\src\domain\StringsData.ahk
 #Include ..\src\domain\StringsDomain.ahk
+#Include ..\src\domain\Models.ahk
 
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
 
@@ -315,18 +316,7 @@ T.Case("상위 폴더가 없으면 만든다", "F-017", CaseCreatesParentDir)
 ; 8. 셀 안 목록
 ; ------------------------------------------------------------------------------
 
-T.Case("셀 안 목록을 세미콜론으로 나눈다", "F-018",
-    (*) => T.ArrayEqual(CsvStore.SplitList("Common_1;Team_A;EmailTo1"),
-        ["Common_1", "Team_A", "EmailTo1"]))
-
-T.Case("손으로 쓴 쉼표도 받아준다", "F-018",
-    (*) => T.ArrayEqual(CsvStore.SplitList("A, B ,C"), ["A", "B", "C"]))
-
-T.Case("빈 토큰과 공백은 버린다", "F-018",
-    (*) => T.ArrayEqual(CsvStore.SplitList("A;;  " . ";B;"), ["A", "B"]))
-
-T.Case("빈 셀은 빈 배열", "F-018",
-    (*) => T.Equal(CsvStore.SplitList("   ").Length, 0))
+; ★ 나누기 규칙은 ModelUtil.SplitTokens 하나다 (test_models 가 본다).
 
 T.Case("JoinList는 세미콜론으로 합친다", "F-018",
     (*) => T.Equal(CsvStore.JoinList(["A", "B", "C"]), "A;B;C"))
@@ -364,7 +354,7 @@ CaseSchemaMenus() {
         "(담당자 25 + 구분선 1 + 도구 구분선 1 + 도구 3) x 3단계 = 90행")
 
     ; ★ DEC-10: 한 행이 자기 seq / 받는 사람 / 본문을 전부 적는다.
-    for col in ["seq", "to_groups", "cc_groups", "body_id", "action"] {
+    for col in ["seq", "to_groups", "to_emails", "cc_groups", "cc_emails", "body_id", "action"] {
         T.True(HasHeader(r, col), "menus_current.tsv 에 " . col . " 열이 없습니다")
     }
 
@@ -378,14 +368,14 @@ CaseSchemaMenus() {
         isSep := (row["level1"] = "[sep]" || row["level2"] = "[sep]")
         if (!isSep && row["seq"] = "2" && (act = "" || act = "forward")) {
             seq2Forward++
-            for g in CsvStore.SplitList(row["cc_groups"]) {
-                if (g = "EmailTo1") {
+            for g in ModelUtil.SplitTokens(row["cc_groups"]) {
+                if (g = "eRole1") {
                     seq2WithTl++
                     break
                 }
             }
         }
-        if (row["seq"] = "1" && row["to_groups"] = "EmailTo1")
+        if (row["seq"] = "1" && row["to_groups"] = "eRole1")
             seq1WithApprover1InTo++
     }
     T.True(seq2Forward > 0, "2번 누름의 전달 행을 찾지 못했습니다")
@@ -399,7 +389,7 @@ CaseSchemaGroupsNormalized() {
     r := CsvStore.ReadTable(SchemaDir . "\emailGroup_current.tsv")
     T.True(r.Rows.Length > 0)
     for row in r.Rows {
-        T.Equal(CsvStore.SplitList(row["email"]).Length, 1,
+        T.Equal(ModelUtil.SplitTokens(row["email"]).Length, 1,
             "한 셀에 이메일이 여러 개 있습니다: " . row["email"])
     }
 }

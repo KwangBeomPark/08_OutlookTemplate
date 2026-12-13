@@ -24,7 +24,9 @@
 ; ==============================================================================
 
 class SettingsChanges {
-    ; opts: { Repo, DataDir, Version, Lang, Publisher, Workbook }
+    ; opts: { Repo, DataDir, Version, Lang, Publisher, Workbook, Running }
+    ;   Running   : 전달 기능이 **지금 쓰고 있는** 설정을 돌려주는 함수 (모델 배열 한 벌, 전달 기능이 없으면 0).
+    ;               안 주면 저장소가 마지막으로 읽은 것을 쓴다 (설정 화면만 켠 경우).
     ;   Publisher : 시험이 끼워 넣는 발행기 (Publish(dataDir, tableNames, stage, snapshot, source, operation)).
     ;               안 주면 진짜 SettingsPublisher 다.
     ;   Workbook  : 시험이 끼워 넣는 통합문서 서비스 (ReadCandidate · Create). 안 주면 진짜 WorkbookService 다.
@@ -36,6 +38,7 @@ class SettingsChanges {
         this._publisher := opts.HasProp("Publisher") ? opts.Publisher : ""
         this._workbook := opts.HasProp("Workbook") ? opts.Workbook : ""
         this._hasher := opts.HasProp("Hasher") ? opts.Hasher : FileHasher
+        this._running := opts.HasProp("Running") ? opts.Running : ""
     }
 
     ; ==========================================================================
@@ -163,10 +166,67 @@ class SettingsChanges {
     ;
     ; ★ 목록은 낡을 수 있다 (고르는 사이에 그 한 벌이 실패로 표시되거나 사라질 수 있다). 계획을 세울 때와
     ;   적용할 때 **둘 다** 그 폴더가 지금도 온전한 한 벌 후보인지(이름 · 실패 표시) 다시 본다.
+    ; 지금 돌고 있는 설정 (저장소가 없거나 아직 못 읽었으면 ""). 되돌리기 계획이 받는 사람 변화를 셀 때,
+    ; 읽어오기 · 되돌리기 검사가 "이미 있던 주소 모양 그룹 이름" 을 가릴 때 쓴다. 못 읽으면 "" - 그러면
+    ; 검사는 그런 이름을 모두 거절한다 (닫히는 쪽).
+    _LiveParts() {
+        if !IsObject(this._repo)
+            return ""
+        try return this._repo.Parts()
+        return ""
+    }
+
+    ; 승인 창이 "지금" 이라고 말하는 설정. { Parts, Stopped }
+    ; ★ 저장소가 읽은 것이 아니라 **전달 기능이 쓰는 것**이 기준이다. 파일은 바뀌었는데 전달 기능이 옛 설정을 쥐고
+    ;   있으면, 저장소와 비교한 승인 창은 "받는 사람 변화 없음" 이라고 하고 적용하면 바뀐다 (14라운드).
+    _RunningNow() {
+        if IsObject(this._running) {
+            parts := this._running.Call()
+            if IsObject(parts)
+                return { Parts: parts, Stopped: CandidateCheck.EngineStopped(parts), NoEngine: false }
+            return { Parts: this._LiveParts(), Stopped: true, NoEngine: true }       ; 전달 기능이 시작되지 않았다
+        }
+        live := this._LiveParts()
+        return { Parts: live, Stopped: CandidateCheck.EngineStopped(live), NoEngine: false }
+    }
+
+    ; 디스크의 표 네 장이 이 설정과 같은가: "same" | "different" | "unreadable".
+    ; ★ 못 읽은 것을 "다르다" 고 하지 않는다 (잠깐 잠긴 파일) - "같다" 고도 하지 않는다.
+    _DiskState(parts) {
+        try {
+            disk := Repository(this._dataDir, "", this._lang)
+            disk.Load()
+            return TableDiff.Compare(disk.Parts(), parts, this._lang).HasChanges ? "different" : "same"
+        }
+        return "unreadable"
+    }
+
+    ; 디스크의 표가 전달 기능이 쓰는 것(live)과 다를 때, 들여놓을 것(cand)에 비추어 무엇을 말해야 하는가.
+    ;   Overwritten: 디스크의 내용이 덮인다 (손으로 고친 것이 사라진다)
+    ;   Ahead      : 디스크에는 이미 들여놓을 내용이 있다 - 전달 기능만 옛것을 쓴다 (사라지는 것은 없다)
+    ; 읽지 못하면 둘 다 아니다.
+    _DiskAgainst(live, cand) {
+        differs := (this._DiskState(live) = "different")
+        isCand := differs ? this._DiskState(cand) : ""
+        return { Overwritten: differs && isCand = "different", Ahead: differs && isCand = "same" }
+    }
+
     PlanRestore(snapshotDir) {
         if !AppPaths.IsRestorable(snapshotDir)
             return { Ok: false, Problem: this._lang.Tr("settings.restoreStale", String(snapshotDir)) }
-        return SnapshotRestore().Plan(this._dataDir, snapshotDir, this._lang)
+        now := this._RunningNow()
+        plan := SnapshotRestore().Plan(this._dataDir, snapshotDir, this._lang, now.Parts, now.Stopped)
+        if (plan.Ok && IsObject(now.Parts)) {
+            about := this._DiskAgainst(now.Parts, plan.Parts)
+            plan.FilesDiffer := about.Overwritten
+            plan.FilesAhead := about.Ahead
+        }
+        ; 전달 기능이 시작되지 않았으면 같은 한 벌로도 다시 시작해 볼 수 있어야 한다 (PlanImport 의 Retry 와 같다)
+        if (plan.Ok && now.NoEngine && !plan.HasChanges) {
+            plan.HasChanges := true
+            plan.Retry := true
+        }
+        return plan
     }
 
     ; 계획대로 되돌린다. 표와 본문을 **한 묶음**으로 발행한다 - 표는 같고 HTML 만 달라도 한다.
@@ -338,6 +398,7 @@ class SettingsChanges {
     ;   { Ok: false, Problem }
     ;   { Ok: true, Parts, Path, Fingerprint, ToCreate: [만들 빈 본문 파일의 절대 경로...], Diff, Same, Warnings }
     ;   Same: 표가 지금과 같다 (그래도 승인된 빈 본문 파일은 만든다 - 발행은 하지 않는다).
+    ;     받는 사람은 이미 승인된 그대로이고 빈 파일을 만들지는 따로 물었으므로, 창은 차이 확인을 또 묻지 않는다.
     ;
     ; ★★ **검사가 터지는 것은 "문제 없음" 이 아니다.**
     ;
@@ -360,18 +421,29 @@ class SettingsChanges {
                 ;   만들면 설정 파일들 사이에 HTML 이 흩어진다. 어느 쪽이든 엔진 · 설정 창이
                 ;   두 자리를 다 보므로 만든 파일은 찾아진다.
                 places := BodyTemplate.PathCandidates(this._dataDir, m.FileName)
-                if (places.Length > 1)
+                ; ★ 빠졌다고 본 뒤로 사용자가 파일을 넣었으면 만들지 않는다 - 그 파일을 읽어 보고 판단한다.
+                ;   "빈 파일이 생긴다" 고 치면, 읽을 수 없는 파일인데도 "이제 전달됩니다" 라고 한다 (16라운드).
+                arrived := false
+                for p in places
+                    arrived := arrived || CsvStore.IsRegularFile(p)
+                if (places.Length > 1 && !arrived)
                     toCreate.Push(places[2])
             }
         }
 
         ; 쓸 수 없는 설정이면 들여놓지 않는다 (본문 파일 누락 등).
         refusal := ""
+        newFiles := Map()
         try {
             willExist := []
-            for p in toCreate
-                willExist.Push(Trim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), " `t\"))
-            refusal := CandidateCheck.Refusal(this._dataDir, cand.Parts, willExist, ui)
+            for p in toCreate {
+                rel := LTrim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), "\")
+                willExist.Push(rel)
+                newFiles[rel] := ""             ; 빈 파일로 생긴다
+            }
+            refusal := CandidateCheck.Refusal(this._dataDir, cand.Parts, willExist, ui, this._LiveParts())
+            if (refusal = "")
+                refusal := CandidateCheck.NewHiddenAddressProblem(cand.Parts, ui, this._LiveParts())
         } catch as err {
             return { Ok: false, Problem: ui.Tr("settings.checkCrashed", ui.ErrText(err)) }
         }
@@ -381,13 +453,36 @@ class SettingsChanges {
         ; ★ 차이를 못 내면 **보여줄 것이 없으므로 승인을 받을 수 없다.** 조용히
         ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
         diff := ""
+        badAfter := ""
+        same := false
+        about := { Overwritten: false, Ahead: false }
+        retry := false
         try {
-            diff := TableDiff.Compare(this._repo.Parts(), cand.Parts, ui)
+            now := this._RunningNow()
+            live := IsObject(now.Parts) ? now.Parts : this._repo.Parts()
+            badAfter := CandidateCheck.BodyFileProblems(this._dataDir, cand.Parts.Bodies, newFiles)
+            diff := TableDiff.Compare(live, cand.Parts, ui
+                , CandidateCheck.BodyFileProblems(this._dataDir, live.Bodies)
+                , badAfter
+                , now.Stopped)
+            ; "바꿀 것이 없다" 는 전달 기능과 **디스크의 파일** 둘 다 같을 때만이다. 기록한 뒤 다시 읽기에 실패했으면
+            ;   저장소도 옛것이다 - 파일을 새로 읽어 본다 (못 읽으면 같다고 하지 않는다).
+            unchanged := !diff.HasChanges && (this._DiskState(cand.Parts) = "same")
+            ; 전달 기능이 시작되지 않았으면(단축키를 못 걸었다 등) 같은 설정이라도 다시 시작해 볼 길을 남긴다 - "바꿀 것이
+            ;   없습니다" 로 끝내면 앱을 껐다 켜는 수밖에 없다 (16라운드).
+            retry := unchanged && now.NoEngine
+            same := unchanged && !retry
+            ; 지금 파일이 전달 기능이 쓰는 것과 다르다 (파일을 손으로 고쳤거나, 적용한 뒤 다시 읽지 못했다). 승인하면
+            ;   파일의 그 내용은 덮인다 - 비교가 전달 기능 기준이라 목록에는 나오지 않으므로 따로 말한다.
+            if !same
+                about := this._DiskAgainst(live, cand.Parts)
         } catch as err {
             return { Ok: false, Problem: ui.Tr("settings.diffCrashed", ui.ErrText(err)) }
         }
         return { Ok: true, Parts: cand.Parts, Path: cand.Path, Fingerprint: cand.Fingerprint
-            , ToCreate: toCreate, Diff: diff, Same: (IsObject(diff) && !diff.HasChanges)
+            , ToCreate: toCreate, Diff: diff, Same: same
+            , BodyProblems: SettingsChanges._BodyProblemKey(badAfter)
+            , FilesDiffer: about.Overwritten, FilesAhead: about.Ahead, Retry: retry
             , Warnings: cand.Parts.Warnings }
     }
 
@@ -405,6 +500,8 @@ class SettingsChanges {
     ApplyImport(plan) {
         made := []
         failure := this._CreateEmptyBodies(plan.ToCreate, made)
+        if (failure = "")
+            failure := this._BodiesChangedSince(plan)
         if (failure != "") {
             this._RemoveCreatedBodies(made)
             return { Ok: false, Problem: failure }
@@ -466,6 +563,28 @@ class SettingsChanges {
                 return ui.Tr("settings.bodyIsFolder", p)
         }
         return ""
+    }
+
+    ; 쓸 수 없는 본문의 모음을 한 글로 (계획 때와 적용 직전을 견준다).
+    static _BodyProblemKey(problems) {
+        out := ""
+        for p in problems
+            out .= p.BodyId . "`t" . p.FileName . "`t" . (p.Unreadable ? 1 : 0) . "`n"
+        return out
+    }
+
+    ; 빈 파일까지 만든 지금, **전달할 때 실제로 읽을 본문**이 승인하신 계획과 같은가. 같으면 "".
+    ; ★ 그 사이 들어온 파일이 읽을 수 없는 것이면(만들려던 자리든, 먼저 보는 다른 자리든) 승인하신 글은 "이제
+    ;   전달됩니다" 인데 전달은 실패한다 - 표를 들여놓기 전에 멈춘다 (16 · 17라운드). 확인이 터져도 멈춘다.
+    _BodiesChangedSince(plan) {
+        try {
+            now := CandidateCheck.BodyFileProblems(this._dataDir, plan.Parts.Bodies)
+            if (SettingsChanges._BodyProblemKey(now) == plan.BodyProblems)
+                return ""
+        } catch as err {
+            return this._lang.Tr("settings.checkCrashed", this._lang.ErrText(err))
+        }
+        return this._lang.Tr("settings.changedMeanwhile")
     }
 
     ; 이 읽어오기가 만든 파일을 지운다. **우리가 쓴 빈 문서 그대로일 때만** 지운다 -

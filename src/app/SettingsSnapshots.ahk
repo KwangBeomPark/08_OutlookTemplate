@@ -204,7 +204,7 @@ class SettingsSnapshots {
             ; 설정 폴더 안의 것만 상대 경로로 바꾼다 (밖이면 이 한 벌 안의 어느 파일도 아니다)
             if (StrCompare(SubStr(p, 1, StrLen(root) + 1), root . "\", false) != 0)
                 continue
-            rel := Trim(SubStr(p, StrLen(root) + 1), " `t\/")
+            rel := LTrim(SubStr(p, StrLen(root) + 1), "\/")
             if (rel = "")
                 continue
             target := dir . "\" . rel
@@ -236,8 +236,8 @@ class SettingsSnapshots {
     }
 
     _AbsoluteOne(path) {
-        p := Trim(String(path))
-        if (p = "")
+        p := String(path)                     ; 실제 파일의 이름이다 - 앞 공백도 이름의 일부라 빼지 않는다
+        if (Trim(p) = "")
             return ""
         r := StrReplace(p, "/", "\")
         ; 이미 절대 경로 (드라이브 · UNC · 루트)

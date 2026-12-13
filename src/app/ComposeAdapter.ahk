@@ -104,6 +104,9 @@ class NewOutlookAdapter {
             res.AddError("To", this._lang.Tr("root.noTo"))
         if (draft.UnknownTokens.Length > 0)
             res.AddError(this._lang.Tr("root.fieldRecipients"), this._lang.Tr("root.unknownTokens", this._JoinList(draft.UnknownTokens, ", ")))
+        ; 주소가 아직 없는 그룹이 든 줄은 보내지 않는다 - 그 그룹의 사람들이 빠진 채 나간다.
+        if (HasProp(draft, "PendingGroups") && draft.PendingGroups.Length > 0)
+            res.AddError(this._lang.Tr("root.fieldRecipients"), this._lang.Tr("root.pendingGroups", this._JoinList(draft.PendingGroups, ", ")))
         if (Trim(draft.MissingBodyId) != "")
             res.AddError(this._lang.Tr("root.fieldBody"), this._lang.Tr("root.missingBodyId", draft.MissingBodyId))
 

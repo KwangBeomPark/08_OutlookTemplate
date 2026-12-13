@@ -57,9 +57,9 @@ class StringsRoot {
             , "`n`nSettings folder: {1}`n`nTo go back to the previous settings, copy the files from the most recent dated folder inside presets\_snapshots into this folder, overwriting. The steps are in the README.txt in that folder."
             , "`n`nFolder ustawień: {1}`n`nAby wrócić do poprzednich ustawień, skopiuj pliki z najnowszego folderu z datą w presets\_snapshots do tego folderu z nadpisaniem. Opis jest w pliku README.txt w tamtym folderze."],
         ["root.startAskFix"
-            , "`n`n설정 화면을 열어 고치시겠습니까?`n`n(고치고 저장한 뒤 프로그램을 다시 시작하면 전달이 동작합니다)"
-            , "`n`nOpen the settings window to fix this?`n`n(After you fix and save, restart the program and forwarding will work)"
-            , "`n`nOtworzyć okno ustawień, aby to naprawić?`n`n(Po poprawieniu i zapisaniu uruchom program ponownie, a przekazywanie zacznie działać)"],
+            , "`n`n설정 화면을 열어 고치시겠습니까?`n`n(엑셀이나 자동 백업으로 고쳐 적용하면 전달이 바로 시작됩니다. 설정 파일을 직접 고쳤으면 프로그램을 다시 시작하세요)"
+            , "`n`nOpen the settings window to fix this?`n`n(Fix it through Excel or an automatic backup and forwarding starts right away. If you edit the settings files yourself, restart the program)"
+            , "`n`nOtworzyć okno ustawień, aby to naprawić?`n`n(Po poprawieniu przez Excel lub automatyczną kopię przekazywanie zacznie działać od razu. Jeśli edytujesz pliki ustawień samodzielnie, uruchom program ponownie)"],
         ["root.settingsWinFailed"
             , "설정 화면도 열지 못했습니다.`n`n{1}`n`n설정 폴더를 직접 여세요: {2}"
             , "The settings window could not be opened either.`n`n{1}`n`nOpen the settings folder yourself: {2}"
@@ -190,6 +190,10 @@ class StringsRoot {
             , "해석할 수 없는 수신자 토큰이 있습니다: {1}"
             , "There are recipient tokens that cannot be resolved: {1}"
             , "Są tokeny odbiorców, których nie można rozpoznać: {1}"],
+        ["root.pendingGroups"
+            , "주소가 아직 없는 그룹: {1} - 수신자 그룹(emailGroup)에 주소를 넣으세요"
+            , "Groups with no address yet: {1} - add their addresses to the recipient groups (emailGroup)"
+            , "Grupy bez adresu: {1} - dodaj ich adresy w grupach odbiorców (emailGroup)"],
         ["root.fieldBody"
             , "본문"
             , "Body"

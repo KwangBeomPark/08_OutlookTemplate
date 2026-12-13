@@ -53,17 +53,20 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `StartupManager.ahk` | 윈도우 시작프로그램 바로가기 |
 | **`domain/`** | |
 | `Models.ahk` | 행 타입의 선언적 스키마와 `RowMapper`, 값 객체 (`MenuRow` · `ApprovalLevel` · `RecipientEntry` · `BodyTemplate` · `ComposeDraft` · `ValidationResult`) |
-| `Catalog.ahk` | 불변 스냅샷(활성 항목만). 그룹 토큰 전개, `BuildComposeDraft`, 단계 · 그룹 · 본문 조회 |
+| `Catalog.ahk` | 불변 스냅샷(활성 항목만). 받는 사람 칸의 항목 판정(`ClassifyRecipientToken`)과 전개, 주소가 필요한 그룹, 검증, `BuildComposeDraft`, 단계 · 그룹 · 본문 조회 |
 | `ActionRegistry.ahk` | 동작 이름 한 곳. 동작마다 `Validate` · `Prepare` · `Execute`, 수신자 · 본문을 쓰는지 규칙 |
 | `EditSession.ahk` | 설정 네 표를 **읽는** 질의만 한다. 고치는 일은 통합문서가 한다 |
 | `WorkbookSchema.ahk` | 시트 ↔ 표 대응, 열 이름, 드롭다운 목록. 순수 자료 |
-| `TableDiff.ahk` | 들여놓기 전에 두 설정이 무엇이 다른지 사용자의 말로 보여준다 |
+| `RecipientMigration.ahk` | 옛 모양(받는 사람 칸 둘) 메뉴 표의 주소를 주소 칸으로 옮기고, 받는 사람이 같은지 확인한다. `Repository` · `WorkbookService` · `SnapshotRestore` 가 부른다 |
+| `TableDiff.ahk` | 들여놓기 전에 두 설정이 무엇이 다른지, 받는 사람이 누구에서 누구로 달라지는지(`RecipientDiff`) 사용자의 말로 보여준다 |
 | `HtmlTidy.ahk` | 본문 HTML 정리(`Clean`), 글자만 뽑기(`ToText`), 표시용 줄바꿈(`Readable`) |
 | `UpdatePlan.ahk` | 업데이트 판단 전부. 버전 비교, 채널 값(`Off` · `GitHub`)과 옛 이름 별칭, 자산 선택, 확인 주기 |
 | `ReleaseJson.ahk` | 릴리즈 메타데이터용 엄격하고 크기가 정해진 JSON 읽기 (읽기만 한다) |
 | **`app/`** | |
 | `Repository.ahk` | 네 표를 읽어 `Catalog` 스냅샷을 만든다 (`DetectFormat` · `Load` · `Reload` · `Parts`). 표 쓰기는 `WriteParts` 하나이고 `SettingsPublisher` 가 부른다 |
 | `SettingsStore.ahk` | `settings.ini` 스키마 · 읽기 · 쓰기 · 검증, 옛 키 이어받기, `OnChanged` |
+| `SettingsChanges.ahk` | 설정 창이 **표와 본문**을 바꾸는 일: 읽어오기 · 되돌리기의 계획(무엇이 달라지는지)과 적용, 본문 저장, 빈 본문 만들기. 창은 묻고 보여 주기만 한다. [일반] 탭의 `settings.ini` 저장은 여기를 지나지 않고 `SettingsStore.Save` 가 한다 |
+| `SettingsSnapshots.ahk` | 덮어쓰기 전에 지금 설정 한 벌을 자동 백업으로 남긴다 |
 | `SettingsPublisher.ahk` | 네 표와 본문을 **함께** 갈아 끼운다. 끊기면 `pending.tsv` 로 알아보고 앞으로 마친다 |
 | `WorkbookService.ahk` | 통합문서 경로 · 만들기 · 읽어오기 후보, 옛 파일 이름 채택 질문 |
 | `CandidateCheck.ahk` | 들여놓기 전 검사. 읽어오기와 되돌리기가 같은 검사를 지난다 |
@@ -75,6 +78,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `MenuPresenter.ahk` | `Win+Shift+Z` 상태 머신, 팝업, 트레이. 트레이의 유일한 주인이다 |
 | `PreviewWindow.ahk` | 누름 단계별 미리보기. Outlook 없이 같은 초안 함수를 쓴다 |
 | `SettingsWindow.ahk` | 설정 창 (메뉴 구성 · 수신자 그룹 · 이메일 본문 · 일반 네 탭). 보여주고 누르는 일만 한다 |
+| `AskDialog.ahk` | 묻는 창과 긴 글 창 (번역한 단추, Enter · Esc 규칙). 창들이 함께 쓴다 |
 | `UpdateWindow.ahk` | 정보 · 업데이트 창 (사용법, 메뉴 그룹, 설정 폴더, 상태, 확인 · 설치 · 릴리즈 페이지) |
 
 ---

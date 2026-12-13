@@ -347,9 +347,21 @@ class ActionRegistry {
         } else if (HasProp(draft, "To") && IsObject(draft.To)) {
             toCount := draft.To.Length
         }
-        if (toCount == 0) {
+        ; 주소가 필요한 그룹만 있어 0명인 줄은 "비었다" 가 아니다 - 그 그룹을 따로 알린다 (Catalog [오류 12] 와 같다).
+        ; ★ 받는 사람(To) 칸의 주소 필요 그룹만 센다. 참조(Cc) 칸에만 있으면 To 는 정말 비었다.
+        pendingList := (HasProp(draft, "PendingGroups") && IsObject(draft.PendingGroups)) ? draft.PendingGroups : []
+        toPending := 0
+        if (toCount == 0 && IsObject(catalog) && HasMethod(catalog, "ClassifyRecipientCell") && HasProp(menuRow, "ToGroups")) {
+            for one in catalog.ClassifyRecipientCell("groups", menuRow.ToGroups) {
+                if (one.Class = "pending")
+                    toPending++
+            }
+        }
+        if (toCount == 0 && toPending = 0) {
             result.AddError(loc, ul.Tr("dom.arNoTo"), ul.Tr("dom.arNoToHint"))
         }
+        for grp in pendingList
+            result.AddWarning(loc, ul.Tr("dom.arPendingGroup", grp), ul.Tr("dom.arPendingGroupHint"))
 
         ; 알 수 없는 수신 그룹 토큰 검사 (유사 이름 추천 포함)
         if (HasProp(draft, "UnknownTokens") && IsObject(draft.UnknownTokens)) {

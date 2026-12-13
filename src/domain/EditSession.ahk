@@ -144,16 +144,22 @@ class EditSession {
     }
 
     ; 그룹이 쓰이는 곳. 이름 바꾸기·삭제가 안전한지 판단하는 근거다.
+    ; ★ **메뉴 줄 하나에 하나**다. 한 줄이 받는 사람과 참조에 같은 그룹을 써도 1 로 센다
+    ;   ("쓰임 2" 가 "메뉴 두 개" 로 읽히기 때문이다). 어느 칸인지는 Columns 에 다 있다.
     GroupUsage(groupId) {
         want := Trim(groupId)
         out := []
         for idx, mrow in this._menus {
-            if mrow.IsGroupSeparator
+            ; ★ 1단 · 2단 구분선 모두 뺀다 - 구분선의 받는 사람 칸은 아무 데도 쓰이지 않는다 (엔진 검사와 같다)
+            if mrow.IsSeparator
                 continue
+            cols := []
             if this._HasToken(mrow.ToGroups, want)
-                out.Push({ Index: idx, Row: mrow, Column: "to_groups" })
+                cols.Push("to_groups")
             if this._HasToken(mrow.CcGroups, want)
-                out.Push({ Index: idx, Row: mrow, Column: "cc_groups" })
+                cols.Push("cc_groups")
+            if (cols.Length > 0)
+                out.Push({ Index: idx, Row: mrow, Column: cols[1], Columns: cols })
         }
         return out
     }
@@ -177,21 +183,11 @@ class EditSession {
         return out
     }
 
-    _SplitTokens(cell) {
-        out := []
-        for part in StrSplit(Trim(cell), Chr(59)) {
-            t := Trim(part)
-            if (t != "")
-                out.Push(t)
-        }
-        return out
-    }
-
     _HasToken(cell, token) {
         want := Trim(token)
         if (want = "")
             return false
-        for t in this._SplitTokens(cell) {
+        for t in ModelUtil.SplitTokens(cell) {
             if (StrCompare(t, want, false) = 0)
                 return true
         }

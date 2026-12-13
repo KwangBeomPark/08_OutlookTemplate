@@ -1,0 +1,17 @@
+﻿group_id	email	person_name	note	enabled
+EmailTo1	approver1@corp.example	Approver 1	MenuGroup1 approver. Cc on MenuGroup2.	1
+EmailTo2	approver2@corp.example	Approver 2	MenuGroup2 approver	1
+Common_1	approver1@corp.example	Approver 1	Common review 1	1
+Common_1	reviewer1@corp.example	Reviewer 1	Common review 1	1
+Common_1	team.dl@corp.example	Team mailing list	Team mailing list	1
+Common_2	approver1@corp.example	Approver 1	Common review 2	1
+Common_2	reviewer2@corp.example	Reviewer 2	Common review 2	1
+Common_2	team.dl@corp.example	Team mailing list	Team mailing list	1
+Team_A	team.a.lead@corp.example	Team A lead	Team A	1
+Team_A	team.a.member1@corp.example	Team A member	Team A	1
+Team_B	team.b.lead@corp.example	Team B lead	Team B	1
+Team_C	team.c.lead@corp.example	Team C lead	Team C	1
+Team_D	team.d.lead@corp.example	Team D lead	Team D	1
+Team_E	team.e.lead@corp.example	Team E lead	Team E	1
+Team_X	team.x.lead@corp.example	Team X member	Team X only	1
+Extra_C	extra.c@corp.example	Team C extra Cc	Others only	1

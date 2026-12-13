@@ -142,14 +142,25 @@ class WorkbookService {
             return { Ok: false, Problem: useLang.Tr("wb.missingSheets", WorkbookSchema.JoinNames(missing)) }
 
         parts := { Levels: [], Menus: [], Groups: [], Bodies: [], Warnings: [] }
+        menuHeaders := []
         for one in WorkbookSchema.Sheets {
             got := this._SheetToModels(one, sheets[one.Sheet], useLang)
             if !got.Ok
                 return { Ok: false, Problem: got.Problem }
             parts.%WorkbookService._PartKeyFor(one.Sheet)% := got.Rows
+            if (one.Class = MenuRow)
+                menuHeaders := got.Headers
             for w in got.Warnings
                 parts.Warnings.Push(w)
         }
+
+        ; ★ 1.5.0 이 만든 통합문서의 menus 시트에는 to_emails · cc_emails 열이 없다 - 옛 모양으로 읽어
+        ;   주소를 주소 칸으로 옮긴다. "열이 없음" 과 "사람이 열을 비움" 을 이렇게 가른다 (menu-editor.md §6).
+        mig := RecipientMigration.Normalize(parts, menuHeaders, useLang)
+        if !mig.Ok
+            return { Ok: false, Problem: useLang.Tr("wb.sheetHasErrors", "menus"
+                , WorkbookSchema.TitleIn(WorkbookSchema.EntryFor("menus"), useLang)) . "`n  - " . mig.Problem }
+        parts := mig.Parts
 
         ; 읽는 사이에 파일이 바뀌지 않았는가 - 읽기 전 지문과 같아야 한다.
         fpAfter := ""
@@ -215,7 +226,7 @@ class WorkbookService {
                     , (raw.Has("__line") ? raw["__line"] : "?"), raw["__overflow"]))
             }
         }
-        return { Ok: true, Rows: res.Rows, Warnings: warnings }
+        return { Ok: true, Rows: res.Rows, Warnings: warnings, Headers: table.Headers }
     }
 
     static _PartKeyFor(sheetName) {
@@ -360,12 +371,19 @@ class WorkbookService {
                 . " Text yourself before typing."
             , "  · 오른쪽에 새로 더한 열은 텍스트 서식이 아닙니다. 값을 넣기 전에"
                 . " 직접 텍스트 서식을 주세요."],
-            ["  · to_groups and cc_groups in menus hold several values in one cell,"
-                . " separated by semicolons (;). Group names and real addresses can be mixed."
-                . " That is why these two columns have no dropdown."
-            , "  · menus 의 to_groups · cc_groups 는 한 칸에 여러 값입니다. 쌍반점(;) 으로"
-                . " 나눕니다. 그룹 이름과 실제 주소를 섞어 쓸 수 있습니다. 그래서 이 두 칸에는"
-                . " 드롭다운이 없습니다."],
+            ["  · Recipients in menus take four columns: to_groups / cc_groups hold group"
+                . " names only, to_emails / cc_emails hold addresses only. Each cell may hold"
+                . " several values separated by semicolons (;), so these columns have no dropdown."
+            , "  · menus 의 받는 사람은 칸 넷입니다. to_groups · cc_groups 에는 그룹 이름만,"
+                . " to_emails · cc_emails 에는 주소만 적습니다. 한 칸에 여러 값을 쌍반점(;) 으로"
+                . " 나눠 적을 수 있어서 이 칸들에는 드롭다운이 없습니다."],
+            ["  · You may type a group name in menus before it has addresses. The import"
+                . " shows the menus it blocks, and they will not forward until you add a row"
+                . " for it in emailGroup. Do not add that row without an address - email is required."
+            , "  · 아직 주소가 없는 그룹 이름도 menus 의 그룹 칸에 먼저 적을 수 있습니다. 읽어올 때"
+                . " 그 그룹 때문에 막히는 메뉴를 보여 드리고, 그 메뉴는 emailGroup 에"
+                . " 주소 줄을 더할 때까지 전달되지 않습니다. emailGroup 에 주소 없이 이름만 적은"
+                . " 줄은 두지 마세요 - email 은 꼭 있어야 합니다."],
             ["  · Every dropdown is only a suggestion. Values not in the list are accepted:"
                 . " NONE (no body) in body_id, [sep] (separator) in level1 / level2 and"
                 . " yes / true in enabled are all valid."
@@ -385,11 +403,13 @@ class WorkbookService {
             , "  · 열을 더하셔도 그대로 보존됩니다. 단 1행에 제목이 있어야 하고,"
                 . " 제목을 '__' 로 시작하지는 마세요 (프로그램이 쓰는 이름입니다)."],
             ["  · Renaming a group_id does NOT update menus. Change to_groups / cc_groups"
-                . " too. Excel's Replace also changes look-alikes (Team_A inside Team_AS);"
-                . " the import check refuses those, because the result is an unknown group."
+                . " too. Excel's Replace also changes look-alikes (grpA inside grpAB); the"
+                . " difference check lists every menu whose recipients change or that such a"
+                . " name blocks."
             , "  · group_id 이름을 바꿔도 menus 는 따라오지 않습니다. to_groups · cc_groups"
-                . " 도 함께 바꾸세요. 엑셀의 바꾸기는 비슷한 이름(Team_AS 안의 Team_A)도"
-                . " 바꾸는데, 그렇게 망가진 이름은 없는 그룹이라 읽어올 때 걸러집니다."],
+                . " 도 함께 바꾸세요. 엑셀의 바꾸기는 비슷한 이름(grpAB 안의 grpA)도 바꾸는데,"
+                . " 읽어올 때 차이 확인에 받는 사람이 달라지는 메뉴와 그런 이름 때문에 막히는"
+                . " 메뉴가 모두 보입니다."],
             ["", ""],
             ["Not in this workbook", "여기 들어가지 않는 것"],
             ["  · Body HTML. The bodies sheet is only an index; the text itself is"

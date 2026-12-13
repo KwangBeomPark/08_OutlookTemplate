@@ -27,6 +27,7 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\HtmlTidy.ahk
@@ -74,8 +75,8 @@ WithoutExampleDomain(p) {
     for g in p.Groups
         g.Email := StrReplace(g.Email, "@corp.example", "@corp.internal")
     for m in p.Menus {
-        m.ToGroups := StrReplace(m.ToGroups, "@corp.example", "@corp.internal")
-        m.CcGroups := StrReplace(m.CcGroups, "@corp.example", "@corp.internal")
+        m.ToEmails := StrReplace(m.ToEmails, "@corp.example", "@corp.internal")
+        m.CcEmails := StrReplace(m.CcEmails, "@corp.example", "@corp.internal")
     }
     return p
 }
@@ -181,6 +182,14 @@ T.Case("1단 구분선은 구분선으로 보인다", "MGR-02", (*) => (
     ses := NewSession(),
     rows := SettingsWindow.BuildMenuTable(ses, "1"),
     T.True(CountSeps(rows) > 0, "구분선 줄이 하나도 없습니다")
+))
+
+; 1.5.1: 받는 사람 칸이 넷이 되어도 표의 받는 사람 · 참조 열은 하나씩 - 그룹과 주소를 이어 보인다
+T.Case("메뉴 표의 받는 사람 · 참조는 그룹과 주소를 이어 보인다", "MGR-02", (*) => (
+    T.Equal(SettingsWindow.JoinCells("grpA;eRole1", "kim@corp.internal"), "grpA;eRole1; kim@corp.internal"),
+    T.Equal(SettingsWindow.JoinCells("", "kim@corp.internal"), "kim@corp.internal"),
+    T.Equal(SettingsWindow.JoinCells("grpA", ""), "grpA"),
+    T.Equal(SettingsWindow.JoinCells(" ", " "), "")
 ))
 
 CountSeps(rows) {
@@ -381,7 +390,7 @@ T.Case("상태 줄은 오류가 없으면 문제 없다고만 말한다", "MGR-1
 
 T.Case("상태 줄은 오류가 있으면 고치는 곳(통합문서)을 말한다", "MGR-10", (*) => (
     p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Item("1", "Typo", "Row", "NOPE")),
+    p.Menus.Push(Fx.Item("1", "Typo", "Row", "boss@corp")),
     ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     txt := SettingsWindow.StatusLine(ses.Validate()),
     T.Contains(txt, "오류"),
@@ -1028,7 +1037,7 @@ CaseExcelReloadShowsDiff() {
 
     ; 엑셀이 한 줄 더한 후보 (디스크에서 읽어 온 것과 같은 모양)
     cand := repo.Parts()
-    cand.Groups.Push(Fx.Rcpt("Common_1", "excel@corp.example", "엑셀"))
+    cand.Groups.Push(Fx.Rcpt("grpComm1", "excel@corp.example", "엑셀"))
 
     res := TableDiff.Compare(ses.Parts(), cand)
     T.True(res.HasChanges)
@@ -1408,12 +1417,13 @@ CaseRefusalStopsBrokenReference() {
     p := Fx.StandardParts()
 
     ; ★ 표를 따로 고르면 생기는 바로 그 사고다. 메뉴만 남의 것으로 바꿨는데
-    ;   그 메뉴가 내 emailGroup 에 없는 그룹을 가리킨다.
-    p.Menus.Push(Fx.Item("1", "Request A", "Item Z", "NoSuchGroup"))
+    ;   그 메뉴가 내 bodies 에 없는 본문을 가리킨다. (1.5.1 부터 emailGroup 에 없는 그룹 이름은
+    ;   끊어진 참조가 아니라 "주소가 필요한 그룹" 이다 - 막지 않고 알린다.)
+    p.Menus.Push(Fx.Item("1", "Request A", "Item Z", "EmailTo1", "", "NoSuchBody"))
 
     why := CandidateCheck.Refusal(d, p)
     T.True(why != "", "★ 참조가 끊어졌는데 적용을 허락했습니다")
-    T.Contains(why, "NoSuchGroup", "어느 그룹이 없는지 알려주지 않습니다")
+    T.Contains(why, "NoSuchBody", "어느 본문이 없는지 알려주지 않습니다")
     ; ★ 이제 짝이 되는 표를 "presets 폴더에 넣으라" 고 하지 않는다. 고치는 곳이
     ;   통합문서 하나이므로, 같은 통합문서의 다른 **시트**를 보라고 말해야 한다.
     T.Contains(why, "시트", "어디를 고쳐야 하는지 안내하지 않습니다")
@@ -2273,7 +2283,7 @@ CaseImportRefusedCandidatePublishesNothing() {
     notes := []
     mw := OpenWindowRaw(dir, notes, (text, title) => true)
     cand := mw._repo.Parts()
-    cand.Menus.Push(Fx.Item("1", "Request A", "Item Z", "NoSuchGroup"))
+    cand.Menus.Push(Fx.Item("1", "Request A", "Item Z", "eRole1", "", "NoSuchBody"))
     cand.Warnings := []
     fake := FakeWorkbook(cand)
     mw._workbook := fake
@@ -2282,7 +2292,7 @@ CaseImportRefusedCandidatePublishesNothing() {
     T.Equal(TablesText(dir), before, "★★ 쓸 수 없는 설정이 디스크에 들어갔습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★ 거절했는데 발행까지 갔습니다 (백업이 생겼습니다)")
     T.False(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "", "★ 거절했는데 발행 기록이 있습니다")
-    T.True(notes.Length = 1 && InStr(notes[1], "NoSuchGroup") > 0, "무엇이 문제인지 말하지 않습니다: " . (notes.Length ? notes[1] : "(알림 없음)"))
+    T.True(notes.Length = 1 && InStr(notes[1], "NoSuchBody") > 0, "무엇이 문제인지 말하지 않습니다: " . (notes.Length ? notes[1] : "(알림 없음)"))
 }
 T.Case("★★ 읽어오기: 쓸 수 없는 설정은 발행하지 않고 이유를 말한다", "MGR-50", CaseImportRefusedCandidatePublishesNothing)
 
@@ -3065,7 +3075,7 @@ ScheduleDialogAction(title, how) {
     act := () => DialogAction(title, how, state)
     SetTimer(act, 100)
     ; 안전장치 (창이 안 뜨거나 키가 안 먹어도 시험이 멈춰 서지 않게)
-    SetTimer(() => (state.Done ? 0 : (SetTimer(act, 0), state.Done := true, DialogForceClose(title))), -10000)
+    SetTimer(() => (SetTimer(act, 0), state.Done := true, DialogForceClose(title)), -10000)
 }
 DialogAction(title, how, state) {
     if state.Done
@@ -3079,9 +3089,15 @@ DialogAction(title, how, state) {
         WinClose("ahk_id " . hwnd)
         return
     }
+    ; ★ Send 는 창이 앞에 있을 때만 쓴다. 사람이 다른 창을 쓰고 있거나 화면이 잠겨 있으면 앞으로 가져오지 못하는데,
+    ;   그때 보내면 그 사람이 쓰던 창에 Esc · Enter 가 들어가고 이 창은 끝없이 기다린다. 그때는 이 창에 직접 전한다.
+    key := (how = "esc") ? "{Esc}" : "{Enter}"
     try WinActivate("ahk_id " . hwnd)
-    try WinWaitActive("ahk_id " . hwnd, , 2)
-    Send(how = "esc" ? "{Esc}" : "{Enter}")
+    try WinWaitActive("ahk_id " . hwnd, , 1)
+    if WinActive("ahk_id " . hwnd)
+        Send(key)
+    else
+        ControlSend(key, , "ahk_id " . hwnd)
 }
 DialogForceClose(title) {
     hwnd := WinExist(title)
@@ -3129,6 +3145,52 @@ CaseRealDialogsAnswerNoOnEscAndX() {
     }
 }
 T.Case("★★ 진짜 질문 창: Esc · X 는 [아니오]/취소, Enter 는 기본 단추 (YesNo · LongConfirm · Pick)", "MGR-53", CaseRealDialogsAnswerNoOnEscAndX)
+
+; ★ 아주 긴 글(수신자 변경 18만 자)도 창이 열리고 끝까지 들어 있다. 만들 때 글을 넘기면 6만 자쯤에서 칸이 안 만들어진다.
+ReadEditThenClose(title, got) {
+    state := { Done: false }
+    look := () => ReadEditOnce(title, got, state)
+    SetTimer(look, 100)
+    SetTimer(() => (state.Done ? 0 : (SetTimer(look, 0), state.Done := true, DialogForceClose(title))), -10000)
+}
+ReadEditOnce(title, got, state) {
+    if state.Done
+        return
+    hwnd := WinExist(title)
+    if !hwnd
+        return
+    state.Done := true
+    SetTimer(, 0)
+    try got.Text := StrReplace(ControlGetText("Edit1", "ahk_id " . hwnd), "`r`n", "`n")
+    WinClose("ahk_id " . hwnd)
+}
+CaseVeryLongTextOpens() {
+    owner := Gui(, "QZ-OWNER2")
+    owner.Show("w300 h200 NoActivate")
+    ko := Lang("ko")
+    body := ""
+    loop 4000
+        body .= "    · 1번 누름 · 메뉴 " . A_Index . " > person" . A_Index . "@corp.example`n"
+    body .= "마지막 줄"
+    T.True(StrLen(body) > 180000, "시험 글이 짧습니다: " . StrLen(body))
+    try {
+        got := { Text: "" }
+        ReadEditThenClose("QZ-LONG-C", got)
+        T.False(AskDialog.LongConfirm(owner, "QZ-LONG-C", body, ko.Tr("settings.askYes"), ko.Tr("settings.askNo")))
+        T.True(got.Text == body, "★ 확인 창의 글이 잘렸습니다: " . StrLen(got.Text) . " / " . StrLen(body))
+        got := { Text: "" }
+        ReadEditThenClose("QZ-LONG-R", got)
+        AskDialog.ReadOnly(owner, "QZ-LONG-R", body, ko.Tr("settings.btnClose"))
+        T.True(got.Text == body, "★ 읽기 창의 글이 잘렸습니다: " . StrLen(got.Text))
+        got := { Text: "" }
+        ReadEditThenClose("QZ-LONG-Q", got)
+        T.False(AskDialog.YesNo(ko, body, "QZ-LONG-Q", true, owner.Hwnd))
+        T.True(got.Text == body, "★ 질문 창의 글이 잘렸습니다: " . StrLen(got.Text))
+    } finally {
+        owner.Destroy()
+    }
+}
+T.Case("★★ 아주 긴 글(18만 자)도 확인 · 읽기 · 질문 창이 열리고 끝까지 들어 있다", "MGR-53", CaseVeryLongTextOpens)
 
 ; 창이 뜨면 단추(Button) 컨트롤의 글자와 크기를 기록하고 닫는다.
 InspectButtons(title, found) {
@@ -3204,4 +3266,1087 @@ CaseDialogButtonsFitTheirLabels() {
 T.Case("★ 질문 창 단추가 ko · en · pl 글자에 맞는다 (속도 설정 · 예/아니요 · 긴 확인 · 고르기 · 읽기 전용)", "MGR-53", CaseDialogButtonsFitTheirLabels)
 
 CloseOpenWindows()
+; 주소가 필요한 그룹이 있으면 그 메뉴는 전달되지 않는다 - 상태 줄이 "동작은 합니다" 라고 하면 거짓이다
+CaseStatusLineTellsPendingGroups() {
+    p := Fx.StandardParts()
+    p.Menus.Push(Fx.Item("1", "Request A", "Item Pending", "EmailTo1", "NoAddrGroup"))
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
+    ko := Lang("ko")
+    res := ses.Validate(ko)
+    T.Equal(res.Errors.Length, 0, res.Report())
+    T.Equal(res.PendingGroups, 1)
+    line := SettingsWindow.StatusLine(res, 0)
+    T.Contains(line, "전달되지 않습니다", "★ 막힌 메뉴가 있다고 말하지 않습니다: " . line)
+    T.False(InStr(line, "동작은 합니다"), "★ 전달이 막힌 메뉴가 있는데 동작한다고 합니다: " . line)
+    T.Contains(SettingsWindow.StatusLine(res, 0, Lang("en")), "will not forward")
+    p2 := Fx.StandardParts()
+    T.Equal(EditSession(p2.Levels, p2.Menus, p2.Groups, p2.Bodies).Validate(ko).PendingGroups, 0)
+}
+T.Case("★ 주소가 필요한 그룹이 있으면 상태 줄이 전달되지 않는 메뉴가 있다고 말한다", "MGR-02", CaseStatusLineTellsPendingGroups)
+
+; 설정 화면만 켰으면(--manager) 돌고 있는 전달 기능이 없다 - "바로 적용됩니다" 라고 하지 않는다
+CasePublishedMessageMatchesWhatRuns() {
+    for withEngine in [true, false] {
+        dir := NewDataDir()
+        notes := []
+        extra := { Repo: Repository(dir) }
+        extra.Repo.Load()
+        if withEngine
+            extra.OnApplied := () => 0
+        mw := OpenWindowRaw(dir, notes, (text, title) => true, extra)
+        ImportLateGroup(mw)
+        last := notes.Length ? notes[notes.Length] : ""
+        T.Equal(InStr(last, "바로 적용됩니다") > 0, withEngine, "★ 실제와 다르게 말합니다: " . last)
+        T.Equal(InStr(last, "앱을 켜면") > 0, !withEngine, last)
+    }
+}
+T.Case("★ 완료 알림은 전달 기능이 돌고 있을 때만 바로 적용된다고 말한다", "MGR-50", CasePublishedMessageMatchesWhatRuns)
+
+; 창을 닫으면 OnClosed 를 한 번 부른다. 저장하지 않은 값 때문에 닫지 않았으면 부르지 않는다.
+CaseOnClosedIsCalledOnlyWhenClosed() {
+    dir := NewDataDir()
+    calls := []
+    st := SettingsStore(dir . "\settings.ini")
+    st.Load()
+    mw := OpenWindowRaw(dir, [], (text, title) => true, { Settings: st })
+    mw._onClosed := () => calls.Push(1)
+    mw._setCtrls["CcToBodyTabs"].Value := "6"
+    mw._UpdateSaveButton()
+    mw.DefineProp("_AskButtons", { Call: (p*) => 3 })
+    mw._OnClose()
+    T.Equal(calls.Length, 0, "★ [취소] 했는데 닫혔다고 알렸습니다 - 앱이 꺼집니다")
+    T.True(mw.IsOpen)
+    mw.DefineProp("_AskButtons", { Call: (p*) => 2 })
+    mw._OnClose()
+    T.Equal(calls.Length, 1, "★ 창이 닫힌 것을 알리지 않습니다")
+    T.False(mw.IsOpen)
+}
+T.Case("★ 창이 정말 닫혔을 때만 닫혔다고 알린다", "MGR-50", CaseOnClosedIsCalledOnlyWhenClosed)
+
+; ★ 적용하는 사이 창이 닫혀도 전달 기능은 새 설정으로 바뀐다 (14라운드: 파일은 새 설정, 메일은 옛 사람)
+CaseClosingWhilePublishingStillReachesTheEngine() {
+    for how in ["close", "destroy"] {
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        seen := { Applied: 0, OpenAtApply: "", Closed: 0 }
+        mw := OpenWindowRaw(dir, [], (text, title) => true, { Repo: repo, OnApplied: () => (seen.Applied += 1) })
+        mw._onClosed := () => (seen.Closed += 1)
+        real := SettingsPublisher({ Lang: Lang("ko") })
+        box := { Win: mw, Real: real, How: how, Seen: seen }
+        mw._publisher := { Publish: PublishThenClose.Bind(box) }
+        ImportLateGroup(mw)
+        T.Equal(seen.Applied, 1, "★ 전달 기능에 알리지 않았습니다: " . how)
+        T.False(mw.IsOpen, "닫으려 한 창이 남았습니다: " . how)
+        if (how = "close") {
+            T.True(seen.OpenAtApply, "★ 기록하는 도중에 창을 없앴습니다 - 설정 화면만 켠 앱은 기록하다 꺼집니다")
+            T.Equal(seen.Closed, 1, "★ 일이 끝난 뒤 닫혔다고 알리지 않습니다")
+        }
+    }
+}
+PublishThenClose(box, this_, args*) {
+    res := box.Real.Publish(args*)
+    if (box.How = "close")
+        box.Win._OnClose()
+    else
+        box.Win.Destroy()
+    box.Seen.OpenAtApply := box.Win.IsOpen
+    return res
+}
+T.Case("★ 적용하는 사이 창을 닫아도 전달 기능이 바뀐다", "MGR-51", CaseClosingWhilePublishingStillReachesTheEngine)
+
+; 엑셀을 읽는 사이 닫으려 했으면 묻지 않고 그만두고 닫는다
+CaseClosingWhileReadingCancelsTheImport() {
+    dir := NewDataDir()
+    asked := []
+    mw := OpenWindowRaw(dir, [], (text, title) => (asked.Push(text), true))
+    before := TablesText(dir)
+    cand := mw._repo.Parts()
+    cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+    cand.Warnings := []
+    fake := FakeWorkbook(cand)
+    mw._workbook := { base: fake, ReadCandidate: ReadThenClose.Bind(fake, mw) }
+    mw._ImportFromExcel()
+    T.Equal(asked.Length, 0, "★ 닫으려 했는데 승인을 묻습니다")
+    T.False(mw.IsOpen)
+    T.Equal(TablesText(dir), before)
+}
+ReadThenClose(fake, mw, this_, args*) {
+    res := fake.ReadCandidate(args*)
+    mw._OnClose()
+    return res
+}
+T.Case("엑셀을 읽는 사이 닫으면 그만둔다", "MGR-51", CaseClosingWhileReadingCancelsTheImport)
+
+; ★ 되돌리는 도중에는 본문을 저장할 수 없다 - 되돌리기가 이어지면서 방금 저장한 글을 덮어쓴다
+CaseBodyWritesWaitForTheRestore() {
+    dir := NewDataDir()
+    mw := OpenWindowRaw(dir, [], (text, title) => true)
+    ; 두 길 모두 먼저 고른 본문을 묻는다 - 거기까지 갔는지 센다 (진짜 편집 창 · 안내 창은 띄우지 않는다)
+    tried := { N: 0 }
+    ; (두 길은 고른 줄을 _SelectedBodyIndex 로 한 번 정한다 - 25라운드)
+    mw.DefineProp("_SelectedBodyIndex", { Call: (p*) => (tried.N += 1, 0) })
+    mw.DefineProp("_NeedSelection", { Call: (p*) => 0 })
+    during := { N: -1 }
+    real := SettingsPublisher({ Lang: Lang("ko") })
+    mw._publisher := { Publish: PublishWhileWritingBody.Bind(real, mw, tried, during) }
+    ImportLateGroup(mw)
+    T.Equal(during.N, 0, "★ 설정을 기록하는 도중에 본문을 저장하러 갑니다")
+    ToolTip()
+    tried.N := 0                     ; (표를 새로 그리는 것도 고른 본문을 묻는다 - 그것은 세지 않는다)
+    mw._ImportBodyFromClipboard()
+    mw._EditBodyHtml()
+    T.Equal(tried.N, 2, "끝난 뒤에는 다시 할 수 있어야 합니다")
+}
+PublishWhileWritingBody(real, mw, tried, during, this_, args*) {
+    tried.N := 0                     ; (표를 새로 그리는 것도 고른 줄을 묻는다 - 그것은 세지 않는다)
+    mw._ImportBodyFromClipboard()
+    mw._EditBodyHtml()
+    during.N := tried.N
+    return real.Publish(args*)
+}
+T.Case("★ 되돌리거나 들여놓는 동안 본문을 저장하지 않는다", "MGR-51", CaseBodyWritesWaitForTheRestore)
+
+; ★ 확인 창이 떠 있는 동안 전달 기능의 설정이 바뀌면(트레이 [다시 읽기]) 승인한 글이 틀린 것이 된다 - 적용하지 않는다
+CaseApprovalIsCheckedAgainBeforeApplying() {
+    for change in [true, false] {
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        box := { Parts: repo.Parts(), Change: change }
+        other := repo.Parts()
+        other.Groups.Push(Fx.Rcpt("Meanwhile", "meanwhile@corp.internal"))
+        box.Other := other
+        notes := []
+        mw := OpenWindowRaw(dir, notes, ConfirmWhileReloaded.Bind(box), { Repo: repo })
+        mw._running := RunningOf.Bind(box)
+        before := TablesText(dir)
+        ImportLateGroup(mw)
+        T.Equal(TablesText(dir) = before, change, change ? "★ 승인한 글과 다른 것을 적용했습니다" : "바뀐 것이 없는데 적용하지 않았습니다")
+        if change
+            T.Contains(notes[notes.Length], "확인 창이 떠 있는 동안")
+    }
+}
+ConfirmWhileReloaded(box, text, title, args*) {
+    if box.Change
+        box.Parts := box.Other
+    return true
+}
+RunningOf(box) => box.Parts
+T.Case("★ 승인한 글이 지금도 맞을 때만 적용한다", "MGR-51", CaseApprovalIsCheckedAgainBeforeApplying)
+
+; 되돌리기도 같다: 승인한 뒤 지금 설정이 달라져 있으면 되돌리지 않는다
+CaseRestoreApprovalIsCheckedAgain() {
+    for change in [true, false] {
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        other := repo.Parts()
+        other.Menus := other.Menus.Clone()
+        for i, m in other.Menus {
+            if m.IsForward {
+                other.Menus[i] := m.Clone()
+                other.Menus[i].ToEmails := "meanwhile@corp.internal"
+                break
+            }
+        }
+        box := { Parts: repo.Parts(), Change: change, Other: other }
+        notes := []
+        mw := OpenWindowRaw(dir, notes, ConfirmWhileReloaded.Bind(box), { Repo: repo })
+        mw._pick := (title, prompt, items, preselect) => 1
+        mw._running := RunningOf.Bind(box)
+        full := mw._BodyFullPath(mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())].FileName)
+        T.True(mw._Changes().Snapshots().Live().Ok)
+        CsvStore.WriteTextAtomic(full, "<html>고친 뒤</html>")
+        mw._RestoreSnapshot()
+        T.Equal(InStr(FileRead(full, "UTF-8"), "고친 뒤") > 0, change, change ? "★ 승인한 글과 다른 것을 되돌렸습니다" : "바뀐 것이 없는데 되돌리지 않았습니다")
+        if change
+            T.Contains(notes[notes.Length], "확인 창이 떠 있는 동안")
+    }
+}
+T.Case("★ 되돌리기도 승인한 글이 지금도 맞을 때만 한다", "MGR-51", CaseRestoreApprovalIsCheckedAgain)
+
+; ★ 트레이 [다시 읽기] 뒤에는 열려 있는 창의 표도 새 설정이다. 일하는 중이면 건드리지 않는다.
+CaseReloadRefreshesTheOpenWindow() {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    mw := OpenWindowRaw(dir, [], (text, title) => true, { Repo: repo })
+    had := mw._ses.Groups.Length
+    cand := repo.Parts()
+    cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal"))
+    repo.WriteParts(cand, dir)
+    repo.Reload()
+    mw._inWork := true
+    mw.ShowReloaded()
+    T.Equal(mw._ses.Groups.Length, had, "일하는 중에 표를 바꿨습니다")
+    mw._inWork := false
+    mw.ShowReloaded()
+    T.Equal(mw._ses.Groups.Length, had + 1, "★ 다시 읽었는데 창은 옛 설정입니다")
+    mw.Destroy()
+    mw.ShowReloaded()                    ; 닫힌 창에는 아무 일도 하지 않는다 (던지지 않는다)
+    T.False(mw.IsOpen)
+}
+T.Case("★ 다시 읽으면 열려 있는 설정 창도 새로 그린다", "MGR-51", CaseReloadRefreshesTheOpenWindow)
+
+; ★ 일하는 동안 다시 읽었으면 그 일이 어떻게 끝나든(여기서는 [아니오] · 오류) 표를 새로 그린다
+CaseReloadDuringWorkIsDrawnAfterwards() {
+    dir := NewDataDir()
+    repo := Repository(dir)
+    repo.Load()
+    box := { Repo: repo, Dir: dir, Win: 0, Mid: 0 }
+    mw := OpenWindowRaw(dir, [], RefuseAfterReload.Bind(box), { Repo: repo })
+    box.Win := mw
+    had := mw._ses.Groups.Length
+    ImportLateGroup(mw)
+    T.Equal(box.Mid, had, "일하는 중에 표를 바꿨습니다")
+    T.Equal(mw._ses.Groups.Length, had + 1, "★ 취소했더니 창에 옛 설정이 남았습니다 - 옛 본문 파일을 고치게 됩니다")
+    try mw._Exclusive(ReloadThenThrow.Bind(box))
+    T.Equal(mw._ses.Groups.Length, had + 2, "★ 일이 오류로 끝나면 옛 설정이 남습니다")
+}
+AddGroupAndReload(box) {
+    cand := box.Repo.Parts()
+    cand.Groups.Push(Fx.Rcpt("Meanwhile_" . cand.Groups.Length, "meanwhile@corp.internal"))
+    box.Repo.WriteParts(cand, box.Dir)
+    box.Repo.Reload()
+    box.Win.ShowReloaded()
+}
+RefuseAfterReload(box, text, title, args*) {
+    AddGroupAndReload(box)
+    box.Mid := box.Win._ses.Groups.Length
+    return false
+}
+ReloadThenThrow(box) {
+    AddGroupAndReload(box)
+    throw Error("일하다 멈춤")
+}
+T.Case("★ 일하는 동안 다시 읽은 설정은 일이 끝나면 그린다", "MGR-51", CaseReloadDuringWorkIsDrawnAfterwards)
+
+; ★ 차이를 계산하는 사이 닫으려 했으면 승인을 묻지 않는다 (읽어오기 · 되돌리기)
+CaseClosingWhilePlanningAsksNothing() {
+    for how in ["import", "restore"] {
+        dir := NewDataDir()
+        asked := []
+        mw := OpenWindowRaw(dir, [], (text, title) => (asked.Push(text), true))
+        mw._pick := (title, prompt, items, preselect) => 1
+        T.True(mw._Changes().Snapshots().Live().Ok)
+        full := mw._BodyFullPath(mw._ses.Bodies[1].FileName)
+        CsvStore.WriteTextAtomic(full, "<html>고친 뒤</html>")
+        before := TablesText(dir)
+        planned := { N: 0 }
+        mw.DefineProp("_Changes", { Call: ChangesThatClose.Bind(planned) })
+        if (how = "import")
+            ImportLateGroup(mw)
+        else
+            mw._RestoreSnapshot()
+        T.Equal(planned.N, 1, "시험 준비: 계획을 한 번 세워야 합니다 (" . how . ")")
+        T.Equal(asked.Length, 0, "★ 닫으려 했는데 승인을 묻습니다 (" . how . ")")
+        T.False(mw.IsOpen, "닫으려 한 창이 남았습니다 (" . how . ")")
+        T.Equal(TablesText(dir), before)
+        T.Contains(CsvStore.ReadText(full), "고친 뒤", "★ 승인 없이 되돌렸습니다")
+    }
+}
+ChangesThatClose(planned, mw) {
+    real := SettingsWindow.Prototype._Changes.Call(mw)
+    return { base: real, PlanImport: PlanThenClose.Bind(real, mw, planned, "PlanImport")
+        , PlanRestore: PlanThenClose.Bind(real, mw, planned, "PlanRestore") }
+}
+PlanThenClose(real, mw, planned, name, this_, args*) {
+    res := real.%name%(args*)
+    planned.N += 1
+    mw._OnClose()
+    return res
+}
+T.Case("★ 차이를 계산하는 사이 닫으려 했으면 승인을 묻지 않는다", "MGR-51", CaseClosingWhilePlanningAsksNothing)
+
+; ★ 전달 기능을 못 켠 채 같은 통합문서를 다시 읽어오면, 그 까닭을 말하고 다시 시작해 본다
+CaseSameWorkbookRetriesTheStart() {
+    dir := NewDataDir()
+    asked := [], applied := { N: 0 }
+    mw := OpenWindowRaw(dir, [], (text, title) => (asked.Push(text), true), { OnApplied: () => applied.N += 1 })
+    mw._running := () => 0
+    cand := mw._repo.Parts()
+    cand.Warnings := []
+    mw._workbook := FakeWorkbook(cand)
+    mw._ImportFromExcel()
+    T.Equal(asked.Length, 1, "★ 바꿀 것이 없다고 끝냈습니다")
+    T.Contains(asked[1], "다시 시작해", "왜 같은 설정을 다시 적용하는지 말하지 않습니다")
+    T.Equal(applied.N, 1, "★ 전달 기능을 다시 시작하지 않았습니다")
+}
+T.Case("★ 전달 기능이 꺼져 있으면 같은 통합문서로 다시 시작한다", "MGR-51", CaseSameWorkbookRetriesTheStart)
+
+; ★ 빠진 본문이 있는 통합문서: 읽는 사이 닫으면 아무것도 묻지 않고, 본문을 묻는 동안 닫으면 승인을 묻지 않는다
+CaseClosingAroundTheMissingBodyQuestion() {
+    for how in ["read", "ask"] {
+        dir := NewDataDir()
+        box := { Win: 0, How: how, Asked: [] }
+        notes := []
+        mw := OpenWindowRaw(dir, notes, AnswerThenClose.Bind(box))
+        box.Win := mw
+        before := TablesText(dir)
+        cand := mw._repo.Parts()
+        cand.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", "BODY9", "body_name", "새 본문"
+            , "file_name", "", "description", "", "enabled", "1"), "bodies_current.tsv"))
+        cand.Warnings := []
+        fake := FakeWorkbook(cand)
+        mw._workbook := (how = "read") ? { base: fake, ReadCandidate: ReadThenClose.Bind(fake, mw) } : fake
+        mw._ImportFromExcel()
+        T.Equal(box.Asked.Length, (how = "read") ? 0 : 1, "★ 닫으려 했는데 또 묻습니다 (" . how . ")")
+        T.Equal(notes.Length, 0, "그만둔 일에 안내를 띄웁니다 (" . how . ")")
+        T.False(mw.IsOpen, "닫으려 한 창이 남았습니다 (" . how . ")")
+        T.Equal(TablesText(dir), before)
+    }
+}
+AnswerThenClose(box, text, title, args*) {
+    box.Asked.Push(text)
+    box.Win._OnClose()
+    return true
+}
+T.Case("★ 빠진 본문을 묻는 앞뒤로 닫으면 그만둔다", "MGR-51", CaseClosingAroundTheMissingBodyQuestion)
+
+; ★ 화면을 못 그린 것은 적용 실패가 아니다 - 전달 기능은 새 설정을 쓰고, 화면 이야기는 따로 한다
+CaseViewFailureIsNotAnApplyFailure() {
+    dir := NewDataDir()
+    notes := [], applied := { N: 0 }
+    mw := OpenWindowRaw(dir, notes, (text, title) => true, { OnApplied: () => applied.N += 1 })
+    mw.DefineProp("RefreshTablesAndStatus", { Call: ViewFails })
+    ImportLateGroup(mw)
+    T.Equal(applied.N, 1, "★ 전달 기능에 알리지 않았습니다")
+    said := notes[notes.Length]
+    T.Contains(said, "바로 적용됩니다", "★ 적용됐는데 적용하지 못했다고 합니다")
+    T.Contains(said, "새로 그리지 못했습니다", "★ 화면이 옛것이라는 말이 없습니다")
+    T.Contains(said, "VIEW-FAIL")
+}
+ViewFails(*) {
+    throw Error("VIEW-FAIL")
+}
+T.Case("★ 화면을 못 그려도 적용은 된 것이다", "MGR-51", CaseViewFailureIsNotAnApplyFailure)
+
+; 전달 기능을 바꾸지 못하면 적용됐다고 하지 않는다
+CaseApplyFailureIsTold() {
+    dir := NewDataDir()
+    notes := []
+    mw := OpenWindowRaw(dir, notes, (text, title) => true, { OnApplied: EngineFails })
+    ImportLateGroup(mw)
+    said := notes[notes.Length]
+    T.Contains(said, "ENGINE-FAIL")
+    T.False(InStr(said, "바로 적용됩니다") > 0, "★ 전달 기능을 바꾸지 못했는데 적용된다고 합니다")
+}
+EngineFails(*) {
+    throw Error("ENGINE-FAIL")
+}
+T.Case("★ 전달 기능을 바꾸지 못하면 적용됐다고 하지 않는다", "MGR-51", CaseApplyFailureIsTold)
+
+; ★ 일이 오류로 끝나도 닫으려 한 것은 지키고, 오류는 삼키지 않는다
+CaseClosingSurvivesAnError() {
+    for close in [true, false] {
+        dir := NewDataDir()
+        notes := []
+        mw := OpenWindowRaw(dir, notes, (text, title) => true)
+        thrown := ""
+        try mw._Exclusive(CloseThenThrow.Bind(mw, close))
+        catch as err
+            thrown := err.Message
+        T.Equal(mw.IsOpen ? 1 : 0, close ? 0 : 1, close ? "★ 닫으려 한 창이 오류 뒤에 남았습니다" : "닫으려 하지 않았는데 닫혔습니다")
+        T.Contains(close ? notes[notes.Length] : thrown, "WORK-FAIL", "★ 오류를 삼켰습니다")
+        if !close
+            T.False(mw._inWork, "★ 오류 뒤에 창이 잠긴 채입니다")
+    }
+}
+CloseThenThrow(mw, close) {
+    if close
+        mw._OnClose()
+    throw Error("WORK-FAIL")
+}
+T.Case("★ 일이 오류로 끝나도 닫고, 오류는 말한다", "MGR-51", CaseClosingSurvivesAnError)
+
+; 읽어오기 확인 글: 파일과 전달 기능이 다르면 무엇이 어떻게 되는지 (덮인다 · 이미 있다) 말하고, 같으면 말하지 않는다
+CaseImportTextTellsAboutTheFiles() {
+    for how in ["same", "hand", "ahead"] {
+        dir := NewDataDir()
+        asked := []
+        mw := OpenWindowRaw(dir, [], (text, title) => (asked.Push(text), false))
+        running := mw._repo.Parts()
+        mw._running := () => running
+        if (how = "hand")
+            FileAppend("Hand_1`thand@corp.internal`t`t1`n", dir . "\" . RecipientEntry.TableName, "UTF-8-RAW")
+        else if (how = "ahead") {
+            cand := mw._repo.Parts()
+            cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+            mw._repo.WriteParts(cand, dir)
+        }
+        ImportLateGroup(mw)
+        T.Equal(asked.Length, 1)
+        T.Equal(InStr(asked[1], "서로 다릅니다") > 0, how = "hand", "★ 덮이는 파일 이야기가 틀립니다 (" . how . ")")
+        T.Equal(InStr(asked[1], "이미 이 내용이") > 0, how = "ahead", "★ 이미 있는 파일 이야기가 틀립니다 (" . how . ")")
+    }
+}
+T.Case("★ 읽어오기 확인 글이 저장된 파일 이야기를 한다", "MGR-51", CaseImportTextTellsAboutTheFiles)
+
+; ★ 승인을 다시 견주는 것부터 기록이 끝날 때까지만 "적용하는 중" 이다 (트레이 다시 읽기가 이것을 보고 비켜 선다)
+CaseApplyingIsMarkedFromTheRecheckToTheEnd() {
+    for how in ["import", "restore"] {
+        for answer in [true, false] {
+            dir := NewDataDir()
+            box := { Win: 0, Answer: answer, Log: [] }
+            mw := OpenWindowRaw(dir, [], AnswerAndLog.Bind(box))
+            box.Win := mw
+            mw._pick := (title, prompt, items, preselect) => 1
+            T.True(mw._Changes().Snapshots().Live().Ok)
+            CsvStore.WriteTextAtomic(mw._BodyFullPath(mw._ses.Bodies[1].FileName), "<html>고친 뒤</html>")
+            mw.DefineProp("_Changes", { Call: ChangesThatLog.Bind(box) })
+            if (how = "import")
+                ImportLateGroup(mw)
+            else
+                mw._RestoreSnapshot()
+            got := ""
+            for one in box.Log
+                got .= one . " "
+            T.Equal(Trim(got), answer ? "plan0 ask0 plan1 apply1" : "plan0 ask0", "★ 적용하는 중 표시가 틀립니다 (" . how . ")")
+            T.False(mw.IsApplying, "★ 끝났는데 적용하는 중으로 남았습니다 - 트레이 다시 읽기가 막힙니다")
+        }
+    }
+    ; 오류로 끝나도 풀린다
+    try mw._WhileApplying(() => ViewFails())
+    T.False(mw.IsApplying, "★ 오류 뒤에 적용하는 중으로 남았습니다")
+}
+AnswerAndLog(box, text, title, args*) {
+    box.Log.Push("ask" . (box.Win.IsApplying ? 1 : 0))
+    return box.Answer
+}
+ChangesThatLog(box, mw) {
+    real := SettingsWindow.Prototype._Changes.Call(mw)
+    out := { base: real }
+    for name, kind in Map("PlanImport", "plan", "PlanRestore", "plan", "ApplyImport", "apply", "Restore", "apply")
+        out.DefineProp(name, { Call: LogThenCall.Bind(real, box, name, kind) })
+    return out
+}
+LogThenCall(real, box, name, kind, this_, args*) {
+    box.Log.Push(kind . (box.Win.IsApplying ? 1 : 0))
+    return real.%name%(args*)
+}
+T.Case("★ 승인을 다시 견줄 때부터 기록이 끝날 때까지 적용하는 중이다", "MGR-51", CaseApplyingIsMarkedFromTheRecheckToTheEnd)
+
+; ★ 닫으며 저장하는 동안(묻는 창 · "저장했습니다" 안내)에도 다른 일을 시작하거나 또 닫을 수 없다
+CaseClosingWithUnsavedSettingsIsExclusive() {
+    for pick in [1, 3] {
+        dir := NewDataDir()
+        repo := Repository(dir)
+        repo.Load()
+        st := SettingsStore(dir . "\settings.ini")
+        st.Load()
+        box := { Win: 0, Pick: pick, Started: 0, Asked: 0 }
+        closed := { N: 0 }
+        mw := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Settings: st, OnApplied: ""
+            , OnClosed: () => closed.N += 1
+            , Notify: (text) => PokeWindow(box), Choose: (args*) => (box.Asked += 1, PokeWindow(box), box.Pick) })
+        box.Win := mw
+        OpenWindows.Push(mw)
+        mw.Show(false)
+        mw._setCtrls["CcToBodyTabs"].Value := (st.Get("CcToBodyTabs") = 5) ? "6" : "5"
+        mw._UpdateSaveButton()
+        T.True(mw.SettingsDirty, "시험 준비: 저장하지 않은 값이 있어야 합니다")
+        before := mw._ses                                ; (들고 있어야 주소가 다시 쓰이지 않는다)
+        mw._OnClose()
+        if mw.IsOpen
+            T.NotEqual(ObjPtr(mw._ses), ObjPtr(before), "★ 묻는 동안 다시 읽은 설정을 닫기를 취소한 뒤에 그리지 않았습니다")
+        T.Equal(box.Started, 0, "★ 닫는 도중에 다른 일을 시작했습니다 - 그 일을 하다 창이 없어집니다")
+        T.Equal(box.Asked, 1, "★ 묻는 동안 X 를 또 누르면 또 묻습니다")
+        T.Equal(closed.N, pick = 1 ? 1 : 0, "★ 닫혔다고 알린 횟수가 틀립니다")
+        T.Equal(mw.IsOpen ? 1 : 0, pick = 1 ? 0 : 1)
+        if mw.IsOpen {
+            mw._Exclusive(() => box.Started += 1)
+            T.Equal(box.Started, 1, "★ 닫기를 취소한 뒤 창이 잠긴 채입니다")
+            T.True(mw.IsOpen, "★ 취소했는데 다음 일이 끝나자 닫혔습니다")
+        }
+        ToolTip()
+    }
+}
+PokeWindow(box) {
+    box.Win._Exclusive(() => box.Started += 1)
+    box.Win._OnClose()
+    box.Win.ShowReloaded()
+}
+T.Case("★ 닫으며 저장하는 동안 다른 일을 시작하지 않는다", "MGR-51", CaseClosingWithUnsavedSettingsIsExclusive)
+
+; ★ 묻는 창 · 편집 창이 떠 있는 동안 주인 창을 최소화했다 되살려도(Win+M) 닫힌 것으로 보지 않는다.
+;   숨은 사이 닫힌 것으로 보면 되살려 [예] 를 눌러도 아무 일이 없고, 편집 중에 되돌리기가 함께 돌 수 있다.
+CaseMinimizedOwnerKeepsTheQuestion() {
+    owner := Gui(, "QZ-MIN-OWNER")
+    owner.Show("w300 h200 NoActivate")
+    ko := Lang("ko")
+    try {
+        s := MinimizeThenPress(owner, "QZ-MIN-LC", ko.Tr("settings.askYes"))
+        got := AskDialog.LongConfirm(owner, "QZ-MIN-LC", "글", ko.Tr("settings.askYes"), ko.Tr("settings.askNo"))
+        CheckMinimized(s, owner, "LongConfirm")
+        T.True(got, "★ 되살려 [예] 를 눌렀는데 [아니오] 로 끝났습니다")
+        s := MinimizeThenPress(owner, "QZ-MIN-PK", ko.Tr("settings.btnOk"))
+        got := AskDialog.Pick(owner, "QZ-MIN-PK", "안내", ["가", "나"], 2, ko.Tr("settings.btnOk"), ko.Tr("settings.btnCancel"))
+        CheckMinimized(s, owner, "Pick")
+        T.Equal(got, 2, "★ 되살려 [확인] 을 눌렀는데 취소로 끝났습니다")
+        s := MinimizeThenPress(owner, "QZ-MIN-RO", ko.Tr("settings.btnClose"))
+        AskDialog.ReadOnly(owner, "QZ-MIN-RO", "글", ko.Tr("settings.btnClose"))
+        CheckMinimized(s, owner, "ReadOnly")
+    } finally {
+        owner.Destroy()
+    }
+    ; HTML 편집 창: 열려 있는 동안은 계속 "일하는 중" 이다
+    dir := NewDataDir()
+    mw := OpenWindowRaw(dir, [], (text, title) => true)
+    mw._gui.Show("NoActivate")
+    bid := mw._SelectedBodyId()
+    T.NotEqual(bid, "", "시험 준비: 고른 본문이 있어야 합니다")
+    title := ko.Tr("settings.editWinTitle", bid, mw._ses.Bodies[mw._ses.BodyIndexById(bid)].FileName)
+    s := MinimizeThenPress(mw._gui, title, ko.Tr("settings.btnCancel"), () => mw._inWork)
+    mw._EditBodyHtml()
+    CheckMinimized(s, mw._gui, "HTML 편집")
+    T.True(s.Extra, "★ 편집 창이 열려 있는데 다른 일(되돌리기)을 시작할 수 있습니다")
+    CloseOpenWindows()
+}
+T.Case("★ 주인 창을 최소화해도 묻는 창은 답을 기다린다", "MGR-53", CaseMinimizedOwnerKeepsTheQuestion)
+
+MinimizeThenPress(owner, title, button, extra := "") {
+    s := { Title: title, Hid: false, Waiting: true, Back: false, Pressed: false, Extra: false }
+    SetTimer(MinimizeStep.Bind(s, owner, button, extra, { N: 0, Dlg: 0 }), 100)
+    return s
+}
+MinimizeStep(s, owner, button, extra, at) {
+    DetectHiddenWindows(true)
+    at.N += 1
+    if !at.Dlg {
+        at.Dlg := WinExist(s.Title)
+        if (at.Dlg)
+            WinMinimize("ahk_id " . owner.Hwnd), at.N := 0
+        else if (at.N > 50)
+            SetTimer(, 0)
+        return
+    }
+    if (at.N = 4) {
+        s.Hid := !DllCall("IsWindowVisible", "Ptr", at.Dlg)
+        s.Waiting := !s.Back                          ; 벌써 돌아갔으면 닫힌 것으로 본 것이다
+        s.Extra := IsObject(extra) ? extra.Call() : false
+        WinRestore("ahk_id " . owner.Hwnd)
+    } else if (at.N >= 7) {
+        SetTimer(, 0)
+        if WinExist("ahk_id " . at.Dlg) {
+            s.Pressed := true
+            try PressButton(at.Dlg, button)
+            Sleep 100
+            if WinExist("ahk_id " . at.Dlg)
+                WinClose("ahk_id " . at.Dlg)
+        }
+    }
+}
+CheckMinimized(s, owner, what) {
+    s.Back := true
+    since := A_TickCount
+    while (!s.Pressed && A_TickCount - since < 3000)
+        Sleep 50
+    T.True(s.Waiting, "★ 최소화했더니 닫힌 것으로 봤습니다 (" . what . ")")
+    T.True(s.Hid, "시험 준비: 최소화하면 창이 숨어야 합니다 (" . what . ")")
+    T.False(WinGetStyle("ahk_id " . owner.Hwnd) & 0x08000000, "★ 닫은 뒤 주인 창이 잠긴 채입니다 (" . what . ")")
+}
+
+; 주인 창을 잠그고 기다리는 창은 모두 WaitModal 을 지난다 (따로 기다리면 위의 처리가 빠진다)
+CaseEveryModalUsesTheSameWait() {
+    ask := FileRead(A_ScriptDir . "\..\src\ui\AskDialog.ahk", "UTF-8")
+    StrReplace(ask, 'WinWaitClose("ahk_id', "", , &n)
+    StrReplace(ask, "DetectHiddenWindows(true)", "", , &m)
+    T.Equal(n, 2, "기다리는 자리는 Show 와 WaitModal 둘뿐이어야 합니다")
+    T.Equal(m, 2, "★ 숨은 창을 보지 않고 기다리는 자리가 있습니다")
+    ; 두 자리 모두 띄우다 실패해도 반쯤 만든 창을 치운다 (22라운드, 네온)
+    StrReplace(ask, "try g.Destroy()", "", , &d)
+    T.True(d >= 2, "★ 띄우다 실패하면 창을 남기는 기다림이 있습니다")
+    loop files A_ScriptDir . "\..\src\*.ahk", "R" {
+        if (A_LoopFileName != "AskDialog.ahk")
+            T.False(InStr(FileRead(A_LoopFileFullPath, "UTF-8"), "WinWaitClose(") > 0, "★ 따로 기다리는 창이 있습니다: " . A_LoopFileName)
+    }
+}
+T.Case("★ 기다리는 창은 모두 같은 함수를 지난다", "MGR-53", CaseEveryModalUsesTheSameWait)
+
+; ★ 편집 창을 열어 둔 사이 다시 읽어 본문의 파일이 바뀌었으면, 처음 파일(이제 다른 본문의 것)에 쓰지 않는다.
+CaseSaveBodyStopsWhenTheBodyMoved() {
+    for how in ["편집 창", "클립보드"] {
+        dir := NewDataDir()
+        notes := []
+        state := { Mw: 0, Full: "", Other: "" }
+        swap := (*) => SwapBodyFiles(dir, state)
+        clip := { GetHtmlFragment: (*) => "", GetText: (*) => "새로 가져온 글" }
+        mw := OpenWindowRaw(dir, notes, (text, title) => true, { Clip: clip })
+        state.Mw := mw
+        bid := mw._SelectedBodyId()
+        state.Full := mw._BodyFullPath(mw._ses.Bodies[mw._ses.BodyIndexById(bid)].FileName)
+        before := CsvStore.ReadText(state.Full)
+        if (how = "편집 창") {
+            title := Lang("ko").Tr("settings.editWinTitle", bid, mw._ses.Bodies[mw._ses.BodyIndexById(bid)].FileName)
+            s := { Open: true }
+            SetTimer(EditThenSave.Bind(title, swap, s), 100)
+            mw._EditBodyHtml()
+            T.True(s.Open, "★ 저장하지 못했는데 편집 창이 닫혀 고친 글이 사라졌습니다")
+        } else {
+            mw.DefineProp("_AskLongConfirm", { Call: (*) => (swap.Call(), true) })
+            mw._ImportBodyFromClipboard()
+        }
+        T.Equal(CsvStore.ReadText(state.Full), before, "★★ " . how . ": 이제 다른 본문의 파일인데 덮어썼습니다")
+        T.Contains(T_Join(notes), "다른 본문을 덮어쓰지 않도록", how . ": 저장하지 않은 까닭을 말하지 않았습니다")
+        ; 바뀐 뒤 다시 하면 새 파일에 쓴다
+        mw.DefineProp("_AskLongConfirm", { Call: (*) => true })
+        T.Equal(mw._SelectedBodyId(), bid, "시험 준비: 같은 본문이 골라져 있어야 합니다")
+        mw._ImportBodyFromClipboard()
+        T.Contains(CsvStore.ReadText(dir . "\bodies\moved.html"), "새로 가져온 글", how . ": 바뀐 파일에 쓰지 않았습니다")
+        CloseOpenWindows()
+    }
+}
+T.Case("★ 편집하는 사이 본문의 파일이 바뀌었으면 처음 파일에 쓰지 않는다", "MGR-27", CaseSaveBodyStopsWhenTheBodyMoved)
+
+; 고른 본문의 파일을 moved.html 로 바꾸고 다시 읽는다 (손으로 고치고 트레이에서 다시 읽은 것과 같다)
+SwapBodyFiles(dir, state) {
+    path := dir . "\" . AppPaths.NewTables[4]
+    SplitPath(state.Full, &name)
+    text := CsvStore.ReadText(path)
+    changed := StrReplace(text, name, "moved.html")
+    T.NotEqual(changed, text, "시험 준비: 본문 표에 그 파일 이름이 있어야 합니다")
+    FileDelete(path)
+    FileAppend(changed, path, "UTF-8")
+    FileAppend("<html>옮긴 글</html>", dir . "\bodies\moved.html", "UTF-8")
+    state.Mw._repo.Reload()
+    state.Mw.ShowReloaded()
+}
+; 단추를 누른 것과 같은 알림(WM_COMMAND · BN_CLICKED)을 바로 보낸다. BM_CLICK 은 창이 앞에 있지 않으면 먹지 않을 수 있다.
+PressButton(hwnd, label) {
+    ; 글자로 찾으면 그 낱말이 든 설명 글이 먼저 걸린다 ("저장하기 전에 ..."). 단추만, 글자가 똑같은 것으로 고른다.
+    for name in WinGetControls("ahk_id " . hwnd) {
+        if (SubStr(name, 1, 6) != "Button" || ControlGetText(name, "ahk_id " . hwnd) !== label)
+            continue
+        c := ControlGetHwnd(name, "ahk_id " . hwnd)
+        PostMessage(0x111, DllCall("GetDlgCtrlID", "Ptr", c), c, , "ahk_id " . hwnd)
+        return
+    }
+    throw Error("단추가 없습니다: " . label)
+}
+EditThenSave(title, swap, s) {
+    h := WinExist(title)
+    if !h
+        return
+    SetTimer(, 0)
+    swap.Call()
+    ControlSetText("<html>고친 글</html>", "Edit1", "ahk_id " . h)
+    PressButton(h, Lang("ko").Tr("settings.btnSave"))
+    Sleep 200
+    s.Open := WinExist("ahk_id " . h) != 0
+    if s.Open
+        WinClose("ahk_id " . h)
+}
+T_Join(list) {
+    out := ""
+    for item in list
+        out .= item . "`n"
+    return out
+}
+
+; [기본값으로] 단추도 "한 번에 하나만" 을 지난다 (닫으며 저장하는 동안 누르면 닫기가 취소됐다)
+CaseResetButtonIsExclusive() {
+    dir := NewDataDir()
+    st := SettingsStore(dir . "\settings.ini")
+    st.Load()
+    asked := { N: 0 }
+    mw := OpenWindowRaw(dir, [], (text, title) => (asked.N += 1, false), { Settings: st })
+    label := Lang("ko").Tr("settings.btnReset")
+    DetectHiddenWindows(true)
+    try {
+        mw._inWork := true
+        PressButton(mw._gui.Hwnd, label)
+        Sleep 200
+        T.Equal(asked.N, 0, "★ 일하는 동안 [기본값으로] 가 시작됐습니다")
+        mw._inWork := false
+        PressButton(mw._gui.Hwnd, label)
+        Sleep 200
+        T.Equal(asked.N, 1, "시험 준비: 단추를 누르면 물어야 합니다")
+    } finally {
+        ToolTip()
+        DetectHiddenWindows(false)
+        CloseOpenWindows()
+    }
+}
+T.Case("★ [기본값으로] 도 일하는 동안에는 시작하지 않는다", "MGR-51", CaseResetButtonIsExclusive)
+
+; 창을 띄우다 실패해도 주인 창을 잠근 채 두지 않고, 반쯤 만든 창도 남기지 않는다
+CaseFailedModalLeavesNothingBehind() {
+    owner := Gui(, "QZ-FAIL-OWNER")
+    g := Gui("+Owner" . owner.Hwnd, "QZ-FAIL")
+    h := g.Hwnd
+    g.DefineProp("Show", { Call: (*) => Integer("띄우지 못함") })     ; 띄우는 자리에서 오류가 난다
+    failed := false
+    try
+        AskDialog.WaitModal(owner, g, "w100 h100")
+    catch
+        failed := true
+    T.True(failed, "시험 준비: 띄우기가 실패해야 합니다")
+    T.False(DllCall("IsWindow", "Ptr", h), "★ 띄우다 실패한 창이 남았습니다")
+    T.True(DllCall("IsWindowEnabled", "Ptr", owner.Hwnd), "★ 주인 창이 잠긴 채입니다")
+    T.False(A_DetectHiddenWindows, "★ 숨은 창을 보는 설정이 바뀐 채입니다")
+    owner.Destroy()
+}
+T.Case("★ 창을 띄우다 실패해도 주인 창을 풀고 창을 남기지 않는다", "MGR-53", CaseFailedModalLeavesNothingBehind)
+
+; 백업을 못 남겨 "그래도 덮어쓸까요" 를 묻는 사이에도 본문의 파일이 바뀔 수 있다 - 답한 뒤 다시 본다
+CaseBodyMovedWhileAskingToOverwrite() {
+    dir := NewDataDir()
+    notes := []
+    state := { Mw: 0, Full: "", Swapped: false, Writes: 0 }
+    mw := OpenWindowRaw(dir, notes, (text, title) => (SwapBodyFiles(dir, state), state.Swapped := true, true))
+    state.Mw := mw
+    bid := mw._SelectedBodyId()
+    state.Full := mw._BodyFullPath(mw._ses.Bodies[mw._ses.BodyIndexById(bid)].FileName)
+    stub := { HasPending: (*) => false
+        , WriteBody: (self, full, text, unbacked := false) => (state.Writes += 1
+            , unbacked ? { Ok: true } : { Ok: false, NeedsApproval: true, Reason: "시험" }) }
+    mw.DefineProp("_Changes", { Call: (*) => stub })
+    mw.DefineProp("RefreshStatus", { Call: (*) => 0 })
+    T.False(mw._SaveBody(state.Full, "<html>고친 글</html>", "", mw._ses.Bodies[mw._SelectedBodyIndex()]), "★ 저장했다고 했습니다")
+    T.True(state.Swapped, "시험 준비: 덮어쓸지 물어야 합니다")
+    T.Equal(state.Writes, 1, "★ 답하는 사이 본문의 파일이 바뀌었는데 처음 파일에 썼습니다")
+    T.Contains(T_Join(notes), "다른 본문을 덮어쓰지 않도록")
+    CloseOpenWindows()
+}
+T.Case("★ 덮어쓸지 묻는 사이 본문의 파일이 바뀌어도 쓰지 않는다", "MGR-27", CaseBodyMovedWhileAskingToOverwrite)
+
+; ★ 꺼진 줄과 켜진 줄이 같은 body_id 를 쓸 때: 고른 **그 줄**의 파일을 열고, 다시 읽은 뒤에도 그 줄과 견준다.
+CaseSameBodyIdOnAndOff() {
+    dir := NewDataDir()
+    path := dir . "\" . BodyTemplate.TableName
+    rows := StrSplit(RTrim(CsvStore.ReadText(path), "`r`n"), "`n", "`r")
+    head := StrSplit(rows[1], "`t")
+    cid := 0, cf := 0, ce := 0
+    for i, name in head {
+        if (name = "body_id")
+            cid := i
+        else if (name = "file_name")
+            cf := i
+        else if (name = "enabled")
+            ce := i
+    }
+    MakeRow(line, id, file, on) {
+        c := StrSplit(line, "`t")
+        c[cid] := id, c[cf] := file, c[ce] := on
+        out := ""
+        for v in c
+            out .= (A_Index = 1 ? "" : "`t") . v
+        return out
+    }
+    Write(list*) {
+        txt := rows[1]
+        for r in list
+            txt .= "`n" . r
+        loop rows.Length - 2
+            txt .= "`n" . rows[A_Index + 2]
+        FileDelete(path)
+        FileAppend(txt . "`n", path, "UTF-8")
+    }
+    first := StrSplit(rows[2], "`t")[cid]
+    for f in ["old-a.html", "new-b.html"]
+        FileAppend("<html>" . f . "</html>", dir . "\bodies\" . f, "UTF-8")
+    Write(MakeRow(rows[2], first, "old-a.html", "0"), MakeRow(rows[2], first, "new-b.html", "1"))
+    notes := []
+    clip := { GetHtmlFragment: (*) => "", GetText: (*) => "가져온 글" }
+    mw := OpenWindowRaw(dir, notes, (text, title) => true, { Clip: clip })
+    T.Equal(mw._ses.Bodies[1].FileName . " " . mw._ses.Bodies[2].FileName, "old-a.html new-b.html", "시험 준비")
+    ; 정렬해도(꺼진 줄이 아래로) 보이는 줄의 파일이다
+    mw._lvBody.ModifyCol(3, "Sort")
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 3) = "old-a.html" || mw._lvBody.GetText(A_Index, 3) = "new-b.html") {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+            T.Contains(mw._SelectedBodyFile(), mw._lvBody.GetText(A_Index, 3), "★ 정렬한 뒤 고른 줄과 다른 파일을 엽니다")
+        }
+    }
+    mw.RefreshBodies()
+    mw._lvBody.Modify(0, "-Select -Focus")
+    mw._lvBody.Modify(2, "Select Focus")
+    T.Contains(mw._SelectedBodyFile(), "new-b.html", "★ 둘째 줄을 골랐는데 첫째 줄의 파일을 엽니다")
+    mw.RefreshBodies()
+    T.Equal(mw._SelectedBodyIndex(), 2, "★ 새로 그리면 같은 id 의 다른 줄로 옮겨 갑니다")
+    mw._ImportBodyFromClipboard()
+    T.Contains(CsvStore.ReadText(dir . "\bodies\new-b.html"), "가져온 글", "★ 고른 줄의 파일에 쓰지 않았습니다")
+    T.Equal(CsvStore.ReadText(dir . "\bodies\old-a.html"), "<html>old-a.html</html>", "★★ 고르지 않은 줄의 파일을 덮어썼습니다")
+
+    ; 켜진 줄을 고치는 사이: 그 줄은 꺼지고, 같은 id 의 켜진 줄이 다른 파일을 쓰게 됐다
+    Write(MakeRow(rows[2], first, "old-a.html", "1"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    owner := mw._ses.Bodies[1]
+    full := mw._BodyFullPath("old-a.html")
+    T.False(mw._BodyMoved(owner, full), "바뀐 것이 없는데 저장을 막습니다")
+    T.False(mw._BodyMoved(owner, StrReplace(full, "old-a.html", "OLD-A.html")), "대소문자만 다른 같은 파일인데 저장을 막습니다")
+    Write(MakeRow(rows[2], first, "old-a.html", "0"), MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "OTHERBODY", "old-a.html", "1"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(owner, full), "★★ 이제 다른 본문의 파일인데 저장을 허락합니다")
+    ; 끄기만 했으면 여전히 그 본문의 파일이다
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "LONELY", "old-a.html", "0"))
+    mw._repo.Reload()
+    T.False(mw._BodyMoved({ BodyId: "LONELY", IsEnabled: true }, full), "끄기만 했는데 저장을 막습니다")
+    ; 꺼진 줄이 여럿이면 둘째 파일도 그 본문의 것이다 (21라운드, 솔)
+    FileAppend("<html>old-b</html>", dir . "\bodies\old-b.html", "UTF-8")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "LONELY", "old-a.html", "0"), MakeRow(rows[2], "LONELY", "old-b.html", "0"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    second := 0
+    for b in mw._ses.Bodies
+        if (b.FileName = "old-b.html")
+            second := b
+    own := mw._BodyOwner(second)
+    T.Equal(own.Nth, 2, "시험 준비: 꺼진 둘째 줄입니다")
+    off := { BodyId: "LONELY", IsEnabled: false }
+    T.False(mw._BodyMoved(own, mw._BodyFullPath("old-b.html")), "★ 꺼진 줄이 둘이면 둘째 파일의 저장을 막습니다")
+    T.False(mw._BodyMoved(off, full), "꺼진 첫째 줄의 저장을 막습니다")
+    ; 고치는 사이 꺼진 두 줄의 파일을 맞바꿨다: old-b 는 이제 첫째 줄의 것이다 (22라운드, 솔)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "LONELY", "old-b.html", "0"), MakeRow(rows[2], "LONELY", "old-a.html", "0"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(own, mw._BodyFullPath("old-b.html")), "★★ 맞바꿔 이제 다른 줄의 파일인데 저장을 허락합니다")
+    T.True(mw._BodyMoved(off, full), "★★ 맞바꿔 이제 다른 줄의 파일인데 저장을 허락합니다 (첫째 줄)")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "LONELY", "old-a.html", "0"), MakeRow(rows[2], "LONELY", "old-b.html", "0"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(off, mw._BodyFullPath("new-b.html")), "★ 다른 본문의 파일인데 저장을 허락합니다")
+    ; 켜짐이 바뀌었는데 같은 id 가 여럿이면 어느 줄인지 모른다 - 쓰지 않는다
+    T.True(mw._BodyMoved({ BodyId: "LONELY", IsEnabled: true }, full), "★ 켜짐이 바뀌고 후보가 둘인데 저장을 허락합니다")
+    ; 같은 id · 같은 파일의 켜진 줄과 꺼진 줄: 새로 그려도 고른 줄(꺼진 줄)에 머문다 (22라운드, 네온)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], first, "new-b.html", "0"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    offMark := Lang("ko").Tr("settings.markOff")
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 6) = offMark) {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+        }
+    }
+    mw.RefreshBodies()
+    T.Equal(mw._lvBody.GetText(mw._lvBody.GetNext(0, "Focused"), 6), offMark, "★ 새로 그리니 꺼진 줄에서 켜진 줄로 옮겨 갑니다")
+    ; 초점 줄이 없으면 첫 줄을 고른다 (열 제목을 id 로 읽지 않는다)
+    mw._lvBody.Modify(0, "-Select -Focus")
+    mw.RefreshBodies()
+    T.Equal(mw._lvBody.GetNext(0, "Focused"), 1, "초점 줄이 없을 때 첫 줄을 고르지 않습니다")
+
+    ; id · 파일 · 켜짐이 모두 같은 꺼진 두 줄 (이름만 다르다): 둘째를 고르면 둘째 줄이다. 고치는 사이 둘째 줄의 파일이
+    ;   바뀌면 저장하지 않는다 - 첫째 줄을 기준으로 통과해 덮어쓰던 것 (23라운드, 솔)
+    cn := 0
+    for i, name in head
+        if (name = "body_name")
+            cn := i
+    Named(line, name) {
+        c := StrSplit(line, "`t")
+        c[cn] := name
+        out := ""
+        for v in c
+            out .= (A_Index = 1 ? "" : "`t") . v
+        return out
+    }
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "첫째")
+        , Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "둘째"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    mw._lvBody.ModifyCol(2, "SortDesc")       ; 정렬해도 (둘째가 위로)
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 2) = "둘째") {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+        }
+    }
+    idx := mw._SelectedBodyIndex()
+    T.True(idx > 0 && mw._ses.Bodies[idx].Name = "둘째", "★ 같은 id · 파일 · 켜짐의 둘째 줄을 골랐는데 첫째 줄을 집습니다")
+    own := mw._BodyOwner(mw._ses.Bodies[idx])
+    T.Equal(own.Nth, 2, "★ 둘째 줄을 첫째로 기억합니다")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "첫째")
+        , Named(MakeRow(rows[2], "TWIN", "old-b.html", "0"), "둘째"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(own, mw._BodyFullPath("old-a.html")), "★★ 고친 줄의 파일이 바뀌었는데 첫째 줄을 기준으로 저장을 허락합니다")
+
+    ; 같은 파일을 쓰는 꺼진 두 줄 중 첫째를 고치는 사이 첫째 줄을 지웠다: 둘째가 그 자리로 올라와도 고친 그 줄이 아니다 (24라운드, 솔)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "첫째")
+        , Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "둘째"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    firstRow := 0
+    for b in mw._ses.Bodies
+        if (b.Name = "첫째")
+            firstRow := b
+    own1 := mw._BodyOwner(firstRow)
+    T.False(mw._BodyMoved(own1, mw._BodyFullPath("old-a.html")), "바뀐 것이 없는데 저장을 막습니다")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "둘째"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(own1, mw._BodyFullPath("old-a.html")), "★★ 고친 줄을 지웠는데 그 자리로 올라온 다른 줄에 저장을 허락합니다")
+    ; 이름이 대소문자만 다른 줄도 다른 줄이다 (25라운드, 솔)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "PL")
+        , Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "pl"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    upper := 0
+    for b in mw._ses.Bodies
+        if (b.Name == "PL")
+            upper := b
+    ownU := mw._BodyOwner(upper)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "TWIN", "old-a.html", "0"), "pl"))
+    mw._repo.Reload()
+    T.True(mw._BodyMoved(ownU, mw._BodyFullPath("old-a.html")), "★★ PL 줄을 지웠는데 남은 pl 줄을 같은 줄로 봅니다")
+
+    ; 줄 순서만 바꿔 다시 읽어도 고른 파일의 줄에 머문다 - 같은 표 자리에 온 다른 파일의 줄로 옮겨 가지 않는다 (25라운드, 솔)
+    for f in ["live.html", "archive.html"]
+        FileAppend("<html>" . f . "</html>", dir . "\bodies\" . f, "UTF-8")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "KEEP", "archive.html", "0"), MakeRow(rows[2], "KEEP", "live.html", "1"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 3) = "live.html") {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+        }
+    }
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "KEEP", "live.html", "1"), MakeRow(rows[2], "KEEP", "archive.html", "0"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    T.Equal(mw._lvBody.GetText(mw._lvBody.GetNext(0, "Focused"), 3), "live.html", "★ 줄 순서만 바꿨는데 다른 파일의 줄로 옮겨 갑니다")
+    ; 같은 파일을 다른 구분 글자(/ 와 \)로 적어도 같은 파일이다 (26라운드, 솔)
+    DirCreate(dir . "\bodies\team")
+    FileAppend("<html>notice</html>", dir . "\bodies\team\notice.html", "UTF-8")
+    FileAppend("<html>other</html>", dir . "\bodies\other.html", "UTF-8")
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "KEEP", "other.html", "0"), MakeRow(rows[2], "KEEP", "team/notice.html", "0"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 3) = "team/notice.html") {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+        }
+    }
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), MakeRow(rows[2], "KEEP", "team\notice.html", "0"), MakeRow(rows[2], "KEEP", "other.html", "0"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    T.Equal(mw._lvBody.GetText(mw._lvBody.GetNext(0, "Focused"), 3), "team\notice.html", "★ 구분 글자만 바꿨는데 다른 파일의 줄로 옮겨 갑니다")
+    ; 같은 파일을 / 와 \ 로 적은 두 줄: 순서를 뒤집어도 고른 줄에 머문다 (27라운드, 솔)
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "KEEP", "team/notice.html", "0"), "슬래시")
+        , Named(MakeRow(rows[2], "KEEP", "team\notice.html", "0"), "역슬래시"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    loop mw._lvBody.GetCount() {
+        if (mw._lvBody.GetText(A_Index, 2) = "역슬래시") {
+            mw._lvBody.Modify(0, "-Select -Focus")
+            mw._lvBody.Modify(A_Index, "Select Focus")
+        }
+    }
+    Write(MakeRow(rows[2], first, "new-b.html", "1"), Named(MakeRow(rows[2], "KEEP", "team\notice.html", "0"), "역슬래시")
+        , Named(MakeRow(rows[2], "KEEP", "team/notice.html", "0"), "슬래시"))
+    mw._repo.Reload()
+    mw.ShowReloaded()
+    T.Equal(mw._lvBody.GetText(mw._lvBody.GetNext(0, "Focused"), 2), "역슬래시", "★ 순서만 뒤집었는데 같은 파일을 쓰는 다른 줄로 옮겨 갑니다")
+    CloseOpenWindows()
+}
+T.Case("★ 같은 body_id 의 꺼진 줄과 켜진 줄을 섞지 않는다", "MGR-27", CaseSameBodyIdOnAndOff)
+
+; ★ 긴 본문(6만 자 이상 - Word · Outlook 서식은 흔히 넘는다)도 편집 창이 열리고 끝까지 들어 있다
+CaseLongBodyCanBeEdited() {
+    dir := NewDataDir()
+    mw := OpenWindowRaw(dir, [], (text, title) => true)
+    bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
+    long := "<html>"
+    loop 7000
+        long .= "0123456789`n"
+    long .= "끝</html>"
+    CsvStore.WriteTextAtomic(mw._BodyFullPath(bod.FileName), long)
+    got := { Text: "" }
+    ReadEditThenClose(Lang("ko").Tr("settings.editWinTitle", bod.BodyId, bod.FileName), got)
+    mw._EditBodyHtml()
+    T.Equal(StrLen(got.Text), StrLen(long), "★ 긴 본문이 편집 창에 다 들어가지 않았습니다")
+    T.True(got.Text == long, "★ 긴 본문이 달라졌습니다")
+    CloseOpenWindows()
+}
+T.Case("★ 긴 본문도 [HTML 직접 수정] 으로 열린다", "MGR-27", CaseLongBodyCanBeEdited)
+
+; ★ 본문이 아직 그 파일을 쓰는지 보는 것부터 파일을 바꾸기까지 트레이의 [다시 읽기] 를 받지 않는다 (IsApplying).
+;   자동 백업을 뜨는 동안 다시 읽기가 끼어들면, 방금 본 연결이 바뀐 뒤에 남의 파일을 덮는다 (21라운드, 솔).
+;   묻는 창을 띄우는 동안은 막지 않는다.
+CaseBodyWriteHoldsOffReload() {
+    dir := NewDataDir()
+    notes := []
+    log := []
+    box := { Mw: 0 }
+    mw := OpenWindowRaw(dir, notes, (text, title) => (log.Push("ask" . (box.Mw.IsApplying ? 1 : 0)), true))
+    box.Mw := mw
+    stub := { HasPending: (*) => false
+        , WriteBody: (self, full, text, unbacked := false) => (log.Push("write" . (mw.IsApplying ? 1 : 0))
+            , unbacked ? { Ok: true } : { Ok: false, NeedsApproval: true, Reason: "시험" }) }
+    mw.DefineProp("_Changes", { Call: (*) => stub })
+    mw.DefineProp("RefreshStatus", { Call: (*) => 0 })
+    check := SettingsWindow.Prototype.GetOwnPropDesc("_BodyMoved").Call
+    mw.DefineProp("_BodyMoved", { Call: (self, o, f) => (log.Push("check" . (self.IsApplying ? 1 : 0)), check(self, o, f)) })
+    owner := mw._ses.Bodies[mw._SelectedBodyIndex()]
+    T.True(mw._SaveBody(mw._BodyFullPath(owner.FileName), "<html>고친 글</html>", "", owner), "시험 준비: 저장해야 합니다")
+    T.Equal(StrReplace(Trim(T_Join(log), "`n"), "`n", " "), "check1 write1 ask0 check1 write1", "★ 본 뒤 쓰기 전에 트레이 다시 읽기가 끼어들 수 있습니다")
+    T.False(mw.IsApplying, "★ 저장이 끝났는데 다시 읽기를 계속 막습니다")
+    ; 옮겨졌으면 쓰지 않고, 알린 뒤에도 막지 않는다
+    log.Length := 0
+    T.False(mw._SaveBody(mw._BodyFullPath("nowhere.html"), "<html>x</html>", "", owner), "★ 옮겨진 본문을 저장했습니다")
+    T.Equal(Trim(T_Join(log), "`n"), "check1", "★ 옮겨진 본문인데 썼습니다")
+    T.False(mw.IsApplying, "★ 옮겨졌다고 알린 뒤에도 다시 읽기를 막습니다")
+    CloseOpenWindows()
+}
+T.Case("★ 본문 저장은 확인부터 쓰기까지 트레이 다시 읽기를 받지 않는다", "MGR-27", CaseBodyWriteHoldsOffReload)
+
+; ★ [검증] · [본문 미리보기] 도 일하는 동안에는 시작하지 않는다 - 엑셀을 기다리는 사이 눌리면 하던 일이 그 창이 닫힐 때까지
+;   멈추고, 바뀌는 중인 표를 보인다 (22라운드, 네온).
+CaseReadOnlyButtonsWaitForWork() {
+    dir := NewDataDir()
+    mw := OpenWindowRaw(dir, [], (text, title) => true)
+    ran := { V: 0, P: 0 }
+    mw.DefineProp("_ShowValidation", { Call: (*) => ran.V += 1 })
+    mw.DefineProp("_PreviewBody", { Call: (*) => ran.P += 1 })
+    ko := Lang("ko")
+    DetectHiddenWindows(true)
+    try {
+        mw._inWork := true
+        PressButton(mw._gui.Hwnd, ko.Tr("settings.btnValidate"))
+        PressButton(mw._gui.Hwnd, ko.Tr("settings.btnPreview"))
+        Sleep 200
+        T.Equal(ran.V . " " . ran.P, "0 0", "★ 일하는 동안 [검증] 이나 [본문 미리보기] 가 시작됐습니다")
+        mw._inWork := false
+        PressButton(mw._gui.Hwnd, ko.Tr("settings.btnValidate"))
+        PressButton(mw._gui.Hwnd, ko.Tr("settings.btnPreview"))
+        Sleep 200
+        T.Equal(ran.V . " " . ran.P, "1 1", "시험 준비: 단추를 누르면 시작해야 합니다")
+    } finally {
+        ToolTip()
+        DetectHiddenWindows(false)
+        CloseOpenWindows()
+    }
+}
+T.Case("★ [검증] 과 [본문 미리보기] 도 일하는 동안에는 시작하지 않는다", "MGR-51", CaseReadOnlyButtonsWaitForWork)
+
+; ★ 클립보드 가져오기는 고른 줄을 한 번만 정한다. 클립보드를 읽는 사이 다른 줄을 고르면, 확인 창에 A 의 id 와 B 의 이름 ·
+;   파일이 섞여 나오고 B 에 썼다 (25라운드, 솔).
+CaseClipboardImportKeepsTheRowItStartedWith() {
+    dir := NewDataDir()
+    box := { Mw: 0, Asked: "" }
+    clip := { GetHtmlFragment: (*) => (OtherRow(box.Mw), "<p>가져온 글</p>"), GetText: (*) => "" }
+    mw := OpenWindowRaw(dir, [], (text, title) => (box.Asked .= text, true), { Clip: clip })
+    box.Mw := mw
+    T.True(mw._ses.Bodies.Length >= 2, "시험 준비: 본문이 둘 이상이어야 합니다")
+    mw._lvBody.Modify(0, "-Select -Focus")
+    mw._lvBody.Modify(1, "Select Focus")
+    a := mw._ses.Bodies[mw._SelectedBodyIndex()]
+    aFull := mw._BodyFullPath(a.FileName)
+    mw._ImportBodyFromClipboard()
+    b := mw._ses.Bodies[mw._SelectedBodyIndex()]
+    T.True(b.FileName != a.FileName, "시험 준비: 가져오는 사이 다른 줄을 골라야 합니다")
+    T.Contains(box.Asked, a.FileName, "★ 확인 창이 처음 고른 줄의 파일을 보이지 않습니다")
+    T.False(InStr(box.Asked, b.FileName) > 0, "★★ 확인 창에 나중에 고른 줄의 파일이 섞였습니다")
+    T.Contains(CsvStore.ReadText(aFull), "가져온 글", "★ 처음 고른 줄의 파일에 쓰지 않았습니다")
+    bFull := mw._BodyFullPath(b.FileName)
+    T.False(FileExist(bFull) && InStr(CsvStore.ReadText(bFull), "가져온 글"), "★★ 나중에 고른 줄의 파일에 썼습니다")
+    CloseOpenWindows()
+    OtherRow(w) {
+        w._lvBody.Modify(0, "-Select -Focus")
+        w._lvBody.Modify(2, "Select Focus")
+    }
+}
+T.Case("★ 클립보드 가져오기는 시작할 때 고른 줄에 쓴다", "MGR-27", CaseClipboardImportKeepsTheRowItStartedWith)
+
 ExitApp T.Summary()

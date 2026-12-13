@@ -177,12 +177,17 @@ T.Case("forward: To 가 비면 오류를 추가한다", "F-063", CaseForwardVali
 CaseForwardValidateUnknownToken() {
     cat := Fx.Standard()
     v := ValidationResult()
-    ActionRegistry.Get("forward").Validate(Fx.Item("1", "Request A", "Item Z", "EmailTo1", "Team_ZZ"), cat, v)
-    T.False(v.IsValid, "모르는 그룹이 통과했습니다")
-    joined := v.Report()
-    T.Contains(joined, "Team_ZZ")
+    ; 칸에 맞지 않는 글자(주소 칸의 주소 아닌 것)는 오류
+    ActionRegistry.Get("forward").Validate(Fx.Item("1", "Request A", "Item Z", "EmailTo1", "", "", "1", "", "not-an-address"), cat, v)
+    T.False(v.IsValid, "칸에 맞지 않는 글자가 통과했습니다")
+    T.Contains(v.Report(), "not-an-address")
+    ; 주소가 없는 그룹은 경고 - 받는 사람이 그 그룹뿐이어도 "받는 사람 없음" 오류가 아니다
+    v2 := ValidationResult()
+    ActionRegistry.Get("forward").Validate(Fx.Item("1", "Request A", "Item Y", "Team_ZZ"), cat, v2)
+    T.True(v2.IsValid, "주소 필요 그룹을 오류로 막았습니다: " . v2.Report())
+    T.Contains(v2.Report(), "Team_ZZ", "주소 필요 그룹을 알리지 않습니다")
 }
-T.Case("forward: 모르는 토큰은 오류다", "F-063", CaseForwardValidateUnknownToken)
+T.Case("forward: 칸에 맞지 않는 글자는 오류, 주소 없는 그룹은 경고", "F-063", CaseForwardValidateUnknownToken)
 
 CaseForwardPrepareShape() {
     cat := Fx.Standard()

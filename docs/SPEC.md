@@ -161,8 +161,8 @@
 실제로 들어가는 것이다.
 
 ```
-FinalTo   = menu.to_groups   를 주소로 펼친 것
-RawCc     = menu.cc_groups   를 주소로 펼친 것
+FinalTo   = menu.to_groups 를 주소로 펼친 것 + menu.to_emails
+RawCc     = menu.cc_groups 를 주소로 펼친 것 + menu.cc_emails
 FinalCc   = RawCc − FinalTo        ← To에 이미 있는 주소는 Cc에서 자동 제외
 FinalBody = menu.body_id
 ```
@@ -171,10 +171,14 @@ FinalBody = menu.body_id
 그 버튼이 무엇을 하는지 알 수 있다. 계산이라고 부를 것도 없다 — 그룹을 주소로 펼치고,
 To에 이미 있는 주소를 Cc에서 빼는 것이 전부다.
 
-- 토큰은 **그룹 ID 또는 이메일 주소**다. 그룹 ID는 `emailGroup_current.tsv`를 거쳐 주소로 펼쳐지고,
-  펼친 순서대로 중복을 제거한다. 담당자 본인 주소처럼 그룹을 만들 가치가 없는 것은 리터럴로
-  직접 적을 수 있다. **단 검증은 동일하게 적용한다** — 유효하지 않은 주소나 미등록 그룹
-  이름은 거부한다
+- **그룹 칸에는 그룹 ID만, 주소 칸에는 이메일 주소만** 적는다 (1.5.1~. 그 전에는 한 칸에 섞어 적었다 — §5.3).
+  그룹 ID는 `emailGroup_current.tsv`를 거쳐 주소로 펼쳐지고, 펼친 순서대로 중복을 제거한다 (대소문자 무시).
+  담당자 본인 주소처럼 그룹을 만들 가치가 없는 것은 주소 칸에 바로 적는다. 칸에 맞지 않는 글자(그룹 칸의
+  주소, 주소 칸의 주소 아닌 글자)는 검증이 막는다
+- 그룹 칸에 적은 이름에 **켜진 주소가 아직 없으면 "주소가 필요한 그룹"** 이다. 검증은 막지 않고 경고하며,
+  그 그룹이 든 메뉴는 주소를 넣을 때까지 **전달하지 않는다** (일부에게만 가는 초안을 만들지 않는다)
+- 항목 하나가 무엇인지는 `Catalog.ClassifyRecipientToken` 한 곳에서 정한다. 그룹 칸은 **그룹 이름을 먼저** 본다 —
+  주소 모양의 그룹 이름(`team@corp.example`)이 이미 있으면 그룹이다
 - 같은 주소가 To와 Cc에 모두 나오면 **To에 남긴다**
 - `body_id = NONE` 또는 빈 칸은 본문을 붙여넣지 않는다는 뜻이다
 - 제목은 **건드리지 않는다.** Outlook이 붙인 `FW:` 원문을 그대로 둔다 (§7 DEC-03)
@@ -193,7 +197,7 @@ To에 이미 있는 주소를 Cc에서 빼는 것이 전부다.
    단계의 본문을 물려받아 1번 단계에서 고르면 **본문 1이 붙었다.** 버튼 이름과 동작이
    달랐다. 물려받기가 없으면 구조적으로 생길 수 없는 결함이다
 3. **중복이 생각보다 비싸지 않다.** 받는 사람 칸에 들어가는 것은 주소가 아니라 **그룹
-   이름**이다. `EmailTo1`이 바뀌면 `emailGroup_current.tsv` 한 줄만 고치면 모든 행이 따라온다. 56줄을
+   이름**이다. `eRole1`이 바뀌면 `emailGroup_current.tsv` 한 줄만 고치면 모든 행이 따라온다. 56줄을
    뒤질 일이 없다
 
 중복으로 치르는 값은 "행 수가 (항목 × 단계)로 늘어난다"는 것 하나인데, 현재 데이터 기준
@@ -221,6 +225,7 @@ UserSetting/
 
 ```
 menus_current.tsv ──to_groups / cc_groups──> emailGroup_current.tsv   (그룹 이름 -> 주소들)
+          (to_emails / cc_emails 는 주소를 그대로 적는 칸이라 가리키는 표가 없다)
           ──body_id───────────────> bodies_current.tsv   (본문 이름 -> HTML 파일)
           ──seq──────────────────> menuLevel_current.tsv   (횟수 -> 화면에 띄울 이름)
 ```
@@ -239,8 +244,10 @@ menus_current.tsv ──to_groups / cc_groups──> emailGroup_current.tsv   (�
   거부 문구는 `CsvStore.EncodingRefusalText` 한 곳에서 만든다 (그 두 가지만 적는다)
   (1.0.1 은 조건 없이 UTF-8 로 읽고 되써서 주소록을 영구 손상시켰다 — F-4a)
 - 읽을 때는 헤더 행을 보고 탭 / `,` / `;`를 **자동 감지**한다. 쓸 때는 항상 탭으로 정규화한다
-- 셀 안에 그룹 토큰을 여러 개 나열할 때는 **`;`**로 구분한다 (Outlook과 같아 익숙하고, 열 구분자가
-  탭이므로 충돌하지 않는다)
+- 셀 안에 그룹이나 주소를 여러 개 나열할 때는 **`;`**로 구분한다 (Outlook과 같아 익숙하고, 열 구분자가
+  탭이므로 충돌하지 않는다). 읽을 때는 `,` 도 받는다. 줄바꿈 · 보이지 않는 글자가 든 항목은 검증이 그 글자를
+  표시해서(`⏎` · `[U+200B]` 처럼 글자 번호) 알려 준다. 주소 모양인데 보이지 않는 글자가 붙은 것은, 엑셀에서 **새로** 들어오면 거절하고
+  지금 설정에 이미 있으면 경고만 한다 (막으면 1.5.0 에서 쓰던 설정이 열리지 않는다)
 - **모르는 열은 보존한다.** 경고만 하고 `ExtraColumns`에 담아 다시 쓸 때 되돌려 놓는다.
   손으로 추가한 메모 열이 앱을 거치며 사라지지 않게 한다
 - 파일 하나의 쓰기는 `ReplaceFileW` 기반 원자적 쓰기다. **네 표를 함께** 바꾸는 일은 그 위에
@@ -262,30 +269,43 @@ menus_current.tsv ──to_groups / cc_groups──> emailGroup_current.tsv   (�
 ### 5.3 `menus_current.tsv` — 메뉴 한 줄 = 버튼 하나 (중심 표)
 
 ```tsv
-seq	level1	level2	to_groups	cc_groups	body_id	action	target	enabled	note
-1	Approval Request - Team A	MailTemplate01	EmailTo1	member.a1@corp.example;Common_1;Team_A	BODY1	forward		1	
-1	Approval Request - Team A	MailTemplate02	EmailTo1	member.a2@corp.example;Common_1;Team_A	BODY1	forward		1	
-1	[sep]							1	
-1	Tools	Insert Body 2			BODY2	pastesnippet		1	Always BODY2, whichever menu group. Not inherited.
-1	Tools	Open the document portal				openurl	https://portal.corp.example	1	
-2	Approval Request - Team A	MailTemplate01	EmailTo2	member.a1@corp.example;Common_1;Team_A;EmailTo1	BODY2	forward		1	
-2	Approval Request - Team A	MailTemplate02	EmailTo2	member.a2@corp.example;Common_1;Team_A;EmailTo1	BODY2	forward		1	
+seq	level1	level2	to_groups	to_emails	cc_groups	cc_emails	body_id	action	target	enabled	note
+1	Approval Request - Team A	MailTemplate01	eRole1		grpComm1;grpA	member.a1@corp.example	BODY1	forward		1	
+1	Approval Request - Team A	MailTemplate02	eRole1		grpComm1;grpA	member.a2@corp.example	BODY1	forward		1	
+1	[sep]									1	
+1	Tools	Insert Body 2					BODY2	pastesnippet		1	Always BODY2, whichever menu group. Not inherited.
+1	Tools	Open the document portal						openurl	https://portal.corp.example	1	
+2	Approval Request - Team A	MailTemplate01	eRole2		grpComm1;grpA;eRole1	member.a1@corp.example	BODY2	forward		1	
+2	Approval Request - Team A	MailTemplate02	eRole2		grpComm1;grpA;eRole1	member.a2@corp.example	BODY2	forward		1	
 ```
 
 - `seq` = **Z를 누른 횟수.** 1부터 빈 번호 없이 연속해야 한다. 같은 메뉴를 다른 단계에서도
   쓰려면 **그 단계의 행을 따로 적는다.** 물려받지 않는다
 - `level1` / `level2` = 1단·2단 메뉴에 표시될 이름
-- `to_groups` / `cc_groups` = **그룹 ID 또는 이메일 주소**를 `;`로 구분해 나열한다.
+- `to_groups` / `cc_groups` = **그룹 ID만** `;`로 구분해 나열한다.
   보통은 그룹 ID 하나를 적는다. 사람이 바뀌어도 여기는 그대로 두고 `emailGroup_current.tsv`만 고친다
+- `to_emails` / `cc_emails` = **이메일 주소만** `;`로 구분해 나열한다. 이 줄에만 필요한 사람을 바로 적는다
 - `body_id` = `bodies_current.tsv`의 이름. 비었거나 `NONE`이면 본문을 붙여넣지 않는다
 - `action` = 비어 있으면 `forward`. 그 밖에 `pastesnippet` / `openurl` / `runcommand`.
-  **`forward`가 아닌 행은 `to_groups` / `cc_groups`를 쓰지 않는다** (메일을 만들지 않는다)
+  **`forward`가 아닌 행은 받는 사람 칸 넷을 쓰지 않는다** (메일을 만들지 않는다). 남은 값은 보존하고 검사하지 않는다
 - `target` = `openurl` / `runcommand` 전용
 - 메뉴 순서는 **행의 물리적 순서**다. 1단 메뉴는 `level1` 이름이 같은 `seq` 안에서
   **처음 등장한 순서**로 배치된다
 - 구분선: 1단은 `level1=[sep]`, 2단은 `level1=<그룹명>` + `level2=[sep]`.
   구분선도 `seq`를 가진다 (단계마다 메뉴 모양이 다를 수 있으므로)
 - `enabled=0`은 파일에 남지만 메뉴에서 숨는다. 한 `level1`의 하위가 전부 `0`이면 그 1단도 숨는다
+
+**옛 모양(1.5.0 까지)도 읽는다.** 그때는 받는 사람 칸이 `to_groups` · `cc_groups` 둘뿐이고 한 칸에 그룹 ID 와
+주소를 섞어 적었다. 표 · 통합문서 · 자동 백업 어느 것이든 읽을 때 `RecipientMigration` 이 주소를 주소 칸으로 옮긴다.
+
+| 머리글 | 처리 |
+|---|---|
+| `to_emails` · `cc_emails` 가 **둘 다 있다** | 새 모양. 그룹 칸에 적힌 주소는 옮기지 않고 **오류**로 알린다. 단 그 주소와 **똑같은 이름의 그룹**이 있고 켜진 주소가 있으면 그룹으로 펼친다 (옛 설정에 그런 이름이 있을 수 있다) |
+| **둘 다 없다** | 옛 모양. 주소만 옮기고, 실행되는 모든 줄의 받는 사람 · 참조 · 막는 항목이 옮기기 전과 **같은지 확인**한다. 하나라도 다르면 표를 읽지 않는다 |
+| **하나만 있다** | 거절. 없는 칸의 주소가 조용히 빠지기 때문이다 |
+
+읽기만으로는 파일을 바꾸지 않는다. 다음에 **엑셀에서 들여놓을 때**(§6.6) 새 모양으로 쓴다. 자동 백업을 되돌릴 때는
+백업의 파일을 그대로 놓는다 — 1.5.0 이 뜬 백업이면 디스크의 메뉴 표는 다시 옛 모양이고, 읽을 때 또 옮긴다.
 
 **설계 의도.** 이 표는 비 IT 팀원이 **한 줄만 보고** 고칠 수 있어야 한다. 그래서 상속도,
 기본값도, 다른 표를 봐야 알 수 있는 칸도 두지 않는다. 팀원은 `seq=1`을 결재가 아닌
@@ -312,11 +332,11 @@ seq	level_name	enabled	note
 
 ```tsv
 group_id	email	person_name	note	enabled
-EmailTo1	approver1@corp.example	Approver 1	MenuGroup1 approver. Cc on MenuGroup2.	1
-EmailTo2	approver2@corp.example	Approver 2	MenuGroup2 approver	1
-Common_1	approver1@corp.example	Approver 1	Common review 1	1
-Common_1	reviewer1@corp.example	Reviewer 1	Common review 1	1
-Team_A	team.a.lead@corp.example	Team A lead	Team A	1
+eRole1	approver1@corp.example	Approver 1	MenuGroup1 approver. Cc on MenuGroup2.	1
+eRole2	approver2@corp.example	Approver 2	MenuGroup2 approver	1
+grpComm1	approver1@corp.example	Approver 1	Common review 1	1
+grpComm1	reviewer1@corp.example	Reviewer 1	Common review 1	1
+grpA	team.a.lead@corp.example	Team A lead	Team A	1
 ```
 
 - **한 행에 이메일 하나.** 셀 안에 이메일 목록이 전혀 없으므로 구분자 사고가 불가능하다
@@ -326,10 +346,19 @@ Team_A	team.a.lead@corp.example	Team A lead	Team A	1
 - `group_id`가 **그 자체로 이름이다.** 따로 표시 이름 열을 두지 않는다 (`person_name`은 구성원
   이름이다). 이름을 바꾸는 것은 곧 **ID를 바꾸는 것**이다. 1.3.0 부터 표는 통합문서에서
   고치므로 **연쇄로 함께 고쳐 주는 것이 없다** — `menus` 시트의 `to_groups`·`cc_groups` 에 적힌
-  토큰도 사람이 바꿔야 한다. 빠뜨리면 읽어올 때 "등록되지 않은 그룹" 으로 거절되고 설정은
-  그대로다 (§6.2).
-- 그룹 ID에는 `;` · `,` · 탭을 쓸 수 없고, **이메일 주소 모양으로 지을 수 없다** — 셀 안에서 주소와
-  구별되지 않는다. 읽어올 때 `CandidateCheck` 가 막는다
+  토큰도 사람이 바꿔야 한다. 빠뜨리면 옛 이름이 "주소가 필요한 그룹" 이 되어 그 메뉴는 **전달이 막힌다** —
+  읽어올 때 확인 창의 "전달이 막힙니다" 에 나온다 (§6.2). 다른 그룹 때문에 **이미 막혀 있던 메뉴**는 새로 막히는 것이
+  아니므로 "받는 사람이 바뀝니다" 에 나온다. 옛 이름에 **`@` 가 들어 있으면**(`team@corp.example` 같은 주소
+  모양이든 `Finance@Warsaw` 든) 그룹 칸에 남은 것이 주소로 보여 "칸에 맞지 않는 글자" 가 되므로, 메뉴의 참조도 함께 고쳐야 읽어올 수 있다. 1.5.0 이 만든 **옛 모양**
+  통합문서에서는 옛 이름이 **온전한 이메일 주소 모양**(`team@corp.example`)일 때만 거절하지 않는다 — 그 칸에는 주소도
+  적을 수 있었으므로 남은 옛 이름은 직접 적은 주소로 옮겨진다. `Finance@Warsaw` 처럼 주소 모양이 아닌 이름은 옮기지
+  않으므로 옛 모양에서도 거절된다 — 메뉴의 참조를 고쳐야 한다.
+  그래서 최종 To · Cc 가 달라지면 확인 창의 "받는 사람이 바뀝니다" 에 나오고, 같으면(그 그룹의 구성원이 그 주소
+  하나뿐이었다) 표의 변경으로만 나온다.
+- 그룹 ID에는 `;` · `,` · 탭 · 줄바꿈 · 보이지 않는 글자를 쓸 수 없고, **이메일 주소 모양으로 지을 수 없다** —
+  주소와 구별되지 않는다. 읽어올 때 `CandidateCheck` 가 막는다. 지금 설정에 **이미 있는** 주소 모양 ·
+  보이지 않는 글자가 든 이름은 막지 않고 경고한다 (막으면 상관없는 읽어오기까지 막힌다). 자동 백업을 되돌릴 때도
+  백업에 든 그런 이름은 막지 않는다 — 그때 쓰던 이름이다
 - 그룹 안에 그룹을 넣는 중첩은 **지원하지 않는다**
 
 ### 5.6 `bodies_current.tsv` — 본문 메타데이터
@@ -342,7 +371,8 @@ BODY2	HTML Body 2	body2.html	Body for the MenuGroup2 request	1
 
 - 실제 HTML은 `UserSetting/bodies/<file_name>`에 개별 파일로 둔다.
   CSV 셀에 여러 줄 HTML을 넣으면 따옴표·줄바꿈 때문에 표가 깨진다
-- `file_name`은 `bodies/` 내부의 상대 경로만 허용한다. `..`와 UNC 경로는 거부한다
+- `file_name`은 **설정 폴더 안**을 가리키는 상대 경로만 허용한다 (`bodies/` 기준이나 설정 폴더 기준 — §5.8). 설정 폴더
+  밖으로 나가는 `..` 와 UNC 경로는 거부한다
 - `file_name` 칸을 **비워 두면** `body_id` 의 소문자 + `.html` 이다 (`BODY3` → `body3.html`).
   규칙은 `BodyTemplate.DefaultFileName` 한 곳이고 `RowMapper` 가 행을 모델로 띄울 때 채우므로 엔진 · 설정 창 ·
   검사 · 통합문서 읽기가 같은 이름을 본다. `body_id` 에 `\ / : * ? " < > |` · 제어문자가 있거나 점으로
@@ -420,15 +450,14 @@ ClipboardRestoreMs=800
 | 구분 | 내용 |
 |---|---|
 | **자동 채번** | `menuLevel_current.tsv`의 `seq`는 새 단계 추가 시 `최대+1`. `menus_current.tsv`에는 행 번호 열을 두지 않는다 — 순서는 행의 물리적 위치이고, 번호 열은 엑셀에서 행을 옮길 때마다 어긋난다 |
-| **검증 (차단)** | `menuLevel_current.tsv`의 `seq`가 1부터 연속·중복 없는 정수인지 / `menus_current.tsv`의 모든 `seq`가 `menuLevel_current.tsv`에 있는지 / 모든 그룹 토큰이 `emailGroup_current.tsv`에 존재하고 활성인지 / `body_id`가 `bodies_current.tsv`와 실제 파일로 존재하는지 / 파일 경로가 `bodies/` 밖으로 나가지 않는지 / **같은 `seq`의** 같은 `level1` 안에 같은 `level2`가 중복되지 않는지 / `forward` 행의 `to_groups`가 비어 있지 않은지 |
-| **검증 시점** | 앱 시작 시 · 통합문서를 읽어올 때 · 스냅샷에서 되돌릴 때 (둘 다 **들여놓기 전**, `CandidateCheck`). **원자적 스냅샷 교체 직전**에 실행하고, 실패하면 기존 정상 스냅샷을 유지한다 |
+| **검증 (차단)** | `menuLevel_current.tsv`의 `seq`가 1부터 연속·중복 없는 정수인지 / `menus_current.tsv`의 모든 `seq`가 `menuLevel_current.tsv`에 있는지 / 그룹 칸에 그룹 ID만, 주소 칸에 주소만 있는지 / 팝업에 들어가는 메뉴 이름이 260자 이하인지(`&` 는 둘로 센다) / `body_id`가 `bodies_current.tsv`에 있는지 (HTML 파일이 실제로 있는지는 아래 "검증 시점") / 본문 파일 경로가 **설정 폴더** 밖으로 나가지 않는지 (`bodies\` 폴더나 설정 폴더 기준 경로 둘 다 된다) / **같은 `seq`의** 같은 `level1` 안에 같은 `level2`가 중복되지 않는지 (Windows 메뉴가 같은 이름으로 보는 `Ä`·`ä` 도 중복이다) / `forward` 행의 받는 사람(`to_groups`·`to_emails`)이 비어 있지 않은지 |
+| **검증 (경고)** | 주소가 필요한 그룹(그룹 칸에 있는데 `emailGroup_current.tsv`에 켜진 주소가 없다) / 예시용 주소가 남아 있다 / 주소 모양의 그룹 이름 / 쓰이지 않는 그룹 · 본문 · 꺼진 줄뿐인 1단 메뉴 |
+| **검증 시점** | 앱 시작 시 · 통합문서를 읽어올 때 · 스냅샷에서 되돌릴 때 (둘 다 **들여놓기 전**, `CandidateCheck`). **원자적 스냅샷 교체 직전**에 실행하고, 실패하면 기존 정상 스냅샷을 유지한다. **본문 HTML 파일이 있는지**는 읽어올 때와 되돌릴 때만 본다 — 앱 시작 때는 보지 않으므로, 파일만 지워졌으면 앱은 켜지고 그 메뉴를 전달할 때 멈추며 알린다 |
 | **오류 표시** | 파일 · 행 번호 · 열 이름 · 이유 · 조치 방법을 함께 보여준다. 오타는 가장 유사한 이름을 추천한다 |
 
 오류 메시지 예:
 
-> `[오류][menus_current.tsv 14행][cc_groups]` 등록되지 않은 수신자 그룹 `Team_ZZ`를 참조했습니다.
-> (유사: `Team_A`) — 통합문서의 `emailGroup` 시트에 그룹을 만들거나 `menus` 시트의 오타를 고쳐주세요.
-> 기존 설정으로 계속 실행합니다.
+> 오류: [menus 14행] 그룹 칸(cc_groups)의 'kim@corp.example' 은 주소입니다 - 주소는 같은 줄의 주소 칸(cc_emails)에 적으세요.
 
 ---
 
@@ -497,7 +526,7 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
 - `[자동 채번]` 은 두지 않는다. 메뉴 순서는 행의 물리적 위치이고, 번호 열은 행을 옮길 때마다 어긋난다 (§5.8)
 
 **"2번 누름은 같은 메뉴에 결재자만 다르다"** 는 이제 통합문서에서 한다. `menus` 시트에서 1번 누름의
-줄을 골라 복사해 붙이고, `seq` 를 2 로, `to_groups` 를 `EmailTo2` 로 채우기 핸들로 끌어 내리면 된다.
+줄을 골라 복사해 붙이고, `seq` 를 2 로, `to_groups` 를 `eRole2` 로 채우기 핸들로 끌어 내리면 된다.
 옛 화면의 `[단계 복제]` · `[한꺼번에 바꾸기]` 가 하던 일이고, 엑셀이 더 잘한다 — 이 전환을 한 이유다.
 
 전체 조망(모든 조합의 펼쳐진 최종 To · Cc · 본문)은 **별도의 미리보기 창**이 맡는다
@@ -518,18 +547,21 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
 | 규칙 | 지키는 곳 |
 |---|---|
 | 이메일 형식 · 같은 그룹 안 중복(대소문자 무시) | `Catalog.Validate()` (§5 검증) |
-| 메뉴가 가리키는 그룹이 있고 켜져 있는가 — 쓰는 그룹을 지우거나 마지막 한 명을 빼면 여기서 막힌다 | `Catalog.Validate()` |
-| 그룹 ID 에 세미콜론 · 쉼표 · 탭을 쓰지 않는다 / 이메일 주소 모양으로 짓지 않는다 | `CandidateCheck.NamingProblem` |
-| 외부에서 참조된 그룹이 사라지면 빈 수신자로 실행하지 않는다 | `CandidateCheck` 가 들여놓기를 거절한다. 돌고 있는 설정은 그대로다 |
+| 메뉴가 가리키는 그룹에 켜진 주소가 있는가 — 쓰는 그룹을 지우거나 마지막 한 명을 빼면 "주소가 필요한 그룹" 이 된다 | `Catalog.Validate()` 가 경고하고, 들여놓기 전 확인 창이 **전달이 막히는 메뉴와 지금까지 받던 사람**을 보인다 (`TableDiff.RecipientDiff`) |
+| 그룹 ID 에 세미콜론 · 쉼표 · 탭 · 보이지 않는 글자를 쓰지 않는다 / 이메일 주소 모양으로 짓지 않는다 | `CandidateCheck.NamingProblem`. 세미콜론 · 쉼표 · 탭은 언제나 거절하고, 주소 모양과 보이지 않는 글자는 새로 생기는 이름만 거절한다 |
+| 주소에 보이지 않는 글자가 없다 | `CandidateCheck.NewHiddenAddressProblem` (엑셀에서 새로 들어오는 주소만), 이미 있는 것은 `Catalog.Validate()` 가 경고 |
+| 주소가 없는 그룹이 든 메뉴를 나머지 사람에게만 보내지 않는다 | 전달 직전에 `ComposeAdapter.CheckSupported` 가 막는다. `Catalog.Validate()` 와 동작 검사(`ActionRegistry`)는 경고만 한다 |
 
 ★ **그룹 ID 이름을 바꿀 때 메뉴의 참조가 함께 바뀌지 않는다.** 옛 화면은 토큰 단위로 함께 바꿔
-주었다. 이제는 `menus` 시트의 `to_groups` · `cc_groups` 도 고쳐야 하고, 빠뜨리면 읽어올 때
-"등록되지 않은 그룹" 으로 거절된다 (설정은 그대로다).
+주었다. 이제는 `menus` 시트의 `to_groups` · `cc_groups` 도 고쳐야 한다. 빠뜨리면 (옛 이름에 `@` 가 들어 있지 않은 한 —
+그때는 그룹 칸에 남은 주소로 보여 읽어오기가 거절된다, §5.5) **거절되지 않고**,
+옛 이름이 "주소가 필요한 그룹" 이 되어 그 메뉴의 전달이 막힌다 — 확인 창의 "전달이 막힙니다" 에서 알아챌 수 있다. 다른 그룹 때문에 **이미 막혀 있던 메뉴**는
+새로 막히는 것이 아니므로 "받는 사람이 바뀝니다" 에 나온다.
 
-엑셀의 찾아 바꾸기는 **"전체 셀 내용 일치" 를 끈 채로** 쓴다. 켜면 `EmailTo1;Common_1;Team_A`
-처럼 한 칸에 여러 값이 든 칸에서 `Team_A` 를 찾지 못한다. 끄면 `Team_AS` 안의 `Team_A` 도
-바뀌는데, 그렇게 망가진 이름(`Team_NewS`)은 없는 그룹이라 읽어올 때 거절된다 — 그 이름이 우연히
-있는 그룹이 아닌 한. (1.3.0 직후의 안내는 "켜라" 였다. 틀렸다.)
+엑셀의 찾아 바꾸기는 **"전체 셀 내용 일치" 를 끈 채로** 쓴다. 켜면 `eRole1;grpComm1;grpA`
+처럼 한 칸에 여러 값이 든 칸에서 `grpA` 를 찾지 못한다. 끄면 `grpAB` 안의 `grpA` 도
+바뀌는데, 그렇게 망가진 이름(`grpNewB`)은 주소가 없는 그룹이라 확인 창에 "전달이 막힙니다" 로 나온다 —
+그 이름이 우연히 있는 그룹이 아닌 한. 위와 같이 다른 그룹 때문에 이미 막혀 있던 메뉴면 "받는 사람이 바뀝니다" 에 나온다.
 
 ### 6.3 탭 3 — 이메일 본문 (표는 읽기 전용, 본문 글은 여기서 고친다)
 
@@ -678,8 +710,9 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
   → 새 엑셀 인스턴스 · 읽기 전용 · 매크로 끔 · 링크 갱신 안 함 으로 연다. 모든 길에서 닫는다
   → 칸을 CsvStore.TableFromRecords 에 태운다 — .tsv 와 같은 규칙으로 행이 된다
   → CandidateCheck.Refusal — 이름 규칙 · Catalog.Validate() · 켜진 본문 파일이 있는가
-  → TableDiff.Compare — 무엇이 달라지는지, 실수로 보이는 것, 경고
+  → TableDiff.Compare — 전달 기능이 **지금 쓰는 설정**과 비교한다. 무엇이 달라지는지, **받는 사람이 달라지는 메뉴**, 실수로 보이는 것, 경고
   → [예] 를 눌러야 들여놓는다. 같으면 "바꿀 것이 없습니다" 로 끝난다
+     (표는 같은데 본문 HTML 파일만 없어 빈 파일 만들기를 승인했으면, 파일만 만들고 몇 개인지 알린다)
 ```
 
 읽는 쪽이 **거절하는 것** — 거절하면 설정은 그대로다.
@@ -694,7 +727,7 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
 | `__` 로 시작하는 머리글 | 내부 이름과 겹친다 |
 | 줄이나 열이 한계(100,000 줄 · 256 열)를 넘는다 | **잘라 읽지 않는다.** 잘린 설정이 들어가는 것이 가장 나쁘다 |
 | 지문(sha256)을 구하지 못했다 | 무엇을 읽어 들였는지의 유일한 증거다 |
-| `CandidateCheck` 가 막는다 | §5 검증 · 그룹 ID 규칙 · 본문 ID `NONE` · 켜진 본문의 파일 없음. 검사 자체가 터져도(`enabled` 에 `banana`) 거절이다 — **검사는 닫히는 쪽으로 실패한다** |
+| `CandidateCheck` 가 막는다 | §5 검증 · 그룹 ID 규칙 · 본문 ID `NONE` · 켜진 본문의 파일 없음. 검사 자체가 터져도 거절이다 — **검사는 닫히는 쪽으로 실패한다**. (`enabled` 에 `banana` 같은 틀린 값은 그보다 먼저 표를 읽는 단계(`RowMapper.HydrateAll`)가 시트 · 줄 번호와 함께 거절한다) |
 
 - 오류는 **시트 이름과 줄 번호로** 가리킨다. 사람이 고치는 곳이 시트이기 때문이다
 - 비교는 행을 **키로 짝지어** 한다. 순서만 바뀐 것은 "순서 바뀜" 으로, 내용이 바뀐 것은 칸 단위로
@@ -702,8 +735,14 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
 - **추가 열(`ExtraColumns`)도 비교하고 보존한다.** 손으로 넣은 메모 열이 사라지는 것이 가장
   알아차리기 어려운 손실이다. 단 **그 시트에 줄이 하나도 없으면** 더한 열의 제목은 남지 않는다 —
   경고로 알려 준다 (한 줄이라도 두면 남는다)
-- 검증이 막지 않는 실수는 `실수로 보이는 것` 으로 따로 짚는다 — 전달 줄의 빈 수신자, 주소 형식이
-  깨진 셀, 엑셀이 앞에 남긴 아포스트로피, `bodies/` 밖을 가리키는 경로
+- **받는 사람이 달라지는 메뉴는 사람 단위로 보여 준다** (`TableDiff.RecipientDiff`, 되돌리기도 같다):
+  `이제 전달됩니다` · `받는 사람이 바뀝니다` · `전달이 막힙니다` · `더 이상 전달하지 않는 메뉴`. 칸의 글자가 아니라
+  그룹을 펼친 **실제 주소**를 비교하므로 `emailGroup` 시트만 고쳐도 나온다. 사람은 줄이지 않고 모두 보인다.
+  막히거나 없어지는 메뉴는 지금까지 받던 사람을, 막힘이 풀리면 받을 사람이 달라지는 메뉴는 그 사람도 보인다
+- 전달 줄의 받는 사람이 비었거나 주소 칸의 주소가 틀리면 **검증 오류**다 — 확인 창이 뜨기 전에 거절한다
+- 검증이 막지 않는 실수는 `실수로 보이는 것` 으로 따로 짚는다 — 메일을 만들지 않는 줄에 적힌 받는 사람 · 참조, 엑셀이
+  앞에 남긴 기호(`'` `=` `+`). (본문 파일은 설정 폴더 안이면 `bodies/` 밖이어도 된다 — 예: `templates/notice.html`.
+  설정 폴더 **밖**을 가리키면 확인 창이 뜨기 전에 거절한다)
 
 ### 6.6 들여놓기 — 네 표를 함께, 끊겨도 섞인 채로 쓰지 않는다
 
@@ -730,6 +769,26 @@ settings.ini                       이 PC 설정. 탭 4 [일반] 에서 고친�
   겹치지 않는다
 - 기록은 됐는데 돌고 있는 설정으로 갈아 끼우지 못했으면 **그 사실을 말한다.** "바로 적용됩니다" 로
   넘기지 않는다
+- 설정 오류로 시작하지 못해 연 설정 화면에서 고쳐 적용하면 **전달 기능을 그 자리에서 시작한다** (`StartRepairedEngine`).
+  설정 화면만 켠 경우(`--manager`)에는 "앱을 켜면 이 설정으로 전달합니다" 라고 말한다
+- 적용은 **전달 기능을 먼저** 갈아 끼우고 화면을 새로 그린다. 화면을 못 그려도 적용은 끝난 것이다
+- 엑셀 · 되돌리기 · 본문 저장 · 설정 저장은 **한 번에 하나만** 한다 (`SettingsWindow._Exclusive`)
+- 확인 창은 저장된 파일이 전달 기능이 쓰는 설정과 다르면(파일을 손으로 고쳤거나, 적용한 뒤 다시 읽지 못했다) 그렇다고
+  말한다. 파일을 **읽지 못한 것**은 "다르다" 도 "같다" 도 아니다
+- 파일에는 이미 들여놓을 내용이 있고 전달 기능만 옛 설정을 쓰면 "덮인다" 가 아니라 **그렇게** 말한다
+- 트레이에서 다시 읽으면 열려 있는 설정 창의 표도 새로 그린다 (`ShowReloaded`). 창에서 일하는 중이면 그 일이
+  적용 · 취소 · 오류 어느 쪽으로 끝나든 끝난 뒤에 그린다
+- 승인한 글을 다시 견주고 기록하는 동안(`IsApplying`)에는 트레이의 다시 읽기를 받지 않는다. 다시 읽기도 도중에
+  끊기지 않는다 — 어느 쪽이 끼어들어도 승인하지 않은 설정이 전달에 쓰이기 때문이다
+- 본문을 고치거나 클립보드에서 가져오는 동안의 다시 읽기는 받는다. 그래서 쓰기 직전에 그 본문이 아직 같은 파일을
+  쓰는지 보고, 달라졌으면 쓰지 않고 말한다 — 처음 파일은 이제 다른 본문의 것일 수 있다
+- 설정 창이 여는 창(확인 · 고르기 · 읽기 전용 · HTML 편집)은 설정 창을 최소화해 함께 숨어도 닫힌 것으로 보지 않는다
+- 전달 기능이 시작되지 않았으면 설정이 같아도 적용할 수 있다 — 전달 기능을 다시 시작해 보는 길이다
+- "바꿀 것이 없습니다" 는 디스크의 파일과 전달 기능이 쓰는 설정이 **둘 다** 같을 때만이다
+- 확인 창이 떠 있는 동안 설정이 바뀌어 **승인한 글이 더는 맞지 않으면** 적용하지 않고 다시 확인을 청한다
+- 엑셀을 읽거나 되돌리는 동안 창을 닫으려 하면 **하던 일이 끝난 뒤에** 닫는다. 승인 전이면 묻지 않고 그만둔다
+- 전달 기능이 시작되지 않은 채 창까지 닫히면 **앱을 끝낸다** (`LeaveWithoutEngine`). 남으면 단일 실행 잠금을 쥐고 있어,
+  다시 켠 앱이 말없이 꺼진다
 
 **끊겼을 때 — 파일은 섞인 채로 남을 수 있다. 막는 것은 그 섞인 것이 쓰이는 일이다.**
 
@@ -991,8 +1050,8 @@ bodies.csv      ->  bodies_current.tsv
 | (파일 이름) | `seq` | `menus.csv` 의 행 순서 = 누름 횟수 |
 | `Menu` | `level1` | |
 | `Item` | `level2` | |
-| `To` | `to_groups` | 값 그대로 |
-| `Cc` | `cc_groups` | 값 그대로 |
+| `To` | `to_groups` | 값 그대로 (1.5.1 부터 주소는 읽을 때 `to_emails` 로 옮겨진다 — §5.3) |
+| `Cc` | `cc_groups` | 값 그대로 (주소는 `cc_emails` 로) |
 | `Body` | `body_id` | 값 그대로 |
 | `Action` | `action` | 비었으면 `forward` |
 | `Target` | `target` | |

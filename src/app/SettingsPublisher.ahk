@@ -388,7 +388,9 @@ class SettingsPublisher {
         rec["snapshotDir"] := SettingsPublisher.Relative(base, snapDir)
         rec["tableCount"] := String(tableNames.Length)
         for i, name in tableNames {
-            rec["table." . i . ".name"] := name
+            ; ★ 표를 읽는 쪽이 칸의 앞뒤 공백을 뺀다 - " a.html" 을 그대로 적으면 이어서 할 때 다른 파일을 찾는다.
+            ;   앞에 ".\" 를 붙이면 같은 파일이고 공백이 남는다 (2묶음 솔 11라운드).
+            rec["table." . i . ".name"] := (SubStr(name, 1, 1) = " ") ? ".\" . name : name
             rec["table." . i . ".sha256"] := staged[name]
         }
         if (source is Map) {

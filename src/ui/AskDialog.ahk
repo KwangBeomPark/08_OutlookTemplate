@@ -60,14 +60,16 @@ class AskDialog {
         for w in widths
             total += w
         textW := Max(460, total)
-        tc := g.Add("Text", "x20 y16 w" . textW . " +0x80", text)
+        ; 아주 긴 글은 글자 칸으로 재 보지 않고 바로 스크롤되는 칸에 넣는다 (_LongText 참고).
+        isLong := (StrLen(text) > AskDialog.MeasureLimit)
+        tc := g.Add("Text", "x20 y16 w" . textW . " +0x80", isLong ? "" : text)
         px := 0, py := 0, pw := 0, ph := 0
         tc.GetPos(&px, &py, &pw, &ph)
         ; GetPos · 칸 크기는 GUI 단위(배율 적용 전)이고 A_ScreenHeight 는 픽셀이다 - 단위로 바꿔 비교한다.
         maxH := Floor(A_ScreenHeight / 2 * 96 / A_ScreenDPI)
-        if (ph > maxH) {
+        if (isLong || ph > maxH) {
             tc.Visible := false
-            g.Add("Edit", "x20 y16 w" . textW . " h" . maxH . " ReadOnly VScroll -WantReturn", text)
+            AskDialog._LongText(g, "x20 y16 w" . textW . " h" . maxH . " ReadOnly Multi VScroll -WantReturn", text)
             ph := maxH
         }
         by := 16 + ph + 20
@@ -96,6 +98,7 @@ class AskDialog {
             WinWaitClose("ahk_id " . dlgHwnd)
         } finally {
             DetectHiddenWindows(prevHidden)
+            try g.Destroy()                   ; 띄우다 실패했으면 반쯤 만든 창을 남기지 않는다 (22라운드, 네온)
             for h in locked
                 try WinSetEnabled(1, "ahk_id " . h)
             if (ownerHwnd && WinExist("ahk_id " . ownerHwnd))
@@ -140,6 +143,29 @@ class AskDialog {
     ; 글(단추 · 제목)은 부르는 쪽이 화면 언어로 넘긴다. 시험은 설정 창의 Confirm · Pick 주입으로 창 없이 답한다.
     ; ==========================================================================
 
+    ; 창을 띄우고 닫힐 때까지 기다린다. 그동안 주인 창을 잠그고, 어떻게 끝나든 푼다.
+    ; ★ 주인 창을 최소화하면(Win+M) 이 창은 **숨는다**. 숨은 창도 보며 기다리지 않으면 닫힌 것으로 본다: 되살려 [예] 를
+    ;   눌러도 아무 일이 없고, HTML 편집 창은 열린 채로 주인 창의 잠금이 풀려 편집 중에 되돌리기를 할 수 있었다 - 그러면
+    ;   방금 저장한 글이 사라진다. Show 에는 있던 처리가 이 창들에는 없었다 (19라운드 뒤 네온).
+    ; 주인 창을 잠그고 기다리는 창은 모두 이 함수를 지난다 (시험이 본다).
+    static WaitModal(ownerGui, g, showOptions, focusCtrl := 0) {
+        dlgHwnd := g.Hwnd                     ; 보이기 전에 받아 둔다 (뜨자마자 닫히면 g.Hwnd 가 예외다)
+        prevHidden := A_DetectHiddenWindows
+        try {
+            ownerGui.Opt("+Disabled")
+            g.Show(showOptions)
+            if IsObject(focusCtrl)
+                try focusCtrl.Focus()
+            DetectHiddenWindows(true)
+            WinWaitClose("ahk_id " . dlgHwnd)
+        } finally {
+            DetectHiddenWindows(prevHidden)
+            try g.Destroy()                   ; 띄우다 실패했으면 남기지 않는다 (이미 닫혔으면 아무 일도 없다)
+            try ownerGui.Opt("-Disabled")
+            try WinActivate("ahk_id " . ownerGui.Hwnd)
+        }
+    }
+
     ; 긴 글을 보여주고 예/아니요를 받는다. MsgBox 는 긴 목록을 자르므로 창을 쓴다.
     ; w · h 는 글 칸의 크기다 (기본 740 x 400). 서식 가져오기처럼 길면 키워서 부른다.
     ; 처음 초점과 Enter · Esc · X 는 [아니오] 다 - 글 칸이 초점을 받으면 글 전체가 선택된 채(파랗게)
@@ -148,7 +174,7 @@ class AskDialog {
         answer := false
         g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox", title)
         g.SetFont("s9", "Consolas")
-        g.Add("Edit", "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
+        AskDialog._LongText(g, "x12 y12 w" . w . " h" . h . " ReadOnly Multi -Wrap +HScroll", body)
         g.SetFont("s9", "Segoe UI")
         ; 단추는 글자 폭에 맞춘다 (최소 130 · 100). 오른쪽 끝(글 칸의 오른쪽)에 붙인다.
         bw := [AskDialog.ButtonWidths(g, [yesLabel], 130)[1], AskDialog.ButtonWidths(g, [noLabel], 100)[1]]
@@ -160,12 +186,7 @@ class AskDialog {
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
 
-        ownerGui.Opt("+Disabled")
-        g.Show("w" . (w + 24) . " h" . (h + 64))
-        try no.Focus()
-        WinWaitClose("ahk_id " . g.Hwnd)
-        ownerGui.Opt("-Disabled")
-        try WinActivate("ahk_id " . ownerGui.Hwnd)
+        AskDialog.WaitModal(ownerGui, g, "w" . (w + 24) . " h" . (h + 64), no)
         return answer
     }
 
@@ -173,18 +194,14 @@ class AskDialog {
     static ReadOnly(ownerGui, title, body, closeLabel) {
         g := Gui("+Owner" . ownerGui.Hwnd . " -MinimizeBox", title)
         g.SetFont("s9", "Consolas")
-        g.Add("Edit", "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
+        AskDialog._LongText(g, "x12 y12 w720 h420 ReadOnly Multi -Wrap +HScroll", body)
         g.SetFont("s9", "Segoe UI")
         cw := AskDialog.ButtonWidths(g, [closeLabel], 80)[1]
         btn := g.Add("Button", "x" . (732 - cw) . " y442 w" . cw . " h28 +Default", closeLabel)
         btn.OnEvent("Click", (*) => g.Destroy())
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
-        ownerGui.Opt("+Disabled")
-        g.Show("w744 h482")
-        WinWaitClose("ahk_id " . g.Hwnd)
-        ownerGui.Opt("-Disabled")
-        try WinActivate("ahk_id " . ownerGui.Hwnd)
+        AskDialog.WaitModal(ownerGui, g, "w744 h482")
     }
 
     ; 목록에서 하나 고르게 한다. 고른 번호(1부터) 또는 취소면 0.
@@ -213,12 +230,18 @@ class AskDialog {
         g.OnEvent("Close", (*) => g.Destroy())
         g.OnEvent("Escape", (*) => g.Destroy())
 
-        ownerGui.Opt("+Disabled")
-        g.Show("w" . width . " h" . (y + 46))
-        WinWaitClose("ahk_id " . g.Hwnd)
-        ownerGui.Opt("-Disabled")
-        try WinActivate("ahk_id " . ownerGui.Hwnd)
+        AskDialog.WaitModal(ownerGui, g, "w" . width . " h" . (y + 46))
         return picked
+    }
+
+    ; 긴 글을 담는 칸. ★ 글을 **만든 뒤에** 넣는다 - 만들 때 넘기면 글이 6만 자를 넘을 때 Windows 가 칸을
+    ;   만들지 못해 "Can't create control" 로 창 전체가 안 열렸다 (메뉴 180개가 함께 쓰는 그룹의 주소 12개를
+    ;   바꾸면 확인 글이 18만 자다 - 2묶음 솔 4라운드).
+    static MeasureLimit := 4000             ; 이보다 길면 Show 가 높이를 재지 않고 바로 스크롤 칸을 쓴다
+    static _LongText(g, opts, text) {
+        ed := g.Add("Edit", opts)
+        ed.Value := text
+        return ed
     }
 
     static _Picker(res, dlg, n) {

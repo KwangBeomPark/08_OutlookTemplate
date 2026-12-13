@@ -173,7 +173,7 @@ CaseAllColumnsOrder() {
     T.ArrayEqual(RowMapper.AllColumns(ApprovalLevel),
         ["seq", "level_name", "enabled"])
     T.ArrayEqual(RowMapper.AllColumns(MenuRow),
-        ["seq", "level1", "level2", "to_groups", "cc_groups", "body_id"
+        ["seq", "level1", "level2", "to_groups", "to_emails", "cc_groups", "cc_emails", "body_id"
         , "action", "target", "enabled", "note"])
 }
 T.Case("전체 열 순서가 스키마 순서와 같다", "F-023", CaseAllColumnsOrder)
@@ -213,6 +213,29 @@ T.Case("enabled: 0 / N / no / false 는 거짓", "F-025", (*) => (
 T.Case("enabled: 빈 값은 호출자 기본값", "F-025", (*) => (
     T.True(ModelUtil.ParseBool("", true)),
     T.False(ModelUtil.ParseBool("   ", false))
+))
+
+; ★ 받는 사람 · 참조 칸 나누기 - 규칙은 이것 하나다 (엔진 · 설정 창이 같이 쓴다)
+T.Case("칸 안 항목을 세미콜론으로 나눈다", "F-018",
+    (*) => T.ArrayEqual(ModelUtil.SplitTokens("Common_1;Team_A;EmailTo1"),
+        ["Common_1", "Team_A", "EmailTo1"]))
+
+T.Case("손으로 쓴 쉼표도 받아준다", "F-018",
+    (*) => T.ArrayEqual(ModelUtil.SplitTokens("A, B ,C;D"), ["A", "B", "C", "D"]))
+
+T.Case("빈 항목과 공백 · 탭 · 줄바꿈은 버린다", "F-018",
+    (*) => T.ArrayEqual(ModelUtil.SplitTokens("A;;  `t;B;`r`n"), ["A", "B"]))
+
+T.Case("빈 칸은 빈 배열", "F-018",
+    (*) => T.Equal(ModelUtil.SplitTokens("   ").Length, 0))
+
+; ★ 짝짓기 키는 칸 값에 무슨 글자가 있어도 다른 칸 조합과 겹치지 않는다
+T.Case("★ KeyOf 는 칸 경계를 값에 기대지 않는다", "F-018", (*) => (
+    T.NotEqual(ModelUtil.KeyOf("1", "A||B", "C"), ModelUtil.KeyOf("1", "A", "B||C")),
+    T.NotEqual(ModelUtil.KeyOf("A" . Chr(30) . "B", "C"), ModelUtil.KeyOf("A", "B" . Chr(30) . "C")),
+    T.NotEqual(ModelUtil.KeyOf("A", ""), ModelUtil.KeyOf("A")),
+    T.Equal(ModelUtil.KeyOf("1", "A"), ModelUtil.KeyOf("1", "A")),
+    T.Equal(SubStr(ModelUtil.KeyOf("x" . Chr(31) . "2"), -1), "|", "키가 | 로 끝나지 않습니다")
 ))
 
 T.Case("enabled: 알 수 없는 값은 거부한다", "F-025",
@@ -454,7 +477,7 @@ CaseIntegrationReferences() {
 
     missing := []
     CollectTokens(cell, into) {
-        for tok in CsvStore.SplitList(cell) {
+        for tok in ModelUtil.SplitTokens(cell) {
             if (ModelUtil.IsBareEmail(tok))
                 continue
             if !known.Has(tok)
@@ -499,6 +522,34 @@ CasePathCandidatesNormalizesSlashes() {
     T.False(InStr(got[2], "/") > 0, "뒤쪽 자리에 / 가 남아 있습니다")
 }
 T.Case("★ / 를 \ 로 맞춰 준다", "F-033", CasePathCandidatesNormalizesSlashes)
+
+; ★ Windows 가 같은 파일로 여는 이름은 같은 글자가 된다 (진짜 Windows 규칙과 대조)
+CasePathCandidatesMatchesWindows() {
+    for one in [".\body1.html", "./body1.html", "sub\.\a.html", "sub\\a.html", "body1.html.", "body1.html ", "sub.\a.html", "templates/x.html", ".\ Report.html"] {
+        got := BodyTemplate.PathCandidates("C:\data", one)
+        T.Equal(got.Length, 2, one)
+        buf := Buffer(1040, 0)
+        DllCall("GetFullPathNameW", "Str", "C:\data\" . one, "UInt", 520, "Ptr", buf, "Ptr", 0, "UInt")
+        T.True(got[1] == StrGet(buf, "UTF-16"), "★ " . one . " -> " . got[1] . " / Windows: " . StrGet(buf, "UTF-16"))
+    }
+    T.Equal(BodyTemplate.PathCandidates("C:\data", ".").Length, 0)
+    T.Equal(BodyTemplate.PathCandidates("C:\data", ".\").Length, 0)
+}
+T.Case("★ 같은 파일을 가리키는 이름은 같은 자리가 된다", "F-033", CasePathCandidatesMatchesWindows)
+
+; 같은 파일인지 보는 열쇠는 Windows 파일 이름 비교(CompareStringOrdinal, 대소문자 무시)와 같다
+CasePathKeyMatchesWindows() {
+    for one in [["łódź.html", "ŁÓDŹ.HTML"], ["Ä.html", "ä.html"], ["Straße.html", "STRASSE.html"], ["a.html", "A.HTML"], [Chr(0x10428) . ".html", Chr(0x10400) . ".html"], ["a.html", "b.html"], ["é.html", "e.html"]] {
+        windows := (DllCall("CompareStringOrdinal", "Str", one[1], "Int", -1, "Str", one[2], "Int", -1, "Int", 1) = 2)
+        T.Equal(BodyTemplate.PathKey(one[1]) == BodyTemplate.PathKey(one[2]), windows, "★ " . one[1] . " / " . one[2])
+    }
+    T.Equal(BodyTemplate.PathKey(".\bodies/x.html"), BodyTemplate.PathKey("bodies\X.html"))
+    ; 앞 공백이 있는 이름은 다른 파일이다. 칸에 적힌 글자의 앞 공백은 뺀다.
+    T.False(BodyTemplate.PathKey(" a.html") == BodyTemplate.PathKey("a.html"), "★ 앞 공백이 있는 다른 파일을 같은 파일로 봅니다")
+    T.Equal(BodyTemplate.PathCandidates("C:\data", "  a.html ")[1], "C:\data\a.html")
+    T.Equal(BodyTemplate.PathCandidates("C:\data", ".\ a.html")[1], "C:\data\ a.html")
+}
+T.Case("★ 같은 파일인지 보는 열쇠는 Windows 와 같다 (Ł = ł, ß ≠ ss)", "F-033", CasePathKeyMatchesWindows)
 
 CasePathCandidatesTolerantOfSeparators() {
     ; 폴더 끝의 구분자는 정리한다 (구분자가 겹치면 안 된다)
@@ -647,5 +698,33 @@ HasValue(arr, v) {
     }
     return false
 }
+
+; 보이지 않는 글자는 유니코드 종류로 본다. 이모지를 잇는 글자는 뺀다.
+CaseHiddenCharsByKind() {
+    for code in [0x09, 0x0A, 0xA0, 0xAD, 0x034F, 0x061C, 0x115F, 0x180E, 0x3164, 0xFE00, 0xFE0E, 0xFE0F, 0xFFA0, 0xFFF0, 0x1BCA0, 0x1D173, 0xE0000, 0xE0002, 0xE0080, 0xE0100, 0xE0FFF, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202E, 0x202F, 0x2028, 0x2060, 0x2066, 0x2069, 0x3000, 0xFEFF] {
+        T.True(ModelUtil.HasHidden("Finance" . Chr(code)), "★ 못 봅니다: " . Format("U+{:04X}", code))
+        T.Equal(ModelUtil.ShowHidden("a" . Chr(code) . "b"), "a" . (code = 0x0A ? Chr(0x23CE) : Format("[U+{:04X}]", code)) . "b", Format("U+{:04X}", code))
+    }
+    for ok in ["결재 요청", "Zażółć (1) & [x]", Chr(0x1F468) . Chr(0x200D) . Chr(0x1F469), Chr(0x2764) . Chr(0xFE0F) . Chr(0x200D) . Chr(0x1F525)
+        , "1" . Chr(0xFE0F) . Chr(0x20E3), "#" . Chr(0xFE0F) . Chr(0x20E3) . " 공지", Chr(0x2709) . Chr(0xFE0F) . " 메일", Chr(0x1F441) . Chr(0xFE0F) . Chr(0x200D) . Chr(0x1F5E8) . Chr(0xFE0F)
+        , Chr(0x1F3F4) . Chr(0xE0067) . Chr(0xE0062) . Chr(0xE007F), ""]
+        T.False(ModelUtil.HasHidden(ok), "멀쩡한 글자를 막습니다: " . ok)
+    ; 이모지를 잇는 글자도 이모지 사이가 아니면 숨은 글자다 (한글 · 폴란드 글자 사이)
+    for bad in ["anna@ksi" . Chr(0x200D) . "ęgowość.pl", "재" . Chr(0x200D) . "무", Chr(0x1F468) . Chr(0x200D) . "무", "ann" . Chr(0xFE0F) . Chr(0x20E3) . "@corp.internal", "재무" . Chr(0xE0067)]
+        T.True(ModelUtil.HasHidden(bad), "★ 이모지가 아닌 자리의 연결 글자를 지나칩니다: " . ModelUtil.ShowHidden(bad))
+}
+T.Case("★ 보이지 않는 글자를 종류로 알아본다", "F-033", CaseHiddenCharsByKind)
+
+; ★ 표시가 다른 두 글은 다르게 보인다 - 직접 적은 ⏎ 와 "[U+…]" 도 보이지 않는 글자의 표시와 겹치지 않는다 (2묶음 솔 27라운드)
+CaseShowHiddenIsUnambiguous() {
+    pairs := [["Ops" . Chr(0x200B), "Ops[U+200B]"], ["a`nb", "a" . Chr(0x23CE) . "b"], ["a`r`nb", "a`nb" . Chr(0x200B)]
+        , ["x" . Chr(0x200B), "x" . Chr(0x200C)]]
+    for p in pairs
+        T.True(ModelUtil.ShowHidden(p[1]) !== ModelUtil.ShowHidden(p[2]), "★ 다른 두 글이 똑같이 보입니다: " . ModelUtil.ShowHidden(p[1]))
+    T.Equal(ModelUtil.ShowHidden("Ops" . Chr(0x200B)), "Ops[U+200B]")
+    T.Equal(ModelUtil.ShowHidden("a`r`nb"), "a" . Chr(0x23CE) . "b", "줄바꿈 하나는 ⏎ 하나다")
+    T.Equal(ModelUtil.ShowHidden("[x] Zażółć"), "[x] Zażółć", "보통 글자는 그대로 둔다")
+}
+T.Case("★ 보이지 않는 글자 표시는 겹치지 않는다", "F-033", CaseShowHiddenIsUnambiguous)
 
 ExitApp T.Summary()

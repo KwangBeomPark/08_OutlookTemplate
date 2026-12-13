@@ -28,6 +28,7 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\ReleaseJson.ahk
 #Include ..\src\domain\UpdatePlan.ahk
 #Include ..\src\app\SettingsStore.ahk
@@ -242,13 +243,13 @@ CaseKeysMatchUsage() {
     used := Map()
     for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"
         , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk", "app\SettingsChanges.ahk"
-        , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk"
+        , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk", "domain\RecipientMigration.ahk"
         , "infra\HttpClient.ahk", "infra\ShellRunner.ahk", "infra\FileHasher.ahk", "infra\SignatureVerifier.ahk"
         , "infra\WindowDriver.ahk", "infra\HtmlClipboard.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }
-    for rel in ["app\SettingsPublisher.ahk", "app\SettingsStore.ahk", "infra\CsvStore.ahk", "app\CandidateCheck.ahk", "app\Repository.ahk", "infra\AppPaths.ahk"] {
+    for rel in ["app\SettingsPublisher.ahk", "app\SettingsStore.ahk", "infra\CsvStore.ahk", "app\CandidateCheck.ahk", "app\Repository.ahk", "infra\AppPaths.ahk", "domain\Models.ahk"] {
         for key, _ in P2KeysUsedIn(ReadSrc(rel))
             used[key] := rel
     }

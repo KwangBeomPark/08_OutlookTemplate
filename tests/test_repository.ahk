@@ -36,19 +36,22 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\app\Repository.ahk
 
 T.Init("Repository")
 
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
+; 1.5.0 까지의 옛 모양(받는 사람 칸 둘, 그룹 이름과 주소를 한 칸에 섞어 적음) 네 표. 이 폴더는 고치지 않는다.
+global Format1Dir := A_ScriptDir . "\fixtures\format1"
 
 ; 옛 AppConfig.ExpandTokens 와 같은 규칙
 ExpandLegacy(groups, cell) {
     emails := []
     seen := Map()
     seen.CaseSense := "Off"
-    for tok in CsvStore.SplitList(cell) {
+    for tok in ModelUtil.SplitTokens(cell) {
         list := groups.Has(tok) ? groups[tok] : [tok]
         for e in list {
             k := StrLower(Trim(e))
@@ -453,5 +456,75 @@ CasePartialWriteAttachesWhatWasWritten() {
 }
 T.Case("★ 쓰다 막히면 이미 쓴 파일을 오류에 달아 준다", "F-150",
     CasePartialWriteAttachesWhatWasWritten)
+
+; ------------------------------------------------------------------------------
+; 받는 사람 칸 넷 (1.5.1) - 옛 모양 표를 읽으면 주소를 주소 칸으로 옮기고, 쓰면 새 모양이다
+; ------------------------------------------------------------------------------
+
+; docs 의 예시는 새 모양이고, 옛 모양은 따로 둔 자료로 본다 - 읽는 길이 옮겨 주어야 한다
+CaseOldFormatFileIsMigratedOnRead() {
+    head(d) => StrSplit(CsvStore.ReadText(d . "\menus_current.tsv"), "`n")[1]
+    T.False(InStr(head(Format1Dir), "to_emails"), "시험의 전제: 옛 모양 자료여야 합니다")
+    T.True(InStr(head(SchemaDir), "to_emails") && InStr(head(SchemaDir), "cc_emails"), "docs 의 예시가 새 모양이 아닙니다")
+    cat := Repository(Format1Dir).Load()
+    row := cat.FindMenuRow(1, "Approval Request - Team A", "MailTemplate01")
+    T.True(IsObject(row), "시험의 전제: 예시 줄이 있어야 합니다")
+    T.Equal(row.CcGroups, "Common_1;Team_A", "★ 옛 모양 표의 주소가 그룹 칸에 남았습니다 - 새 검증이 막습니다")
+    T.Equal(row.CcEmails, "member.a1@corp.example", "주소가 주소 칸으로 와야 합니다")
+    d := cat.BuildComposeDraft(row)
+    T.True(d.Cc.Length >= 2, "받는 사람을 펼치지 못했습니다")
+}
+T.Case("★ 옛 모양 TSV 를 읽으면 주소를 주소 칸으로 옮긴다", "F-131", CaseOldFormatFileIsMigratedOnRead)
+
+; 옛 모양으로 읽고 -> 새 모양으로 쓰고 -> 다시 읽어도 받는 사람이 같다
+CaseOldToNewRoundTrip() {
+    old := Repository(Format1Dir)
+    old.Load()
+    dir := T.TempDir()
+    old.WriteParts(old.Parts(), dir)
+    head := StrSplit(FileRead(dir . "\menus_current.tsv", "UTF-8"), "`n")[1]
+    T.True(InStr(head, "to_emails") && InStr(head, "cc_emails"), "★ 새 모양 열로 쓰지 않았습니다: " . head)
+    again := Repository(dir)
+    cat2 := again.Load()
+    cat1 := old.Load()
+    n := 0
+    for row in old.Parts().Menus {
+        if !Catalog.SendsMail(row)
+            continue
+        r2 := cat2.FindMenuRow(row.Seq, row.Level1, row.Level2)
+        d1 := cat1.BuildComposeDraft(row), d2 := cat2.BuildComposeDraft(r2)
+        T.True(ModelUtil.SameSet(d1.To, d2.To) && ModelUtil.SameSet(d1.Cc, d2.Cc), "★ 왕복 뒤 받는 사람이 달라졌습니다: " . row.Level2)
+        n++
+    }
+    T.True(n > 10, "시험의 전제: 전달 줄이 충분히 있어야 합니다 (" . n . ")")
+    ; 새 모양 파일을 다시 쓰면 글자 그대로
+    dir2 := T.TempDir()
+    again.WriteParts(again.Parts(), dir2)
+    T.Equal(FileRead(dir2 . "\menus_current.tsv", "UTF-8"), FileRead(dir . "\menus_current.tsv", "UTF-8"), "새 모양 왕복이 글자를 바꿨습니다")
+}
+T.Case("★ 옛 모양 -> 새 모양 -> 새 모양 왕복에서 받는 사람이 같다", "F-131", CaseOldToNewRoundTrip)
+
+; 한 열만 있는 표는 읽지 않는다 (참조 주소가 조용히 빠진다)
+CaseOneEmailColumnIsRefused() {
+    dir := T.TempDir()
+    for f in ["menuLevel_current.tsv", "emailGroup_current.tsv", "bodies_current.tsv"]
+        FileCopy(SchemaDir . "\" . f, dir . "\" . f)
+    FileAppend("seq`tlevel1`tlevel2`tto_groups`tto_emails`tcc_groups`tbody_id`n1`tG`tI`teRole1`tkim@corp.example`t`tBODY1`n", dir . "\menus_current.tsv", "UTF-8")
+    T.Throws(() => Repository(dir).Load(), "cc_emails", "★ 한 열만 있는 표를 읽었습니다")
+}
+T.Case("★ to_emails · cc_emails 중 하나만 있으면 읽지 않는다", "F-131", CaseOneEmailColumnIsRefused)
+
+; 시작할 때 읽는 길: 틀린 enabled 는 파일과 줄 번호를 짚는다. 그 설정이라도 자동 백업은 온전히 뜬다
+;   (백업을 못 뜨면 그것을 고치려는 읽어오기까지 막힌다).
+CaseBadEnabledNamesFileAndLine() {
+    dir := T.TempDir()
+    for f in ["menuLevel_current.tsv", "emailGroup_current.tsv", "menus_current.tsv"]
+        FileCopy(SchemaDir . "\" . f, dir . "\" . f)
+    FileAppend("body_id`tbody_name`tfile_name`tenabled`nBODY1`tx`tbody1.html`t1`nBODY2`ty`tbody2.html`tbanana`n", dir . "\bodies_current.tsv", "UTF-8")
+    T.Throws(() => Repository(dir).Load(), "[bodies_current.tsv 3행]", "★ 어느 파일 · 몇 째 줄인지 말하지 않습니다")
+    res := Repository(dir).CopyLiveSet(T.TempDir() . "\snap")
+    T.Equal(res.Incomplete.Length, 0, "★ 틀린 값 하나 때문에 자동 백업이 온전하지 않다고 합니다")
+}
+T.Case("★ 틀린 enabled 는 파일과 줄 번호를 짚고, 자동 백업은 된다", "F-131", CaseBadEnabledNamesFileAndLine)
 
 ExitApp T.Summary()

@@ -8,6 +8,7 @@
 ;
 ; DEC-10 이후: 메뉴 행이 seq / to_groups / cc_groups / body_id 를 전부 직접 적는다.
 ; 물려받는 것이 없으므로 fixture 도 단계별 행을 따로 만든다.
+; 1.5.1 부터 받는 사람 칸이 넷이다 - 그룹 칸에는 그룹 이름만, 주소는 toEmails · ccEmails 로 준다.
 ;
 ; 주의 (AI_CODE_MAP.md 참조): 변수명과 함수명이 같은 이름공간이므로
 ;   cat := Catalog(...)   ← 'catalog' 이라는 변수명을 쓰면 클래스와 충돌한다
@@ -39,13 +40,15 @@ class Fx {
     }
 
     ; --- 메뉴 행: 전달 ---
-    static Item(seq, level1, level2, toGroups, ccGroups := "", bodyId := "", enabled := "1") {
+    static Item(seq, level1, level2, toGroups, ccGroups := "", bodyId := "", enabled := "1", toEmails := "", ccEmails := "") {
         return RowMapper.Hydrate(MenuRow, this.Raw(Map(
             "seq", seq,
             "level1", level1,
             "level2", level2,
             "to_groups", toGroups,
+            "to_emails", toEmails,
             "cc_groups", ccGroups,
+            "cc_emails", ccEmails,
             "body_id", bodyId,
             "enabled", enabled)), "menus_current.tsv")
     }
@@ -140,28 +143,29 @@ class Fx {
             this.Body("BODY2", "HTML Body 2", "body2.html")
         ]
 
-        aCc := "member.a1@corp.example;Common_1;Team_A"
-        aCcB := "member.a2@corp.example;Common_1;Team_A"
-        bCc := "member.b3@corp.example;Common_1;Team_B"
+        ; 참조 = 그룹 (cc_groups) + 바로 적은 주소 (cc_emails)
+        aCc := "Common_1;Team_A", aMail := "member.a1@corp.example"
+        aMailB := "member.a2@corp.example"
+        bCc := "Common_1;Team_B", bMail := "member.b3@corp.example"
 
         items := []
         ; seq=1 : Approver 1 이 받는 사람, 본문 BODY1
-        items.Push(this.Item("1", "Request A", "Item A", "EmailTo1", aCc, "BODY1"))
-        items.Push(this.Item("1", "Request A", "Item B", "EmailTo1", aCcB, "BODY1"))
+        items.Push(this.Item("1", "Request A", "Item A", "EmailTo1", aCc, "BODY1", "1", "", aMail))
+        items.Push(this.Item("1", "Request A", "Item B", "EmailTo1", aCc, "BODY1", "1", "", aMailB))
         items.Push(this.GroupSep("1"))
-        items.Push(this.Item("1", "Request B", "Item C", "EmailTo1", bCc, "BODY1"))
+        items.Push(this.Item("1", "Request B", "Item C", "EmailTo1", bCc, "BODY1", "1", "", bMail))
 
         ; seq=2 : Approver 2 가 받는 사람, Approver 1 은 참조, 본문 BODY2
-        items.Push(this.Item("2", "Request A", "Item A", "EmailTo2", aCc . ";EmailTo1", "BODY2"))
-        items.Push(this.Item("2", "Request A", "Item B", "EmailTo2", aCcB . ";EmailTo1", "BODY2"))
+        items.Push(this.Item("2", "Request A", "Item A", "EmailTo2", aCc . ";EmailTo1", "BODY2", "1", "", aMail))
+        items.Push(this.Item("2", "Request A", "Item B", "EmailTo2", aCc . ";EmailTo1", "BODY2", "1", "", aMailB))
         items.Push(this.GroupSep("2"))
-        items.Push(this.Item("2", "Request B", "Item C", "EmailTo2", bCc . ";EmailTo1", "BODY2"))
+        items.Push(this.Item("2", "Request B", "Item C", "EmailTo2", bCc . ";EmailTo1", "BODY2", "1", "", bMail))
 
         ; seq=3 : 받는 사람만 채우고 본문은 붙이지 않는다
-        items.Push(this.Item("3", "Request A", "Item A", "EmailTo1", aCc, "NONE"))
-        items.Push(this.Item("3", "Request A", "Item B", "EmailTo1", aCcB, "NONE"))
+        items.Push(this.Item("3", "Request A", "Item A", "EmailTo1", aCc, "NONE", "1", "", aMail))
+        items.Push(this.Item("3", "Request A", "Item B", "EmailTo1", aCc, "NONE", "1", "", aMailB))
         items.Push(this.GroupSep("3"))
-        items.Push(this.Item("3", "Request B", "Item C", "EmailTo1", bCc, "NONE"))
+        items.Push(this.Item("3", "Request B", "Item C", "EmailTo1", bCc, "NONE", "1", "", bMail))
 
         return { Levels: levels, Menus: items, Groups: rcpts, Bodies: bodies }
     }

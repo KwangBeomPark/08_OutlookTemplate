@@ -134,6 +134,10 @@ class PreviewWindow {
                         notes.Push(ui.Tr("prev.flagUnknownToken", PreviewWindow._Join(draft.UnknownTokens, ", ")))
                         hasIssue := true
                     }
+                    if (draft.PendingGroups.Length > 0) {
+                        notes.Push(ui.Tr("prev.flagPendingGroup", PreviewWindow._Join(draft.PendingGroups, ", ")))
+                        hasIssue := true
+                    }
                     if (toList.Length = 0) {
                         notes.Push(ui.Tr("prev.flagNoRecipients"))
                         hasIssue := true
@@ -412,9 +416,20 @@ class PreviewWindow {
     }
 
     ; 창 컨트롤이 만들어져 있으면(보이든 아니든) 표와 요약을 채운다.
+    ; ★ 채우는 동안 끊기지 않는다 (Critical). 끊기고 그 사이 새 설정으로 다시 채우면, 먼저 시작한 쪽이 이어서 옛 줄을
+    ;   새 줄 뒤에 붙인다 - 새 주소 둘 뒤에 옛 주소 하나가 남는 표가 된다 (21라운드, 솔).
     _Fill() {
         if (!IsObject(this._gui) || !IsObject(this._lv))
             return
+        was := A_IsCritical
+        Critical "On"
+        try
+            this._FillNow()
+        finally
+            Critical was
+    }
+
+    _FillNow() {
         this._rows := PreviewWindow.BuildRows(this._cat, this._lang)
         this._summary := PreviewWindow.BuildSummary(this._cat, this._rows, this._lang)
         this._summaryTxt.Text := this._summary.Text

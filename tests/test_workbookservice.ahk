@@ -36,6 +36,9 @@
 #Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\WorkbookSchema.ahk
+#Include ..\src\domain\ActionRegistry.ahk
+#Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\app\WorkbookService.ahk
 
 T.Init("WorkbookService")
@@ -101,7 +104,7 @@ SampleParts() {
     levels := [HydrateOne(ApprovalLevel, Map("seq", "1", "level_name", "MenuGroup1"
         , "enabled", "1", "note", "1-2"))]
     menus := [HydrateOne(MenuRow, Map("seq", "1", "level1", "결재 요청", "level2", "서식1"
-        , "to_groups", "EmailTo1;a@corp.example", "cc_groups", "", "body_id", "BODY1"
+        , "to_groups", "EmailTo1;EmailTo2", "to_emails", "a@corp.example;c@corp.example", "cc_groups", "", "cc_emails", "", "body_id", "BODY1"
         , "action", "forward", "target", "", "enabled", "1", "note", "0912"
         , "담당부서", "재무"))]
     groups := [HydrateOne(RecipientEntry, Map("group_id", "EmailTo1"
@@ -145,8 +148,10 @@ CaseRoundTripKeepsEveryValue() {
     T.Equal(m.Level1, "결재 요청", "한글이 깨집니다")
     T.Equal(m.BodyId, "BODY1")
     ; ★ 한 칸에 여러 값
-    T.Equal(m.ToGroups, "EmailTo1;a@corp.example"
+    T.Equal(m.ToGroups, "EmailTo1;EmailTo2"
         , "★ to_groups 의 여러 값이 왕복에서 바뀌었습니다")
+    T.Equal(m.ToEmails, "a@corp.example;c@corp.example"
+        , "★ to_emails 의 여러 값이 왕복에서 바뀌었습니다")
     ; ★ 선행 0 (텍스트 서식이 지키는 것)
     ; ★ menus 의 note 는 **스키마 안**이라 속성으로 온다. menuLevel 의 note 와
     ;   다르다 - 그쪽은 스키마 밖이라 ExtraColumns 다. 두 경우를 다 확인하는 셈이다.
@@ -441,5 +446,80 @@ CaseAdoptLegacyNeverOverwrites() {
     T.Equal(FileRead(dir . "\설정.xlsx", "UTF-8"), "옛 것", "옛 통합문서를 건드렸습니다")
 }
 T.Case("★★ 새 통합문서를 옛 것으로 덮지 않는다", "WS-05", CaseAdoptLegacyNeverOverwrites)
+
+; ==============================================================================
+; 받는 사람 칸 넷 (1.5.1) - 옛 통합문서(받는 사람 칸 둘)도 읽는다
+; ==============================================================================
+
+MenusSheetName(b) {
+    for one in b.Spec.Sheets {
+        for h in one.Headers {
+            if (h = "level1")
+                return one.Name
+        }
+    }
+    return ""
+}
+
+CaseOldWorkbookIsMigrated() {
+    b := FakeBridge()
+    svc := MakeService(b)
+    made := svc.Create(SampleParts(), BookPath())
+    name := MenusSheetName(b)
+    T.True(name != "", "시험의 전제: 메뉴 시트를 찾아야 합니다")
+    ; 1.5.0 이 만든 통합문서처럼 받는 사람 칸이 둘
+    b.Put(name, [["seq", "level1", "level2", "to_groups", "cc_groups", "body_id", "action", "target", "enabled", "note"]
+        , ["1", "결재 요청", "서식1", "EmailTo1;b@corp.example", "", "BODY1", "forward", "", "1", ""]])
+    got := svc.ReadCandidate(made.Path)
+    T.True(got.Ok, "★ 옛 통합문서를 읽지 못합니다: " . (got.HasProp("Problem") ? got.Problem : ""))
+    row := got.Parts.Menus[1]
+    T.Equal(row.ToGroups, "EmailTo1")
+    T.Equal(row.ToEmails, "b@corp.example", "★ 옛 통합문서의 주소를 주소 칸으로 옮기지 않았습니다")
+    ; 한 열만 있으면 거절
+    b.Put(name, [["seq", "level1", "level2", "to_groups", "cc_groups", "cc_emails", "body_id"]
+        , ["1", "결재 요청", "서식1", "EmailTo1", "", "", "BODY1"]])
+    bad := svc.ReadCandidate(made.Path)
+    T.False(bad.Ok, "★ 한 열만 있는 시트를 읽었습니다")
+    T.Contains(bad.Problem, "to_emails")
+}
+T.Case("★ 옛 통합문서(받는 사람 칸 둘)를 읽으면 주소를 옮기고, 한 열만 있으면 거절한다", "WS-RCP", CaseOldWorkbookIsMigrated)
+
+; 옛 통합문서의 다른 시트에 틀린 값이 있으면, 그 시트를 짚는다 (옮기기가 "메뉴 시트" 오류로 가리지 않는다)
+CaseOldWorkbookBadValueNamesItsSheet() {
+    b := FakeBridge()
+    svc := MakeService(b)
+    made := svc.Create(SampleParts(), BookPath())
+    name := MenusSheetName(b)
+    b.Put(name, [["seq", "level1", "level2", "to_groups", "cc_groups", "body_id", "action", "target", "enabled", "note"]
+        , ["1", "결재 요청", "서식1", "EmailTo1;b@corp.example", "", "BODY1", "forward", "", "1", ""]])
+    gname := ""
+    for one in b.Spec.Sheets {
+        for h in one.Headers {
+            if (h = "group_id")
+                gname := one.Name
+        }
+    }
+    b.Put(gname, [["group_id", "email", "person_name", "note", "enabled"], ["EmailTo1", "a@corp.example", "", "", "banana"]])
+    got := svc.ReadCandidate(made.Path)
+    T.False(got.Ok, "참/거짓이 아닌 enabled 를 받았습니다")
+    T.Contains(got.Problem, "[" . gname . " 2행]", "★ 어느 시트 · 몇 째 줄인지 말하지 않습니다")
+    T.Contains(got.Problem, "banana")
+    T.False(InStr(got.Problem, "[" . name . " ") > 0, "★ 메뉴 시트를 탓합니다: " . got.Problem)
+}
+T.Case("★ 틀린 enabled 는 그 시트와 줄 번호를 짚는다", "WS-RCP", CaseOldWorkbookBadValueNamesItsSheet)
+
+CaseNewWorkbookHasFourRecipientColumns() {
+    b := FakeBridge()
+    MakeService(b).Create(SampleParts(), BookPath())
+    heads := ""
+    for one in b.Spec.Sheets {
+        if (one.Name = MenusSheetName(b)) {
+            for h in one.Headers
+                heads .= h . ","
+        }
+    }
+    T.Contains(heads, "to_groups,to_emails,cc_groups,cc_emails,", "새 통합문서의 메뉴 시트 열 순서가 다릅니다: " . heads)
+}
+T.Case("새 통합문서의 메뉴 시트에는 받는 사람 칸이 넷", "WS-RCP", CaseNewWorkbookHasFourRecipientColumns)
 
 ExitApp T.Summary()

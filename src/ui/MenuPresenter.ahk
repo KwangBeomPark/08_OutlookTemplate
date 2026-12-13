@@ -109,23 +109,29 @@ class MenuPresenter {
         ; 눌러지지 않는 항목이고, 하나뿐이면 군더더기라 두지 않는다.
         ; ★ 이름이 아주 길면 메뉴 항목 글자 수 제한(260)을 넘어 팝업 전체가 안 만들어진다 - 단계 이름을 자른다.
         ; ★ 같은 이름의 항목이 이미 있으면 Menu.Add 는 새로 더하지 않고 그 항목을 바꿔 버린다
-        ;   (진짜 그룹이 비활성이 된다) - 겹치는 이름이면 제목을 두지 않는다.
+        ;   (진짜 그룹이 비활성이 된다) - 겹치는 이름이면 제목을 두지 않는다. "같은 이름" 은 Windows 메뉴의
+        ;   규칙이다 (Catalog.MenuNameSense - Straße 와 STRASSE 도 같다).
         entries := this._cat.Level1Entries(lvlObj.Seq)
+        taken := Catalog.MenuNameMap()          ; 이 팝업에 들어가는 항목 이름들
+        for entry in entries
+            taken[this._Esc(entry)] := true
+        ; ★ 맨 아래 앱 항목(설정 · 미리보기 · 다시 읽기)도 마찬가지다. 사용자 그룹과 이름이 같으면 Menu.Add 가 그
+        ;   그룹을 앱 항목으로 바꿔 메뉴가 통째로 사라진다 - 앱 항목 쪽 이름에 표시를 붙여 둘 다 둔다.
+        utils := []
+        for one in [[this._lang.Tr("root.popupManager"), "OnOpenManager"], [this._lang.Tr("root.popupPreview"), "OnPreview"]
+            , [this._lang.Tr("root.popupReload"), "OnReload"]] {
+            label := one[1]
+            while taken.Has(label)
+                label .= " ·"
+            taken[label] := true
+            utils.Push({ Label: label, Callback: one[2] })
+        }
         if (this._cat.Levels.Length > 1) {
             name := lvlObj.Name
             if (StrLen(name) > MenuPresenter.MaxLevelTitleChars)
                 name := SubStr(name, 1, MenuPresenter.MaxLevelTitleChars) . "…"
             head := this._Esc(this._lang.Tr("root.popupLevel", this._IndexOfLevel(lvlObj), this._cat.Levels.Length, name))
-            clash := false
-            for entry in entries {
-                if (this._Esc(entry) = head)
-                    clash := true
-            }
-            for key in ["root.popupManager", "root.popupPreview", "root.popupReload"] {
-                if (this._Esc(this._lang.Tr(key)) = head)
-                    clash := true
-            }
-            if !clash {
+            if !taken.Has(head) {
                 root.Add(head, (*) => 0)
                 root.Disable(head)
                 root.Add()
@@ -160,9 +166,8 @@ class MenuPresenter {
             }
         }
         root.Add()
-        this._AddUtility(root, this._lang.Tr("root.popupManager"), "OnOpenManager")
-        this._AddUtility(root, this._lang.Tr("root.popupPreview"), "OnPreview")
-        this._AddUtility(root, this._lang.Tr("root.popupReload"), "OnReload")
+        for one in utils
+            this._AddUtility(root, one.Label, one.Callback)
         return root
     }
 

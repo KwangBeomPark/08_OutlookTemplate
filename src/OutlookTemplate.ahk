@@ -1,6 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Off
-;@Ahk2Exe-SetVersion 1.5.0.0
+;@Ahk2Exe-SetVersion 1.5.1.0
 ; ==============================================================================
 ; OutlookTemplate (App08) - 결재 메일 전달 및 업무 액션 도크
 ;
@@ -37,6 +37,7 @@
 #Include domain\Models.ahk
 #Include domain\WorkbookSchema.ahk
 #Include domain\Catalog.ahk
+#Include domain\RecipientMigration.ahk
 #Include domain\ActionRegistry.ahk
 #Include domain\EditSession.ahk
 #Include domain\TableDiff.ahk
@@ -73,6 +74,7 @@ global DefaultRepository := "KwangBeomPark/08_OutlookTemplate"
 global AppDataDir := ""      ; 설정 폴더 (UserSetting). 시작할 때 한 번 정해진다
 global AppSettings := 0      ; SettingsStore (읽지 못하면 0 - 전부 기본값으로 간다)
 global Engine := 0           ; 조립된 엔진. 설정 검증에 실패하면 0 으로 남는다
+global RepairManager := 0    ; 시작에 실패했을 때 연 설정 화면 { Repo, Win }. 고쳐서 적용하면 엔진이 이것을 이어받는다
 global PreviewWin := 0       ; 전달 미리보기 창 (처음 열 때 만든다)
 global Updater := 0          ; UpdateManager. **엔진과 따로 산다** (아래 StartUpdater 참고)
 global UpdateWin := 0        ; 업데이트 창 (처음 열 때 만든다)
@@ -473,9 +475,16 @@ StartEngine() {
     Engine.Presenter.Install()
 }
 
-BuildEngine() {
-    repo := Repository(AppDataDir, "", AppLang)
-    cat := repo.Load()
+; repair: 시작에 실패한 뒤 설정 화면에서 고쳤을 때 { Repo, Win }. 그 저장소와 창을 그대로 쓴다 - 저장소가 둘이면
+;   그 창에서 다음에 적용한 것이 엔진에 닿지 않는다.
+BuildEngine(repair := 0) {
+    if IsObject(repair) {
+        repo := repair.Repo
+        cat := repo.Current              ; 적용이 끝난 설정이다 (SettingsChanges.Publish 가 다시 읽었다)
+    } else {
+        repo := Repository(AppDataDir, "", AppLang)
+        cat := repo.Load()
+    }
 
     res := cat.Validate(AppLang)
     if !res.IsValid {
@@ -492,6 +501,7 @@ BuildEngine() {
     eng := {
         Repo: repo,
         Catalog: cat,
+        Running: repo.Parts(),           ; 전달 기능이 쓰는 설정 - Catalog 와 언제나 함께 바꾼다
         Driver: driver,
         Clip: clip,
         Composer: composer,
@@ -511,6 +521,11 @@ BuildEngine() {
         OnExit: (*) => QuitApp()
     }, AppLang)
 
+    if IsObject(repair) {
+        eng.Manager := repair.Win
+        return eng
+    }
+
     ; 설정 화면. 창을 만들어 두기만 하고, 열어도 [저장] 을 누를 때까지는
     ; 돌고 있는 설정을 건드리지 않는다 (Repository.OpenDraft 가 사본을 준다).
     eng.Manager := SettingsWindow({
@@ -520,6 +535,7 @@ BuildEngine() {
         Shell: shell,
         Settings: AppSettings,
         OnApplied: ApplyManagerChanges,
+        Running: RunningParts,
         OnRestart: (*) => RestartApp(),
         Version: AppVersion,
         Lang: AppLang
@@ -529,25 +545,63 @@ BuildEngine() {
 
 ; 시작하지 못했을 때. 무엇이 잘못됐는지 말하고, 고칠 화면을 열어 준다.
 ShowStartupFailure(err) {
+    global RepairManager
     msg := AppLang.Tr("root.startFailed", AppLang.ErrText(err))
 
     repo := (HasProp(err, "Repo") && IsObject(err.Repo)) ? err.Repo : 0
     if (repo = 0) {
         MsgBox(msg . AppLang.Tr("root.startFolderHint", AppDataDir),
             AppName, "Icon!")
+        LeaveWithoutEngine()
         return
     }
 
-    if !AskDialog.YesNo(AppLang, msg . AppLang.Tr("root.startAskFix"), AppName)
+    if !AskDialog.YesNo(AppLang, msg . AppLang.Tr("root.startAskFix"), AppName) {
+        LeaveWithoutEngine()
         return
+    }
 
     try {
-        SettingsWindow({ Repo: repo, DataDir: AppDataDir, Settings: AppSettings
+        win := SettingsWindow({ Repo: repo, DataDir: AppDataDir, Settings: AppSettings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
+            , OnApplied: StartRepairedEngine
+            , Running: RunningParts
+            , OnClosed: LeaveWithoutEngine
             , OnRestart: (*) => RestartApp()
-            , Version: AppVersion, Lang: AppLang }).Show()
+            , Version: AppVersion, Lang: AppLang })
+        RepairManager := { Repo: repo, Win: win }
+        win.Show()
     } catch as inner {
         MsgBox(AppLang.Tr("root.settingsWinFailed", AppLang.ErrText(inner), AppDataDir), AppName, "Icon!")
+        LeaveWithoutEngine()
+    }
+}
+
+; 전달 기능도 창도 없이 남지 않는다.
+; ★ 그런 프로세스는 할 수 있는 일이 없는데 단일 실행 잠금은 쥐고 있다. 사용자가 설정을 고치고 앱을 다시 켜면 새 앱이
+;   "이미 실행 중" 으로 보고 **아무 말 없이 꺼진다** (13라운드). 전달 기능이 돌고 있으면 아무것도 하지 않는다.
+LeaveWithoutEngine() {
+    global Engine
+    if (Engine = 0)
+        QuitApp()
+}
+
+; 시작에 실패한 뒤 설정 화면에서 고쳐 적용했다 -> 전달 기능을 지금 시작한다.
+; ★ 전에는 이 길에 OnApplied 가 없었다. 창은 "바로 적용됩니다" 라고 하는데 단축키는 앱을 다시 켤 때까지 죽어 있었다
+;   (1.5.0 까지, 2묶음 솔 12라운드). 시작하지 못하면 던진다 - 창이 "적용하지 못했습니다" 로 말한다.
+StartRepairedEngine() {
+    global Engine, RepairManager
+    if (Engine != 0) {                   ; 이미 시작했다 - 같은 창에서 또 적용한 것이다
+        ApplyManagerChanges()
+        return
+    }
+    eng := BuildEngine(RepairManager)
+    Engine := eng                        ; 트레이를 그리는 쪽이 Engine 을 본다
+    try {
+        eng.Presenter.Install()
+    } catch as err {
+        Engine := 0
+        throw err
     }
 }
 
@@ -564,6 +618,7 @@ ShowStandaloneManager() {
         ;   않아서 --manager 없이(트레이 · 단축키가 있는 일반 모드로) 다시 뜬다. 언어는 다음 실행 때 바뀐다.
         SettingsWindow({ Repo: repo, DataDir: dataDir, Settings: settings
             , Shell: ShellRunner(ConfirmRunCommand), Clip: ClipboardService()
+            , OnClosed: LeaveWithoutEngine      ; 창이 닫히면 앱도 끝난다 - 남으면 다음에 켜는 앱을 막는다
             , Version: AppVersion, Lang: AppLang }).Show()
     } catch as err {
         MsgBox(AppLang.Tr("root.managerFailed", AppLang.ErrText(err)), AppName, "Icon!")
@@ -635,22 +690,60 @@ ApplyManagerChanges() {
     global Engine, PreviewWin
     if (Engine = 0)
         return
-    Engine.Catalog := Engine.Repo.Current
-    Engine.Presenter.UpdateCatalog(Engine.Catalog)
-    if (PreviewWin != 0)
-        PreviewWin.UpdateCatalog(Engine.Catalog)
+    UseRepoSettings()
+}
+
+; 저장소가 읽어 둔 설정으로 전달 기능을 갈아 끼운다.
+; ★ 미리보기 창을 새로 그리지 못한 것은 적용 실패가 아니다 - 전달 기능은 이미 새 설정을 쓴다. 옛 내용을 보여 주지
+;   않도록 그 창을 닫는다.
+UseRepoSettings() {
+    global Engine, PreviewWin
+    ; ★ 저장소에서 꺼내 전달 기능에 얹기까지 끊기지 않는다. 사이에 트레이의 [다시 읽기] 가 끼어들면 그쪽이 얹은 새 설정을
+    ;   먼저 꺼내 둔 옛것으로 되돌린다 (21라운드). 부른 쪽이 이미 켜 두었으면(ReloadEngine) 그대로 둔다.
+    was := A_IsCritical
+    Critical "On"
+    try {
+        cat := Engine.Repo.Current
+        running := Engine.Repo.Parts()
+        Engine.Presenter.UpdateCatalog(cat)
+        Engine.Catalog := cat
+        Engine.Running := running
+        ; ★ 미리보기도 같은 끊기지 않는 구간에서 바꾼다. 밖에서 하면 적용 쪽이 여기서 끊긴 사이 다시 읽기가 새 설정을
+        ;   그리고, 이어서 적용 쪽이 그보다 옛 설정을 미리보기에 얹는다 (21라운드, 솔).
+        if (PreviewWin != 0) {
+            try PreviewWin.UpdateCatalog(cat)
+            catch
+                try PreviewWin.Close()
+        }
+    } finally {
+        Critical was
+    }
+}
+
+; 전달 기능이 지금 쓰는 설정 (시작되지 않았으면 0). 설정 화면의 승인 창이 이것과 비교한다.
+RunningParts() {
+    global Engine
+    return (Engine != 0) ? Engine.Running : 0
 }
 
 ; 읽기만 한다. Outlook 도 디스크도 건드리지 않는다.
 ShowPreviewWindow() {
     global PreviewWin, Engine, AppSettings, AppLang
+    ; ★ 돌고 있는 설정을 읽는 것부터 창에 얹기까지 끊기지 않는다. 읽은 뒤 끊겨 다시 읽기가 새 설정을 얹으면, 이어서
+    ;   읽어 둔 옛 설정을 도로 얹는다 (21라운드, 솔). 오류 창은 이 구간 밖(catch)에서 띄운다.
+    was := A_IsCritical
     try {
-        cat := (Engine != 0) ? Engine.Catalog : Repository(AppDataDir).Load()
-        if (PreviewWin = 0)
-            PreviewWin := PreviewWindow(cat, AppSettings, AppLang)
-        else
-            PreviewWin.UpdateCatalog(cat)
-        PreviewWin.Show()
+        Critical "On"
+        try {
+            cat := (Engine != 0) ? Engine.Catalog : Repository(AppDataDir).Load()
+            if (PreviewWin = 0)
+                PreviewWin := PreviewWindow(cat, AppSettings, AppLang)
+            else
+                PreviewWin.UpdateCatalog(cat)
+            PreviewWin.Show()
+        } finally {
+            Critical was
+        }
     } catch as err {
         MsgBox(AppLang.Tr("root.previewFailed", AppLang.ErrText(err)), AppName, "Icon!")
     }
@@ -664,6 +757,20 @@ ReloadEngine() {
         return
     }
 
+    ; ★ 아래 두 가지를 **보는 것부터** 전달 기능을 바꾸기까지 끊기지 않는다. 보고 나서 끊기면, 그 사이 설정 창의 적용이
+    ;   표 한두 장만 바꾸고 멈췄을 때 이어진 다시 읽기가 섞인 표를 얹는다 (19라운드). 파일을 읽어 놓고 끊겨도, 새로
+    ;   적용된 설정 위에 읽어 둔 옛 내용을 도로 얹는다 (파일은 새것, 전달은 옛 사람).
+    Critical "On"
+
+    ; ★ 설정 창이 승인받은 것을 적용하는 중이면 받지 않는다. 끼어들면 승인 글과 견준 설정이 바뀌어, 승인하지 않은 받는
+    ;   사람 변화가 들어간다 (2묶음 솔 18라운드). 적용이 끝나면 어차피 새 설정을 읽는다.
+    if Engine.Manager.IsApplying {
+        Critical "Off"
+        ToolTip(AppLang.Tr("settings.busy"))
+        SetTimer(() => ToolTip(), -1800)
+        return
+    }
+
     ; ★★ 끝나지 않은 설정 적용이 있으면 **다시 읽지 않는다.**
     ;
     ;    네 장 중 둘만 갈린 채 발행이 막히면 파일 이름은 네 개가 다 있다. 그 상태로
@@ -674,18 +781,19 @@ ReloadEngine() {
     ;    시작할 때는 EnsureDataDir 이 수습하지만, 켜 둔 채로 다시 읽는 이 길에는
     ;    그 관문이 없었다.
     if (AppDataDir != "" && SettingsPublisher.HasPending(AppDataDir)) {
+        Critical "Off"
         MsgBox(AppLang.Tr("root.pendingNoReload"), AppName, "Icon!")
         return
     }
     try {
         Engine.Repo.Reload()
-        Engine.Catalog := Engine.Repo.Current
-        Engine.Presenter.UpdateCatalog(Engine.Catalog)
-        if (PreviewWin != 0)
-            PreviewWin.UpdateCatalog(Engine.Catalog)
+        UseRepoSettings()
+        Critical "Off"
+        try Engine.Manager.ShowReloaded()
         ToolTip(AppLang.Tr("root.reloaded"))
         SetTimer(() => ToolTip(), -1800)
     } catch as err {
+        Critical "Off"
         MsgBox(AppLang.Tr("root.reloadFailed", AppLang.ErrText(err)),
             AppName, "Icon!")
     }
@@ -829,7 +937,11 @@ RestartApp() {
 ; 하나가 실패해도 나머지를 계속 닫는다. 정리하다 던지면 정리가 끝나지 않은 상황으로
 ; 끝나버리는다 — 여기에서 막으려는 것이 정확히 그것이다.
 CloseAllWindows() {
-    global Engine, PreviewWin, UpdateWin
+    global Engine, PreviewWin, UpdateWin, RepairManager
+    try {
+        if IsObject(RepairManager)           ; 시작에 실패했을 때 연 설정 화면 (엔진이 없어도 살아 있다)
+            RepairManager.Win.Destroy()
+    }
     try {
         if (Engine != 0)
             Engine.Presenter.Uninstall()

@@ -417,7 +417,7 @@ CaseApplyDoesNotRereadFiles() {
     ; Repository.SaveDraft 가 이미 검증하고 Current 를 바꿔 두었다.
     ; 여기서 파일을 다시 읽으면 방금 쓴 것을 또 읽는 군더더기이고,
     ; 그 사이에 누가 파일을 건드리면 화면과 엔진이 어긋난다.
-    body := FuncBody("ApplyManagerChanges")
+    body := FuncBody("ApplyManagerChanges") . FuncBody("UseRepoSettings")
     T.Contains(body, "Repo.Current", "Current 스냅샷을 쓰지 않습니다")
     T.False(InStr(body, ".Load()") > 0, "★ 저장 직후에 파일을 다시 읽습니다")
     T.False(InStr(body, ".Reload()") > 0, "★ 저장 직후에 파일을 다시 읽습니다")
@@ -948,5 +948,70 @@ CaseAppLangReachesTrayAndWindow() {
         , "설치 막힘 알림이 화면 언어를 쓰지 않습니다")
 }
 T.Case("★ AppLang 이 트레이와 정보 · 업데이트 창에 전달된다", "F-235", CaseAppLangReachesTrayAndWindow)
+
+; ★ 시작에 실패한 뒤 연 설정 화면에서 고쳐 적용하면 전달 기능이 시작된다. 이 연결이 없어서 창은 "바로 적용됩니다" 라고
+;   하는데 단축키는 앱을 다시 켤 때까지 죽어 있었다 (1.5.0 까지).
+CaseRepairWindowStartsTheEngine() {
+    body := FuncBody("ShowStartupFailure")
+    T.Contains(body, "OnApplied: StartRepairedEngine", "★ 복구용 설정 화면이 적용을 알리지 않습니다")
+    T.Contains(body, "RepairManager := { Repo: repo, Win: win }")
+    start := FuncBody("StartRepairedEngine")
+    T.Contains(start, "BuildEngine(RepairManager)", "★ 고친 저장소로 엔진을 만들지 않습니다")
+    T.Contains(start, "Presenter.Install()", "★ 단축키를 걸지 않습니다")
+    T.Contains(start, "throw err", "★ 시작하지 못한 것을 삼키면 창이 적용됐다고 말합니다")
+    T.Contains(FuncBody("BuildEngine"), "repo := repair.Repo", "★ 저장소가 둘이면 그 창의 다음 적용이 엔진에 닿지 않습니다")
+}
+T.Case("★ 시작 실패 뒤 설정을 고치면 전달 기능이 시작된다", "F-160", CaseRepairWindowStartsTheEngine)
+
+; ★ 전달 기능도 창도 없는 프로세스가 남으면, 다음에 켜는 앱이 "이미 실행 중" 으로 보고 말없이 꺼진다.
+CaseNothingIsLeftBehindWithoutAnEngine() {
+    T.Contains(FuncBody("ShowStandaloneManager"), "OnClosed: LeaveWithoutEngine", "★ --manager 창을 닫아도 프로세스가 남습니다")
+    body := FuncBody("ShowStartupFailure")
+    T.Contains(body, "OnClosed: LeaveWithoutEngine", "★ 복구용 창을 닫아도 프로세스가 남습니다")
+    n := 0
+    StrReplace(body, "`n        LeaveWithoutEngine()", "", , &n)
+    T.Equal(n, 3, "★ 고치지 않겠다고 하거나 창을 못 연 길에서 프로세스가 남습니다")
+    leave := FuncBody("LeaveWithoutEngine")
+    T.Contains(leave, "if (Engine = 0)", "★ 전달 기능이 도는 앱을 끕니다")
+    T.Contains(leave, "QuitApp()")
+}
+T.Case("★ 전달 기능 없이 남은 앱이 다음 실행을 막지 않는다", "F-160", CaseNothingIsLeftBehindWithoutAnEngine)
+
+; ★ 설정 화면의 승인 창은 전달 기능이 **지금 쓰는** 설정과 비교한다. 바꾸는 자리는 UseRepoSettings 하나다.
+CaseRunningSettingsAreTrackedInOnePlace() {
+    T.Contains(FuncBody("BuildEngine"), "Running: repo.Parts()")
+    T.Contains(FuncBody("BuildEngine"), "Running: RunningParts")
+    T.Contains(FuncBody("ShowStartupFailure"), "Running: RunningParts")
+    T.Contains(FuncBody("ApplyManagerChanges"), "UseRepoSettings()")
+    T.Contains(FuncBody("ReloadEngine"), "Engine.Manager.ShowReloaded()", "★ 다시 읽은 뒤 설정 창이 옛 표를 보입니다")
+    T.Contains(FuncBody("ReloadEngine"), "UseRepoSettings()", "★ 트레이에서 다시 읽은 뒤 승인 창이 옛 설정과 비교합니다")
+    body := FuncBody("ReloadEngine")
+    T.True(InStr(body, "if Engine.Manager.IsApplying") > 0 && InStr(body, "if Engine.Manager.IsApplying") < InStr(body, "Engine.Repo.Reload()")
+        , "★ 설정을 적용하는 도중에 트레이에서 다시 읽습니다")
+    ; 보는 것(적용 중 · 끝나지 않은 적용)부터 전달 기능을 바꾸기까지 한 구간이다
+    on := InStr(body, 'Critical "On"')
+    T.True(on > 0 && on < InStr(body, "if Engine.Manager.IsApplying") && on < InStr(body, "SettingsPublisher.HasPending(")
+        , "★ 확인한 뒤에 끊길 수 있습니다 - 섞인 표를 읽습니다")
+    pass := SubStr(body, InStr(body, "Engine.Repo.Reload()"))
+    T.True(InStr(pass, 'Critical "Off"') > InStr(pass, "UseRepoSettings()"), "★ 다시 읽는 도중에 설정 창의 적용이 끼어듭니다")
+    ; 네 갈래(적용 중 · 끝나지 않은 적용 · 성공 · 실패) 모두에서 푼다
+    StrReplace(body, 'Critical "Off"', "", , &offs)
+    T.Equal(offs, 4, "★ 풀지 않는 갈래가 있습니다")
+    use := FuncBody("UseRepoSettings")
+    T.Contains(use, "Engine.Running := running")
+    ; 꺼내서 얹기까지 끊기지 않고, 부른 쪽이 켜 둔 Critical 은 그대로 둔다
+    T.True(InStr(use, 'Critical "On"') && InStr(use, 'Critical "On"') < InStr(use, "Engine.Repo.Current"), "★ 저장소에서 꺼낸 뒤 다시 읽기가 끼어듭니다")
+    T.True(InStr(use, "Critical was") > InStr(use, "Engine.Running := running"), "★ 다 얹기 전에 풀거나 풀지 않습니다")
+    T.Contains(use, "try PreviewWin.UpdateCatalog", "★ 미리보기 창 때문에 적용이 실패했다고 말합니다")
+    ; 미리보기도 같은 구간에서 바꾼다 - 밖이면 적용 쪽이 다시 읽기보다 옛 설정을 나중에 얹는다 (21라운드, 솔)
+    T.True(InStr(use, "PreviewWin.UpdateCatalog") > InStr(use, 'Critical "On"') && InStr(use, "PreviewWin.UpdateCatalog") < InStr(use, "Critical was")
+        , "★ 미리보기를 끊길 수 있는 곳에서 바꿉니다 - 옛 받는 사람이 남습니다")
+    show := FuncBody("ShowPreviewWindow")
+    T.True(InStr(show, 'Critical "On"') && InStr(show, 'Critical "On"') < InStr(show, "Engine.Catalog")
+        && InStr(show, "Critical was") > InStr(show, "PreviewWin.Show()"), "★ 미리보기를 열다 끊기면 옛 설정을 도로 얹습니다")
+    T.True(InStr(show, "Critical was") < InStr(show, "MsgBox("), "오류 창을 끊기지 않는 구간에서 띄웁니다")
+    T.Contains(FuncBody("RunningParts"), "Engine.Running : 0")
+}
+T.Case("★ 승인 창은 전달 기능이 쓰는 설정과 비교한다", "F-160", CaseRunningSettingsAreTrackedInOnePlace)
 
 ExitApp T.Summary()

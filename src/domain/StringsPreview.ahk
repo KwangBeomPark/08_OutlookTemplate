@@ -107,6 +107,10 @@ class StringsPreview {
             , "모르는 토큰: {1}"
             , "Unknown token: {1}"
             , "Nieznany token: {1}"],
+        ["prev.flagPendingGroup"
+            , "주소 없는 그룹: {1}"
+            , "Group with no address: {1}"
+            , "Grupa bez adresu: {1}"],
         ["prev.flagNoRecipients"
             , "받는 사람 없음"
             , "No recipients"

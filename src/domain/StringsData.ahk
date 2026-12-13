@@ -179,6 +179,14 @@ class StringsData {
             , "그룹 ID 를 이메일 주소 모양으로 지을 수 없습니다. 받는 사람 칸에서 주소와 구별되지 않습니다."
             , "A group ID cannot look like an email address. It could not be told apart from an address in the recipients column."
             , "Identyfikator grupy nie może wyglądać jak adres e-mail. W kolumnie odbiorców nie dałoby się go odróżnić od adresu."],
+        ["data.gidHidden"
+            , "그룹 ID 에 줄바꿈이나 눈에 보이지 않는 글자가 들어 있습니다. 그 칸을 지우고 이름을 다시 적으세요."
+            , "The group ID contains a line break or an invisible character. Clear the cell and type the name again."
+            , "Identyfikator grupy zawiera podział wiersza lub niewidoczny znak. Wyczyść komórkę i wpisz nazwę ponownie."],
+        ["data.candAddrHidden"
+            , "{1}주소에 눈에 보이지 않는 글자([U+200B] 같은 꼴로 표시)가 들어 있습니다: {2}`n`n그 칸을 지우고 주소를 다시 적으세요."
+            , "{1}An address contains an invisible character (shown as a code such as [U+200B]): {2}`n`nClear the cell and type the address again."
+            , "{1}Adres zawiera niewidoczny znak (pokazany jako kod, np. [U+200B]): {2}`n`nWyczyść komórkę i wpisz adres ponownie."],
         ["data.bidNone"
             , "NONE 은 '본문 없음' 을 뜻하는 예약어입니다. 다른 ID 를 쓰세요."
             , "NONE is a reserved word meaning 'no body'. Use a different ID."

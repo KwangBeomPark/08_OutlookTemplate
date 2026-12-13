@@ -29,6 +29,7 @@
 #Include ..\src\domain\Models.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\app\Repository.ahk
 #Include ..\src\app\SettingsPublisher.ahk
@@ -357,5 +358,17 @@ CaseSweepLeavesFoldersItDidNotName() {
     T.True(DirExist(users) != "" && FileExist(users . "\body1.html") != "", "★★ 사람이 둔 폴더를 지웠습니다")
 }
 T.Case("★★ 치우기는 우리가 이름 붙인 실패한 벌만 지운다", "SNAP-09", CaseSweepLeavesFoldersItDidNotName)
+
+; ★ 앞 공백이 있는 이름은 다른 파일이다. 덮어쓸 파일로 알려 준 " a.html" 대신 "a.html" 을 뜨면 되돌릴 자리가 없다.
+CaseLeadingSpaceFileIsBackedUp() {
+    dir := NewDir()
+    FileAppend("공백 있는 글", dir . "\ a.html", "UTF-8")
+    for one in [[" a.html"], dir . "\ a.html"] {
+        r := NewSnaps(dir).Live(one)
+        T.True(r.Ok, r.Reason)
+        T.True(FileExist(r.Dir . "\ a.html") != "", "★ 앞 공백이 있는 덮어쓸 파일이 백업에 없습니다")
+    }
+}
+T.Case("★ 앞 공백이 있는 덮어쓸 파일도 한 벌에 들어간다", "SNAP-05", CaseLeadingSpaceFileIsBackedUp)
 
 ExitApp T.Summary()

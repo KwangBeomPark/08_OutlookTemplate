@@ -79,6 +79,36 @@ T.Case("토큰은 통째로 비교한다 (부분 문자열은 쓰는 것이 아�
     T.Equal(ses.GroupUsage("EmailTo1").Length, before, "EmailTo10 을 EmailTo1 로 센다")
 ))
 
+; ★ 쓰임은 엔진과 같은 규칙으로 나눠 센다. 전에는 설정 창만 `;` 로 나눠서
+;   `Team_A,Probe_G` 칸의 Probe_G 를 못 셌다 (엔진은 그 칸으로 메일을 보낸다).
+T.Case("★ 쉼표로 적은 칸의 그룹도 쓰임에 센다", "EDIT-14", (*) => (
+    p := Fx.StandardParts(),
+    p.Menus.Push(Fx.Item("1", "Comma", "Row", "EmailTo1,Probe_G")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
+    T.Equal(ses.GroupUsage("Probe_G").Length, 1, "쉼표 뒤의 그룹을 못 셉니다"),
+    T.Equal(ses.GroupUsage(" probe_g ").Length, 1, "대소문자 · 공백을 가립니다")
+))
+
+; ★ 쓰임은 메뉴 줄 수다. 한 줄이 받는 사람과 참조에 같은 그룹을 써도 1 이다.
+T.Case("★ 받는 사람과 참조에 다 있어도 한 줄은 1 로 센다", "EDIT-15", (*) => (
+    p := Fx.StandardParts(),
+    p.Menus.Push(Fx.Item("1", "Both", "Row", "Probe_G", "Probe_G")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
+    use := ses.GroupUsage("Probe_G"),
+    T.Equal(use.Length, 1, "한 줄을 두 번 셌습니다 - 쓰임 2 는 메뉴 두 개로 읽힙니다"),
+    T.ArrayEqual(use[1].Columns, ["to_groups", "cc_groups"]),
+    T.Equal(use[1].Column, "to_groups")
+))
+
+; ★ 구분선(1단 · 2단)의 받는 사람 칸은 아무 데도 쓰이지 않는다 - 쓰임에 세지 않는다
+T.Case("★ 2단 구분선의 받는 사람 칸은 쓰임에 세지 않는다", "EDIT-15", (*) => (
+    p := Fx.StandardParts(),
+    p.Menus.Push(Fx.Item("1", "Request A", "[sep]", "EmailTo1,Probe_G")),
+    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
+    T.True(p.Menus[p.Menus.Length].IsItemSeparator, "시험의 전제: 2단 구분선이어야 합니다"),
+    T.Equal(ses.GroupUsage("Probe_G").Length, 0, "구분선의 칸을 쓰임으로 셉니다")
+))
+
 T.Case("본문이 쓰이는 곳과 위치를 알려준다", "EDIT-19", (*) => (
     ses := NewSession(),
     T.True(ses.BodyUsage("BODY1").Length > 0),
@@ -95,13 +125,18 @@ T.Case("표준 자료는 그대로 검증을 통과한다", "EDIT-21", (*) => (
     T.True(res.IsValid, res.Report())
 ))
 
-T.Case("없는 그룹을 적으면 검증이 막는다", "EDIT-21", (*) => (
+; ★ 1.5.1: 주소가 없는 그룹 이름은 막지 않고 "주소가 필요한 그룹" 으로 알린다. 그룹 칸에 주소를 적으면 막는다.
+T.Case("없는 그룹은 주소 필요 그룹 경고, 그룹 칸의 주소는 검증이 막는다", "EDIT-21", (*) => (
     p := Fx.StandardParts(),
     p.Menus.Push(Fx.Item("1", "Typo", "Row", "APPROVER_TYPO")),
     ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     res := ses.Validate(),
-    T.False(res.IsValid),
-    T.Contains(res.Report(), "APPROVER_TYPO")
+    T.True(res.IsValid, res.Report()),
+    T.Contains(res.Report(), "APPROVER_TYPO"),
+    p.Menus.Push(Fx.Item("1", "Typo", "Row2", "approver@corp.example")),
+    res2 := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(),
+    T.False(res2.IsValid),
+    T.Contains(res2.Report(), "approver@corp.example")
 ))
 
 T.Case("세션은 넘겨받은 배열을 바꾸지 않고 사본을 돌려준다", "EDIT-23", (*) => (

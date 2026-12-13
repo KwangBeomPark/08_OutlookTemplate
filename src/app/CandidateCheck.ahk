@@ -43,14 +43,16 @@ class CandidateCheck {
     ;   보고 통과시키면, 복원이 끝난 뒤의 모습이 아니라 **지금 모습**을 검사하는
     ;   꼴이 된다. 끝난 뒤의 모습으로 봐야 한다.
     ; useLang: 화면 언어(Lang). 안 주면 한국어다.
-    static Refusal(dataDir, parts, willExist := "", useLang := 0) {
+    ; liveParts: 쓰던 설정 ({Groups ...}) - 읽어오기는 지금 돌고 있는 설정, 되돌리기는 그 백업 자신. 주면 그 설정에 **이미 있는** 주소 모양 그룹 이름은
+    ;   거절하지 않는다 (검증이 경고로 알린다). 안 주면 주소 모양 그룹 이름은 모두 거절한다.
+    static Refusal(dataDir, parts, willExist := "", useLang := 0, liveParts := "") {
         ui := IsObject(useLang) ? useLang : Lang("ko")
         if !IsObject(parts)
             return ui.Tr("data.candNone")
 
         ; 1) 도메인 규칙. 참조 검사보다 **먼저** 본다 - 이름 자체가 잘못됐으면
         ;    참조가 맞아도 쓸 수 없다.
-        problem := CandidateCheck.NamingProblem(parts, ui)
+        problem := CandidateCheck.NamingProblem(parts, ui, liveParts)
         if (problem != "")
             return problem
 
@@ -86,17 +88,32 @@ class CandidateCheck {
     ; ------------------------------------------------------------------------------
     ; 도메인 규칙 - 옛 EditSession 의 편집 메서드에만 있던 것들
     ; ------------------------------------------------------------------------------
-    static NamingProblem(parts, useLang := 0) {
+    ; ★ 주소 모양 그룹 이름 (`team@corp.example`): 돌고 있는 설정에 **이미 있는** 이름이면 거절하지 않는다.
+    ;   손으로 고친 tsv 에만 있을 수 있는데, 그것을 막으면 그 그룹과 상관없는 읽어오기 · 그 백업 되돌리기가
+    ;   모두 막힌다. 받는 사람 판정은 그룹 이름을 먼저 보므로(Catalog.ClassifyRecipientToken) 그 그룹으로
+    ;   쓰인다 - 검증이 "이름을 바꾸는 것이 좋습니다" 경고를 낸다. **새로 생기는** 이름만 거절한다.
+    ;   보이지 않는 글자가 든 이름도 1.5.0 은 받았으므로 같다 (이미 있으면 그대로, 새로 생기면 거절).
+    static NamingProblem(parts, useLang := 0, liveParts := "") {
         ui := IsObject(useLang) ? useLang : Lang("ko")
+        known := Map()
+        known.CaseSense := "Off"
+        if (IsObject(liveParts) && liveParts.HasProp("Groups") && liveParts.Groups is Array) {
+            for row in liveParts.Groups
+                known[Trim(String(row.GroupId))] := true
+        }
         ; 그룹 ID
         if (parts.HasProp("Groups") && parts.Groups is Array) {
             for row in parts.Groups {
                 gid := Trim(String(row.GroupId))
                 if (gid = "")
                     continue
-                p := CandidateCheck.GroupIdProblem(gid, ui)
+                ; 봐주는 것은 이 두 가지뿐이다. 세미콜론 · 쉼표 · 탭은 칸에서 이름이 쪼개지므로 쓰던 이름이어도 거절한다.
+                code := ModelUtil.GroupIdProblemCode(gid)
+                if (known.Has(gid) && (code = "data.gidEmail" || code = "data.gidHidden"))
+                    continue
+                p := ModelUtil.GroupIdProblem(gid, ui)
                 if (p != "")
-                    return ui.Tr("data.candGroupBad", gid, p)
+                    return ui.Tr("data.candGroupBad", ModelUtil.ShowHidden(gid), p)
             }
         }
         ; 본문 ID
@@ -113,21 +130,53 @@ class CandidateCheck {
         return ""
     }
 
-    ; ★ 세미콜론과 탭: `to_groups` 가 한 칸에 여러 값을 쌍반점으로 담으므로, ID 에
-    ;   그 글자가 있으면 **나눌 때 두 개로 쪼개진다.**
-    ; ★ 이메일 모양: 같은 칸에 그룹 이름과 실제 주소를 섞어 쓸 수 있으므로,
-    ;   ID 가 주소 모양이면 **어느 쪽인지 구별할 수 없다.**
-    static GroupIdProblem(id, useLang := 0) {
+    ; 보이지 않는 글자가 든 주소가 **새로** 들어오면 사람이 읽을 이유, 아니면 "". 웹 · 메신저에서 복사한 주소에 붙어
+    ; 오는데, 눈으로는 멀쩡한 주소와 구별되지 않는다 (2묶음 솔 9라운드).
+    ; ★ 지금 설정에 이미 있는 주소는 막지 않는다 (검증이 경고한다) - 상관없는 읽어오기까지 막힌다.
+    ; ★ **엑셀 읽어오기만** 부른다. 백업 되돌리기는 쓰던 설정으로 돌아가는 길이라 막지 않는다 (되돌린 뒤 경고가 나온다).
+    static NewHiddenAddressProblem(parts, useLang := 0, liveParts := "") {
         ui := IsObject(useLang) ? useLang : Lang("ko")
-        gid := Trim(String(id))
-        if (InStr(gid, Chr(59)) || InStr(gid, "`t"))
-            return ui.Tr("data.gidSemi")
-        if (InStr(gid, ","))
-            return ui.Tr("data.gidComma")
-        if ModelUtil.IsBareEmail(gid)
-            return ui.Tr("data.gidEmail")
+        known := Map()
+        known.CaseSense := "Off"
+        for one in CandidateCheck._HiddenAddresses(liveParts)
+            known[one.Addr] := true
+        for one in CandidateCheck._HiddenAddresses(parts) {
+            if !known.Has(one.Addr)
+                return ui.Tr("data.candAddrHidden", RowMapper.Where(one.Row, ui), ModelUtil.ShowHidden(one.Addr))
+        }
         return ""
     }
+
+    ; 쓰이는 주소: 켜진 그룹 줄의 주소 · 실행되는 전달 줄의 주소 칸 둘. 쓰이지 않는 줄(꺼짐 · 다른 동작)에 남은 값은
+    ; 검사하지 않는다 (SPEC §5.4). 나중에 켜거나 전달로 바꾸면 그때 "새로 들어온 주소" 로 걸린다.
+    static _HiddenAddresses(parts) {
+        out := []
+        if !IsObject(parts)
+            return out
+        add(text, row) {
+            for t in ModelUtil.SplitTokens(text) {
+                if (ModelUtil.HasHidden(t) && ModelUtil.IsBareEmail(t))
+                    out.Push({ Addr: t, Row: row })
+            }
+        }
+        if (parts.HasProp("Groups") && parts.Groups is Array) {
+            for row in parts.Groups {
+                if row.IsEnabled
+                    add(row.Email, row)
+            }
+        }
+        if (parts.HasProp("Menus") && parts.Menus is Array) {
+            for row in parts.Menus {
+                if !Catalog.SendsMail(row)
+                    continue
+                add(row.ToEmails, row)
+                add(row.CcEmails, row)
+            }
+        }
+        return out
+    }
+
+    ; 그룹 이름 규칙은 L1 ModelUtil.GroupIdProblem 한 곳에 있다 (칸 판정도 같은 규칙을 쓴다).
 
     static BodyIdProblem(id, useLang := 0) {
         ui := IsObject(useLang) ? useLang : Lang("ko")
@@ -135,6 +184,15 @@ class CandidateCheck {
         if (StrCompare(bid, "NONE", false) = 0)
             return ui.Tr("data.bidNone")
         return ""
+    }
+
+    ; 이 설정으로는 전달 기능이 시작되지 않는가 (앱은 검증 오류가 하나라도 있으면 단축키를 걸지 않는다 - StartEngine).
+    ; 확인 창은 이것을 알아야 "지금 전달되는 메뉴" 를 틀리지 않게 말한다.
+    static EngineStopped(parts) {
+        if !IsObject(parts)
+            return true
+        try return !Catalog(parts.Levels, parts.Menus, parts.Groups, parts.Bodies).Validate().IsValid
+        return true
     }
 
     ; ------------------------------------------------------------------------------
@@ -151,10 +209,9 @@ class CandidateCheck {
 
         ; 이 작업이 끝나면 생겨 있을 것들. 대소문자를 가리지 않는다.
         planned := Map()
-        planned.CaseSense := "Off"
         if (willExist is Array) {
             for rel in willExist
-                planned[Trim(StrReplace(String(rel), "/", "\"), " `t\")] := true
+                planned[BodyTemplate.PathKey(rel)] := true
         }
 
         for b in bodies {
@@ -170,14 +227,61 @@ class CandidateCheck {
                     break
                 }
                 ; 지금은 없지만 이 작업이 가져다 놓을 자리인가
-                sub := Trim(SubStr(cand, StrLen(base) + 1), " `t\")
-                if planned.Has(sub) {
+                if planned.Has(BodyTemplate.PathKey(SubStr(cand, StrLen(base) + 2))) {
                     found := true
                     break
                 }
             }
             if !found
                 out.Push({ BodyId: b.BodyId, FileName: rel })
+        }
+        return out
+    }
+
+    ; 전달할 때 실제로 쓸 수 없는 본문: HTML 파일이 없거나(Unreadable: false) 있어도 읽을 수 없다(true).
+    ; 배열 [{BodyId, FileName, Unreadable}].
+    ;   overlay : 이 작업이 가져다 놓을 파일들. 설정 폴더 기준 상대 경로 -> 읽어 볼 파일의 절대 경로
+    ;             ("" 면 새로 만들 빈 파일 - 읽을 수 있다). 지금 파일보다 먼저 본다 (덮어쓰므로).
+    ; ★ BodyLoader 와 같은 자리 · 같은 읽기(CsvStore.ReadText)로 본다. "파일이 있다" 만 보면, 인코딩 때문에
+    ;   읽기를 거절당할 본문을 쓰는 메뉴를 "이제 전달됩니다" 라고 알린다 (2묶음 솔 6라운드).
+    static BodyFileProblems(dataDir, bodies, overlay := "") {
+        out := []
+        base := RTrim(String(dataDir), " `t\/")
+        if (base = "" || !IsObject(bodies))
+            return out
+        put := Map()
+        if (overlay is Map) {
+            for rel, src in overlay
+                put[BodyTemplate.PathKey(rel)] := src
+        }
+        for b in bodies {
+            if !b.IsEnabled
+                continue
+            rel := Trim(String(b.FileName))
+            if (rel = "")
+                continue
+            found := false, src := ""
+            for cand in BodyTemplate.PathCandidates(base, rel) {
+                sub := BodyTemplate.PathKey(SubStr(cand, StrLen(base) + 2))
+                if put.Has(sub) {
+                    found := true, src := put[sub]
+                    break
+                }
+                if CsvStore.IsRegularFile(cand) {
+                    found := true, src := cand
+                    break
+                }
+            }
+            if !found {
+                out.Push({ BodyId: b.BodyId, FileName: rel, Unreadable: false })
+                continue
+            }
+            if (src = "")
+                continue
+            try
+                CsvStore.ReadText(src)
+            catch
+                out.Push({ BodyId: b.BodyId, FileName: rel, Unreadable: true })
         }
         return out
     }

@@ -189,6 +189,21 @@ CaseUnknownTokenBlocks() {
 }
 T.Case("모르는 그룹이 있으면 실행하지 않는다", "F-101", CaseUnknownTokenBlocks)
 
+; ★ 1.5.1: 주소가 아직 없는 그룹이 든 줄은 보내지 않는다 - 그 그룹의 사람들이 빠진 채 나간다.
+CasePendingGroupBlocks() {
+    s := MakeSetup()
+    d := MakeDraft(["a@corp.example"])
+    d.PendingGroups := ["grpLater"]
+    err := ""
+    try s.Service.Execute(d)
+    catch as e
+        err := e.Message
+    T.True(err != "", "★ 주소 없는 그룹이 있는데 실행했습니다")
+    T.Contains(err, "grpLater", "어느 그룹인지 말하지 않습니다")
+    T.Equal(s.Drv.SentKeys.Length, 0, "★ 키를 보냈습니다")
+}
+T.Case("★ 주소 없는 그룹이 있으면 실행하지 않는다", "F-101", CasePendingGroupBlocks)
+
 CaseMissingBodyBlocks() {
     s := MakeSetup()
     d := MakeDraft(["a@corp.example"])

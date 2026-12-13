@@ -135,6 +135,10 @@ class Catalog {
         ; 5. 1단 메뉴 목록을 **누름 횟수(seq)별로** 만든다.
         ;    DEC-10 이후 메뉴는 단계마다 통째로 따로 있다. 1번 메뉴와 2번 메뉴가
         ;    같은 1단 이름을 쓸 이유도 없다 (팀원은 1번을 다른 용도로 쓴다).
+        ; ★ 메뉴 이름(1단 · 2단)은 팝업과 같은 규칙으로 같다/다르다를 본다: Catalog.MenuNameSense ("Locale").
+        ;   Windows 팝업 메뉴는 Ä · ä, Straße · STRASSE 를 한 항목으로 합친다 (AHK Menu.Add 가 같은 이름을
+        ;   고쳐 쓴다 - 2026-12-12 실제로 확인). "Off" (A-Z 만) 로 보면 검증은 두 메뉴로 보는데 팝업에는
+        ;   하나만 남아, 누른 메뉴와 다른 줄의 받는 사람으로 초안이 만들어졌다 (2묶음 솔 2라운드).
         this._level1NamesBySeq := Map()
         seenPerSeq := Map()
 
@@ -142,8 +146,7 @@ class Catalog {
             seqKey := String(mRow.Seq)
             if (!this._level1NamesBySeq.Has(seqKey)) {
                 this._level1NamesBySeq[seqKey] := []
-                seenPerSeq[seqKey] := Map()
-                seenPerSeq[seqKey].CaseSense := "Off"
+                seenPerSeq[seqKey] := Catalog.MenuNameMap()
             }
 
             l1 := mRow.Level1
@@ -157,7 +160,7 @@ class Catalog {
             for checkRow in this._activeMenuRows {
                 if (String(checkRow.Seq) != seqKey)
                     continue
-                if (StrCompare(checkRow.Level1, l1, false) = 0 && checkRow.IsActionable) {
+                if (StrCompare(checkRow.Level1, l1, Catalog.MenuNameSense) = 0 && checkRow.IsActionable) {
                     hasActionable := true
                     break
                 }
@@ -254,13 +257,11 @@ class Catalog {
         if (names.Length = 0)
             return []
 
-        wanted := Map()
-        wanted.CaseSense := "Off"
+        wanted := Catalog.MenuNameMap()
         for n in names
             wanted[n] := true
 
-        seen := Map()
-        seen.CaseSense := "Off"
+        seen := Catalog.MenuNameMap()
         out := []
         for mRow in this._activeMenuRows {
             if (String(mRow.Seq) != seqKey)
@@ -291,7 +292,7 @@ class Catalog {
                 continue
             if (String(mRow.Seq) != seqKey)
                 continue
-            if (StrCompare(mRow.Level1, level1Name, false) = 0)
+            if (StrCompare(mRow.Level1, level1Name, Catalog.MenuNameSense) = 0)
                 filtered.Push(mRow)
         }
 
@@ -323,15 +324,155 @@ class Catalog {
                 continue
             if (String(mRow.Seq) != seqKey)
                 continue
-            if (StrCompare(mRow.Level1, level1Name, false) = 0 && StrCompare(mRow.Level2, level2Name, false) = 0)
+            if (StrCompare(mRow.Level1, level1Name, Catalog.MenuNameSense) = 0
+                && StrCompare(mRow.Level2, level2Name, Catalog.MenuNameSense) = 0)
                 return mRow
         }
         return ""
     }
 
     ; --------------------------------------------------------------------------
-    ; 3.3 토큰 전개
+    ; 3.3 받는 사람 칸 판정과 펼치기
     ; --------------------------------------------------------------------------
+    ; 메뉴 이름 비교 규칙 - 팝업(Windows 메뉴)이 같은 이름으로 합치는 규칙과 같다. 위 _level1NamesBySeq 설명 참고.
+    static MenuNameSense := "Locale"
+
+    ; 팝업 항목 하나의 글자 수 제한. 넘으면 Menu.Add 가 던져 **그 누름 횟수의 팝업 전체**가 안 열린다
+    ;   (AHK v2 로 잼: 260 은 되고 261 은 "Menu item name too long"). "&" 는 "&&" 로 적히므로 둘로 센다.
+    static MenuNameLimit := 260
+    static MenuNameTooLong(name) {
+        return StrLen(StrReplace(name, "&", "&&")) > Catalog.MenuNameLimit
+    }
+
+    static MenuNameMap() {
+        m := Map()
+        m.CaseSense := Catalog.MenuNameSense
+        return m
+    }
+
+    ; (seq, 1단, 2단) 자리가 이미 있으면 true, 없으면 차지하고 false. slots 는 빈 Map() 으로 시작한다.
+    ; 검증 [오류 6] 과 받는 사람 변화(TableDiff.RecipientDiff)가 같은 자리 규칙을 쓴다.
+    static MenuSlotTaken(slots, row) {
+        seqKey := String(row.Seq)
+        if !slots.Has(seqKey)
+            slots[seqKey] := Catalog.MenuNameMap()
+        byL1 := slots[seqKey]
+        l1 := Trim(row.Level1), l2 := Trim(row.Level2)
+        if !byL1.Has(l1)
+            byL1[l1] := Catalog.MenuNameMap()
+        if byL1[l1].Has(l2)
+            return true
+        byL1[l1][l2] := true
+        return false
+    }
+
+    ; 칸 하나의 항목 하나가 무엇인가. kind = "groups" (to_groups · cc_groups) | "emails" (to_emails · cc_emails).
+    ; hasGroup: 이름 -> 켜진 주소가 있는 그룹인가 (Catalog 는 HasGroup, 편집 사본은 자기 조회 결과).
+    ; 돌려주는 것: { Class: "group" | "email" | "pending" | "bad", Reason: "" | "emailInGroupCell" | "badGroupName" | "notAnEmail" }
+    ;
+    ; ★ 판정은 **여기 한 곳**이다. 검증 · 펼치기 · 주소 필요 그룹 목록 · 받는 사람 변화가 모두 이것을 쓴다.
+    ; ★ 그룹 칸은 **그룹 이름을 먼저** 본다 (옛 엔진의 순서와 같다). `team@corp.example` 이라는 그룹이
+    ;   있으면 그 항목은 주소가 아니라 그룹이다 - 그 그룹의 사람들에게 가던 메일이 바뀌지 않는다.
+    static ClassifyRecipientToken(kind, token, hasGroup) {
+        t := Trim(String(token))
+        if (kind = "emails")
+            return ModelUtil.IsBareEmail(t) ? { Class: "email", Reason: "" } : { Class: "bad", Reason: "notAnEmail" }
+        if hasGroup.Call(t)
+            return { Class: "group", Reason: "" }
+        if InStr(t, "@")
+            return { Class: "bad", Reason: ModelUtil.IsBareEmail(t) ? "emailInGroupCell" : "badAddressInGroupCell" }
+        if (ModelUtil.GroupIdProblemCode(t) = "")
+            return { Class: "pending", Reason: "" }
+        return { Class: "bad", Reason: "badGroupName" }
+    }
+
+    ; 칸 글자 하나를 항목마다 판정한다. [{ Token, Class, Reason }] (칸에 적힌 순서)
+    ClassifyRecipientCell(kind, text) {
+        out := []
+        has := ObjBindMethod(this, "HasGroup")
+        for t in ModelUtil.SplitTokens(text) {
+            c := Catalog.ClassifyRecipientToken(kind, t, has)
+            out.Push({ Token: t, Class: c.Class, Reason: c.Reason })
+        }
+        return out
+    }
+
+    ; 그룹 칸 + 주소 칸을 실제 주소로 펼친다. { Emails, Unknown, Pending } - 같은 주소는 한 번 (대소문자 무시).
+    ; 순서: 그룹 칸을 적힌 순서대로 펼치고, 그다음 주소 칸.
+    ExpandRecipients(groupsCell, emailsCell) {
+        emails := [], unknown := [], pending := []
+        seenEmail := Map(), seenOther := Map()
+        seenEmail.CaseSense := "Off"
+        seenOther.CaseSense := "Off"
+        addEmail(em) {
+            if !seenEmail.Has(em) {
+                seenEmail[em] := true
+                emails.Push(em)
+            }
+        }
+        addOther(list, tok) {
+            if !seenOther.Has(tok) {
+                seenOther[tok] := true
+                list.Push(tok)
+            }
+        }
+        for one in this.ClassifyRecipientCell("groups", groupsCell) {
+            if (one.Class = "group") {
+                for em in this.GroupEmails(one.Token)
+                    addEmail(em)
+            } else if (one.Class = "pending") {
+                addOther(pending, one.Token)
+            } else {
+                addOther(unknown, one.Token)
+            }
+        }
+        for one in this.ClassifyRecipientCell("emails", emailsCell) {
+            if (one.Class = "email")
+                addEmail(one.Token)
+            else
+                addOther(unknown, one.Token)
+        }
+        return { Emails: emails, Unknown: unknown, Pending: pending }
+    }
+
+    ; 주소가 필요한 그룹 - 실행되는 전달 줄의 그룹 칸에 적혔는데 켜진 주소가 하나도 없는 이름.
+    ; [{ GroupId, Uses }] (처음 나온 순서). Uses = 그 이름을 쓰는 **줄 수** (받는 사람 · 참조 둘 다 써도 1).
+    ; ★ 경고 · 설정 창 표시 · 확인 창이 모두 이 목록 하나에서 나온다.
+    PendingGroups() {
+        out := []
+        byName := Map()
+        byName.CaseSense := "Off"
+        for mRow in this._allMenuRows {
+            if !Catalog.SendsMail(mRow)
+                continue
+            inRow := Map()
+            inRow.CaseSense := "Off"
+            for cell in [mRow.ToGroups, mRow.CcGroups] {
+                for one in this.ClassifyRecipientCell("groups", cell) {
+                    if (one.Class != "pending" || inRow.Has(one.Token))
+                        continue
+                    inRow[one.Token] := true
+                    if !byName.Has(one.Token) {
+                        entry := { GroupId: one.Token, Uses: 0 }
+                        byName[one.Token] := entry
+                        out.Push(entry)
+                    }
+                    byName[one.Token].Uses += 1
+                }
+            }
+        }
+        return out
+    }
+
+    ; 받는 사람 칸을 쓰는 줄인가 - 켜져 있고, 실행되고, 동작이 전달.
+    ; ★ 받는 사람 검사는 이런 줄만 본다. 상용구 넣기 · URL 열기 줄에 남은 값은 보존하고 검사하지 않는다.
+    static SendsMail(mRow) {
+        return (mRow.IsEnabled && mRow.IsActionable && mRow.IsForward)
+    }
+
+    ; ★ **옛 모양 칸 하나**를 펼친다 (1.5.0 까지의 규칙: 그룹 이름 먼저, 그다음 주소 모양, 나머지는 모름).
+    ;   지금 엔진은 이것을 쓰지 않는다 (BuildComposeDraft 는 ExpandRecipients). RecipientMigration 이
+    ;   옛 표의 주소를 옮기기 **전의** 받는 사람을 셀 때만 쓴다 - 옮긴 뒤와 같은지 증명하려고.
     ExpandTokens(cell) {
         emails := []
         unknownTokens := []
@@ -342,7 +483,7 @@ class Catalog {
         seenUnknown := Map()
         seenUnknown.CaseSense := "Off"
 
-        tokens := this._SplitList(cell)
+        tokens := ModelUtil.SplitTokens(cell)
         for token in tokens {
             ; 그룹 확인을 이메일 확인보다 먼저 수행
             if (this.HasGroup(token)) {
@@ -372,12 +513,14 @@ class Catalog {
     ; 3.4 핵심: BuildComposeDraft (순수 함수)
     ; --------------------------------------------------------------------------
     ; 한 메뉴 행이 무엇을 만드는가. 물려받는 것은 없다 (DEC-10).
-    ; 행의 to_groups / cc_groups / body_id 를 주소와 파일 이름으로 펼치기만 한다.
+    ; 행의 받는 사람 칸 넷과 body_id 를 주소와 파일 이름으로 펼치기만 한다.
+    ;   To = to_groups 를 펼친 주소 + to_emails,  Cc = cc_groups + cc_emails 에서 To 에 있는 주소를 뺀 것.
     BuildComposeDraft(menuRow) {
         draft := ComposeDraft()
         draft.BodyFileName := ""
         draft.MissingBodyId := ""
         draft.UnknownTokens := []
+        draft.PendingGroups := []
         draft.UsedOverrides := []
         draft.MenuPath := menuRow.Level1 . " > " . menuRow.Level2
 
@@ -385,27 +528,34 @@ class Catalog {
         draft.LevelName := IsObject(lvlObj) ? lvlObj.Name : ""
 
         allUnknown := []
+        allPending := []
         seenUnknown := Map()
         seenUnknown.CaseSense := "Off"
+        seenPending := Map()
+        seenPending.CaseSense := "Off"
+        collect(res) {
+            for u in res.Unknown {
+                if (!seenUnknown.Has(u)) {
+                    seenUnknown[u] := true
+                    allUnknown.Push(u)
+                }
+            }
+            for p in res.Pending {
+                if (!seenPending.Has(p)) {
+                    seenPending[p] := true
+                    allPending.Push(p)
+                }
+            }
+        }
 
-        ; 1. To = 행의 to_groups 를 펼친 것
-        toResult := this.ExpandTokens(menuRow.ToGroups)
+        ; 1. To = 받는 사람 그룹을 펼친 주소 + 받는 사람 주소
+        toResult := this.ExpandRecipients(menuRow.ToGroups, menuRow.ToEmails)
         draft.To := toResult.Emails
-        for u in toResult.Unknown {
-            if (!seenUnknown.Has(u)) {
-                seenUnknown[u] := true
-                allUnknown.Push(u)
-            }
-        }
+        collect(toResult)
 
-        ; 2. RawCc = 행의 cc_groups 를 펼친 것
-        ccResult := this.ExpandTokens(menuRow.CcGroups)
-        for u in ccResult.Unknown {
-            if (!seenUnknown.Has(u)) {
-                seenUnknown[u] := true
-                allUnknown.Push(u)
-            }
-        }
+        ; 2. RawCc = 참조 그룹 + 참조 주소
+        ccResult := this.ExpandRecipients(menuRow.CcGroups, menuRow.CcEmails)
+        collect(ccResult)
 
         ; 3. FinalCc = RawCc - To (대소문자 무시)
         toMap := Map()
@@ -440,6 +590,7 @@ class Catalog {
         }
 
         draft.UnknownTokens := allUnknown
+        draft.PendingGroups := allPending
         return draft
     }
 
@@ -520,29 +671,61 @@ class Catalog {
             res.AddError("menus_current.tsv", ul.Tr("dom.catNoAction"))
         }
 
+        ; [오류 5b] 팝업에 넣을 수 없게 긴 메뉴 이름. 팝업이 실제로 넣는 이름만 본다: 켜진 누름 횟수의 1단은
+        ;   Level1Entries 가 주는 글자(같은 이름 가운데 먼저 나온 철자), 2단은 켜진 실행 줄. 안 나오는 이름으로
+        ;   시작 · 가져오기를 막지 않는다.
+        shownSeq := Map()
+        shownL1 := Map()                        ; 횟수 -> (글자 그대로의 1단 이름)
+        for lvl in this._activeLevels {
+            shownSeq[String(lvl.Seq)] := true
+            names := Map()
+            for name in this.Level1Entries(lvl.Seq)
+                names[name] := true
+            shownL1[String(lvl.Seq)] := names
+        }
+        for mRow in this._activeMenuRows {
+            seqKey := String(mRow.Seq)
+            if !shownSeq.Has(seqKey)
+                continue
+            long := []
+            if (shownL1[seqKey].Has(mRow.Level1) && Catalog.MenuNameTooLong(mRow.Level1)) {
+                shownL1[seqKey].Delete(mRow.Level1)     ; 그 이름이 처음 나온 줄에서 한 번만 말한다
+                long.Push(mRow.Level1)
+            }
+            if (mRow.IsActionable && Catalog.MenuNameTooLong(mRow.Level2))
+                long.Push(mRow.Level2)
+            for name in long
+                res.AddError(this._Loc(mRow, "menus_current.tsv", ul)
+                    , ul.Tr("dom.catNameTooLong", seqKey, Catalog.MenuNameLimit, SubStr(name, 1, 40)))
+        }
+
         ; [오류 6] 같은 level1 안에 같은 level2 가 중복됨
+        ;   ★ "같다" 는 팝업과 같은 규칙 (Catalog.MenuNameSense). 팝업에서 하나로 합쳐지는 두 줄은 중복이다.
+        ;   seq -> 1단 이름 -> 2단 이름 의 지도로 본다 (칸 값을 이어 붙인 키는 Locale 비교에 쓸 수 없다 -
+        ;   길이 · 구분 글자가 Straße 와 STRASSE 를 다르게 만든다).
         seenMenuItems := Map()
-        seenMenuItems.CaseSense := "Off"
         for mRow in this._allMenuRows {
             if (!mRow.IsEnabled || mRow.IsSeparator || mRow.Level2 == "")
                 continue
             ; 같은 이름이 다른 누름 횟수에 또 있는 것은 정상이다. seq 까지 묶어서 본다.
-            menuKey := String(mRow.Seq) . "||" . mRow.Level1 . "||" . mRow.Level2
-            if (seenMenuItems.Has(menuKey)) {
+            if Catalog.MenuSlotTaken(seenMenuItems, mRow)
                 res.AddError(this._Loc(mRow, "menus_current.tsv", ul), ul.Tr("dom.catDupItem", String(mRow.Seq), mRow.Level1, mRow.Level2))
-            } else {
-                seenMenuItems[menuKey] := mRow
-            }
         }
 
-        ; [오류 7] 토큰 유효성 검사 (그룹 또는 이메일 여부)
+        ; [오류 7] 받는 사람 칸의 항목이 그 칸에 맞는가 (ClassifyRecipientToken 의 "bad").
+        ;   그룹 칸의 주소, 주소 칸의 주소 아닌 글자, 쓸 수 없는 그룹 이름. 이름은 맞는데 주소가 없는
+        ;   그룹은 오류가 아니라 "주소가 필요한 그룹" 경고다 (아래 [경고 14c]).
+        ;   ★ 실행되는 전달 줄만 본다 (Catalog.SendsMail). 다른 동작의 줄에 남은 값은 쓰이지 않는다.
         for mRow in this._allMenuRows {
-            if (!mRow.IsEnabled || mRow.IsSeparator)
+            if !Catalog.SendsMail(mRow)
                 continue
-            for t in this._SplitList(mRow.ToGroups)
-                this._ValidateToken(t, mRow, "menus_current.tsv", res, ul)
-            for t in this._SplitList(mRow.CcGroups)
-                this._ValidateToken(t, mRow, "menus_current.tsv", res, ul)
+            for cell in [["groups", mRow.ToGroups, "to_emails", "to_groups"], ["emails", mRow.ToEmails, "to_emails", "to_emails"]
+                , ["groups", mRow.CcGroups, "cc_emails", "cc_groups"], ["emails", mRow.CcEmails, "cc_emails", "cc_emails"]] {
+                for one in this.ClassifyRecipientCell(cell[1], cell[2]) {
+                    if (one.Class = "bad")
+                        this._ReportBadToken(one, cell[3], mRow, res, ul, cell[4])
+                }
+            }
         }
 
         ; [오류 8] body_id 가 "NONE" 이 아니고 bodies_current.tsv 에 없음
@@ -589,10 +772,10 @@ class Catalog {
             if (!rec.IsEnabled)
                 continue
             if (!rec.IsValidEmail) {
-                res.AddError(this._Loc(rec, "emailGroup_current.tsv", ul), ul.Tr("dom.catBadEmail", rec.Email))
+                res.AddError(this._Loc(rec, "emailGroup_current.tsv", ul), ul.Tr("dom.catBadEmail", ModelUtil.ShowHidden(rec.Email)))
             }
             if (rec.GroupId != "" && rec.Email != "") {
-                pairKey := rec.GroupId . "||" . rec.Email
+                pairKey := ModelUtil.KeyOf(rec.GroupId, rec.Email)
                 if (seenGroupEmailPairs.Has(pairKey)) {
                     res.AddError(this._Loc(rec, "emailGroup_current.tsv", ul), ul.Tr("dom.catDupEmail", rec.GroupId, rec.Email))
                 } else {
@@ -603,13 +786,21 @@ class Catalog {
 
         ; [오류 12] 전달 행의 받는 사람이 비어 있는가.
         ;   전달이 아닌 행(상용구 삽입·URL 열기)은 수신자를 쓰지 않으므로 보지 않는다.
+        ;   "비었다" = 받는 사람 그룹 · 주소 칸에 쓸 수 있는 항목(그룹 · 주소 · 주소 필요 그룹)이 0개.
+        ;   ★ 주소 필요 그룹만 있어 펼치면 0명인 줄은 오류가 아니다 - [경고 14c] 가 알리고, 전달할 때 막힌다.
         for mRow in this._allMenuRows {
-            if (!mRow.IsEnabled || !mRow.IsActionable)
+            if !Catalog.SendsMail(mRow)
                 continue
-            if (!mRow.IsForward)
-                continue
-            draft := this.BuildComposeDraft(mRow)
-            if (draft.To.Length = 0) {
+            usable := 0
+            for one in this.ClassifyRecipientCell("groups", mRow.ToGroups) {
+                if (one.Class != "bad")
+                    usable++
+            }
+            for one in this.ClassifyRecipientCell("emails", mRow.ToEmails) {
+                if (one.Class != "bad")
+                    usable++
+            }
+            if (usable = 0) {
                 res.AddError(this._Loc(mRow, "menus_current.tsv", ul),
                     ul.Tr("dom.catNoTo", mRow.Level1, mRow.Level2, String(mRow.Seq)))
             }
@@ -668,9 +859,9 @@ class Catalog {
         for mRow in this._allMenuRows {
             if (!mRow.IsEnabled || mRow.IsSeparator)
                 continue
-            for t in this._SplitList(mRow.ToGroups)
+            for t in ModelUtil.SplitTokens(mRow.ToGroups)
                 usedGroupMap[t] := true
-            for t in this._SplitList(mRow.CcGroups)
+            for t in ModelUtil.SplitTokens(mRow.CcGroups)
                 usedGroupMap[t] := true
         }
 
@@ -683,7 +874,7 @@ class Catalog {
         ; [경고 14b] 예시 주소가 남아 있다. 처음 설치한 설정(시드)은 @corp.example 같은 예약된 예시
         ;   도메인을 쓴다 - 그대로 전달하면 아무에게도 가지 않는다. 막지는 않는다(시험할 때 쓴다).
         ;   위치는 주소가 있는 표다 - 수신자 그룹이면 emailGroup, 메뉴 행에 바로 적었으면 menus, 둘 다면 둘 다.
-        examples := Catalog.ExampleAddresses(this._allRecipients, this._allMenuRows, this._SplitList.Bind(this))
+        examples := Catalog.ExampleAddresses(this._allRecipients, this._allMenuRows, ModelUtil.SplitTokens.Bind(ModelUtil))
         if (examples.Length > 0) {
             shown := ""
             files := Map()
@@ -701,6 +892,44 @@ class Catalog {
                     where .= (where = "" ? "" : ", ") . f
             }
             res.AddWarning(where, ul.Tr("dom.catExampleAddr", examples.Length, shown))
+        }
+
+        ; [경고 14c] 주소가 필요한 그룹. 막지 않는다 (메뉴를 먼저 짜고 주소는 나중에 넣는 흐름).
+        ;   그 그룹을 쓰는 줄은 주소를 넣을 때까지 전달되지 않는다 (ComposeAdapter 가 막는다).
+        ;   ★ 이름이 이미 있는 그룹과 비슷하면 오타일 수 있으므로 함께 알린다 - 전에는 오류였다.
+        pendingList := this.PendingGroups()
+        res.PendingGroups := pendingList.Length
+        if (pendingList.Length > 0) {
+            shown := ""
+            for one in pendingList {
+                item := ul.Tr("dom.catPendingItem", one.GroupId, one.Uses)
+                guess := this.SuggestGroup(one.GroupId)
+                if (guess != "")
+                    item .= ul.Tr("dom.catSuggest", guess)
+                shown .= (shown = "" ? "" : ", ") . item
+            }
+            res.AddWarning("menus_current.tsv", ul.Tr("dom.catPendingGroups", pendingList.Length, shown))
+        }
+
+        ; [경고 14d] 그룹 이름이 주소 모양이다. 손으로 고친 표에만 있을 수 있다 (가져오기는 새 이름을 막는다).
+        ;   그룹으로 쓰이므로 받는 사람은 맞지만, 이름만 보고는 주소인지 그룹인지 알 수 없다.
+        for gId in this._activeGroupIds {
+            if ModelUtil.IsBareEmail(gId)
+                res.AddWarning("emailGroup_current.tsv", ul.Tr("dom.catGroupLooksEmail", gId))
+        }
+
+        ; [경고 14e] 보이지 않는 글자가 든 그룹 이름 · 주소. 1.5.0 까지 막지 않았으므로 쓰던 설정에 있을 수 있다 -
+        ;   오류로 하면 새 판에서 설정이 통째로 열리지 않는다. 새로 들어오는 것은 가져오기가 막는다 (CandidateCheck).
+        hiddenNames := this._HiddenNames()
+        if (hiddenNames.List.Length > 0) {
+            shown := ""
+            for i, one in hiddenNames.List {
+                if (i <= 3)
+                    shown .= (shown = "" ? "" : ", ") . ModelUtil.ShowHidden(one)
+            }
+            if (hiddenNames.List.Length > 3)
+                shown .= ", ..."
+            res.AddWarning(hiddenNames.Where, ul.Tr("dom.catHiddenNames", hiddenNames.List.Length, shown))
         }
 
         ; [경고 15] 참조되지 않는 본문 존재 여부
@@ -722,26 +951,31 @@ class Catalog {
         }
 
         ; [경고 16] 비활성 행만 있는 level1 그룹 여부
-        l1Map := Map()
-        l1Map.CaseSense := "Off"
+        ;   메뉴는 누름 횟수마다 따로 있으므로 단계별로, 이름은 팝업에서 한 묶음인 것을 한 묶음으로 센다.
+        l1BySeq := Map()
         for mRow in this._allMenuRows {
             if (mRow.Level1 == "" || mRow.IsGroupSeparator)
                 continue
+            seq := String(mRow.Seq)
+            if !l1BySeq.Has(seq)
+                l1BySeq[seq] := Catalog.MenuNameMap()
+            l1Map := l1BySeq[seq]
             if (!l1Map.Has(mRow.Level1))
                 l1Map[mRow.Level1] := []
             l1Map[mRow.Level1].Push(mRow)
         }
 
-        for l1Name, rowList in l1Map {
-            hasActiveRow := false
-            for r in rowList {
-                if (r.IsEnabled) {
-                    hasActiveRow := true
-                    break
+        for seq, l1Map in l1BySeq {
+            for l1Name, rowList in l1Map {
+                hasActiveRow := false
+                for r in rowList {
+                    if (r.IsEnabled) {
+                        hasActiveRow := true
+                        break
+                    }
                 }
-            }
-            if (!hasActiveRow) {
-                res.AddWarning("menus_current.tsv", ul.Tr("dom.catDisabledL1", l1Name))
+                if (!hasActiveRow)
+                    res.AddWarning("menus_current.tsv", ul.Tr("dom.catDisabledL1", ul.Tr("dom.descPress", seq) . " · " . l1Name))
             }
         }
 
@@ -816,38 +1050,70 @@ class Catalog {
     ; 비공개 도우미 메서드
     ; --------------------------------------------------------------------------
 
-    ; 셀 토큰 분리: 세미콜론과 콤마 기준 분리, Trim, 빈 토큰 제거
-    _SplitList(cell) {
-        tokens := []
-        if (cell == "")
-            return tokens
-        delimList := [Chr(59), ","]
-        rawItems := StrSplit(cell, delimList)
-        for item in rawItems {
-            norm := ModelUtil.NormalizeToken(item)
-            if (norm != "")
-                tokens.Push(norm)
+    ; 칸에 맞지 않는 항목 하나를 오류로 적는다. emailCol: 같은 줄의 주소 칸 이름 (to_emails · cc_emails).
+    ; cellCol: 그 항목이 적힌 칸 이름 (to_groups · to_emails · cc_groups · cc_emails).
+    ; 켜진 그룹 줄의 이름 · 주소와, 실행되는 전달 줄의 주소 칸에서 보이지 않는 글자가 든 것 (같은 것은 한 번).
+    _HiddenNames() {
+        list := [], seen := Map(), inGroups := false, inMenus := false
+        seen.CaseSense := "Off"
+        add(text) {
+            t := Trim(String(text))
+            if !ModelUtil.HasHidden(t)
+                return false
+            if !seen.Has(t) {
+                seen[t] := true
+                list.Push(t)
+            }
+            return true
         }
-        return tokens
+        for r in this._allRecipients {
+            if !r.IsEnabled
+                continue
+            if add(r.GroupId)
+                inGroups := true
+            if add(r.Email)
+                inGroups := true
+        }
+        for m in this._allMenuRows {
+            if !Catalog.SendsMail(m)
+                continue
+            for t in ModelUtil.SplitTokens(m.ToEmails . ";" . m.CcEmails) {
+                if (ModelUtil.IsBareEmail(t) && add(t))      ; 주소 모양이 아니면 [오류 7] 이 이미 알린다
+                    inMenus := true
+            }
+        }
+        where := inGroups ? "emailGroup_current.tsv" : ""
+        if inMenus
+            where .= (where = "" ? "" : ", ") . "menus_current.tsv"
+        return { List: list, Where: where }
     }
 
-    ; 토큰 단일 검증 및 오타 추천 바인딩
-    _ValidateToken(token, sourceObj, fallbackFile, res, ul := "") {
-        if (token == "")
-            return
-        if (this.HasGroup(token) || ModelUtil.IsBareEmail(token))
-            return
+    _ReportBadToken(one, emailCol, sourceObj, res, ul := "", cellCol := "") {
         if !IsObject(ul)
             ul := Lang("ko")
-
-        suggestion := this.SuggestGroup(token)
-        msg := ul.Tr("dom.catUnknownToken", token)
+        loc := this._Loc(sourceObj, "menus_current.tsv", ul)
+        shown := ModelUtil.ShowHidden(one.Token)
+        hidden := ModelUtil.HasHidden(one.Token) ? ul.Tr("dom.catHiddenChar") : ""
+        if (one.Reason = "emailInGroupCell") {
+            res.AddError(loc, ul.Tr("dom.catEmailInGroupCell", shown, emailCol, cellCol) . hidden)
+            return
+        }
+        if (one.Reason = "badAddressInGroupCell") {
+            res.AddError(loc, ul.Tr("dom.catBadAddrInGroupCell", shown, emailCol, cellCol) . hidden)
+            return
+        }
+        if (one.Reason = "notAnEmail") {
+            res.AddError(loc, ul.Tr("dom.catNotEmail", shown, emailCol) . hidden)
+            return
+        }
+        suggestion := this.SuggestGroup(one.Token)
+        msg := ul.Tr("dom.catUnknownToken", shown, cellCol) . (hidden != "" ? " -" . hidden : "")
         hintMsg := ""
         if (suggestion != "") {
             msg .= ul.Tr("dom.catSuggest", suggestion)
             hintMsg := ul.Tr("dom.catSuggestHint", suggestion)
         }
-        res.AddError(this._Loc(sourceObj, fallbackFile, ul), msg, hintMsg)
+        res.AddError(loc, msg, hintMsg)
     }
 
     ; 예약된 예시 도메인인가 (RFC 2606 / 6761): example · example.com/net/org 와 그 아래,
@@ -896,11 +1162,19 @@ class Catalog {
                 add(addr, "emailGroup_current.tsv")
         }
         for m in menuRows {
-            if (!m.IsEnabled || m.IsSeparator)
+            ; ★ 실행되는 전달 줄만 - 다른 동작의 줄에 남은 받는 사람 값은 메일에 쓰이지 않는다 (2묶음 솔 2라운드)
+            if !Catalog.SendsMail(m)
                 continue
+            ; 받는 사람 칸 넷 모두 - 주소 칸(to_emails · cc_emails)이 주된 자리이고, 그룹 칸에 잘못 적은 주소도 센다.
+            ; ★ 그룹 이름과 같으면 건너뛰는 것은 **그룹 칸**만이다. 주소 칸의 글자는 그룹 이름과 같아도
+            ;   펼치지 않고 그대로 받는 사람이 된다 (ExpandRecipients).
             for t in splitter.Call(m.ToGroups . ";" . m.CcGroups) {
                 if groupIds.Has(t)
                     continue
+                if (InStr(t, "@") && Catalog.IsExampleAddress(t))
+                    add(t, "menus_current.tsv")
+            }
+            for t in splitter.Call(m.ToEmails . ";" . m.CcEmails) {
                 if (InStr(t, "@") && Catalog.IsExampleAddress(t))
                     add(t, "menus_current.tsv")
             }

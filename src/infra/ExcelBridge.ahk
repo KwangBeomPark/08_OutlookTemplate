@@ -38,8 +38,15 @@
 ; 열을 통째로 '텍스트' 서식으로 박으면 UsedRange 가 시트 끝(1,048,576행)까지
 ; 늘어난다. 그걸 그대로 읽으면 수백만 칸을 받게 된다.
 ;
-; 그래서 **자료가 실제로 있는 끝**을 찾는다. `Cells(끝, c).End(xlUp)` 은 서식과
-; 무관하게 값이 있는 마지막 행을 준다. 머리글의 마지막 열도 같은 식으로 찾는다.
+; 그래서 **자료가 실제로 있는 끝**을 찾는다. 시트 함수 `COUNTA` 로 "여기서부터
+; 끝까지 값이 몇 칸인가" 를 물으며 이분 찾기를 한다 (행이든 열이든 20번 안팎).
+;
+; ★★ `End(xlUp)` · `End(xlToLeft)` 는 쓰지 않는다. **숨긴 줄 · 숨긴 열을 건너뛴다.**
+;    실제 엑셀 16 에서 잰 것: 자동 필터로 6–10행을 숨겨 저장한 파일은 End(xlUp) = 5,
+;    3열을 숨긴 파일은 머리글 끝 End(xlToLeft) = 2. 그대로 읽으면 숨은 줄 · 열이
+;    **지워진 것**으로 올라간다. `Range.Find` 도 필터로 숨은 줄을 찾지 못했다
+;    (LookIn 을 수식으로 줘도 5). 숨김을 푸는 길은 보호된 시트에서 막힌다.
+;    `COUNTA` 는 숨김 · 필터 · 보호와 무관하게 값을 센다 (세 경우 모두 실제로 확인).
 ;
 ; ★★ 그리고 범위는 **언제나 A1 에서 시작한다.** UsedRange 의 왼쪽 위에서 시작하면
 ;    안 된다 - 누가 1행을 지우면 UsedRange 가 2행부터 시작하고, 그러면 **자료 첫
@@ -49,8 +56,6 @@
 ; ==============================================================================
 
 class ExcelBridge {
-    static XlUp := -4162
-    static XlToLeft := -4159
     static XlOpenXMLWorkbook := 51       ; .xlsx (매크로 없는 통합문서)
     static XlValidateList := 3
     static XlValidAlertStop := 1
@@ -570,8 +575,13 @@ class ExcelBridge {
     ; 시트 하나를 레코드로. 1행이 머리글이고, A1 에서 시작한다.
     _RecordsFrom(sheet, sheetName) {
         lastCol := this._LastHeaderColumn(sheet)
+        if (lastCol > 0)
+            lastCol := this._LastNamedColumn(sheet, sheetName, lastCol)
         if (lastCol = 0)
             return [[]]                         ; 머리글이 비었다. 위 계층이 막는다
+        if (lastCol > ExcelBridge.MaxCols) {
+            throw I18n.Err("wb.tooManyCols", lastCol, ExcelBridge.MaxCols)
+        }
         lastRow := this._LastDataRow(sheet, lastCol)
         if (lastRow < 1)
             lastRow := 1
@@ -610,11 +620,7 @@ class ExcelBridge {
         ;
         ; ★ 이 검사는 읽기 try **밖**에 둔다. 안에 두면 "시트를 읽지 못했습니다:
         ;   시트에 수식이 있습니다" 처럼 두 겹으로 싸여 읽기 나빠진다.
-        hasFormula := false
-        try hasFormula := rng.HasFormula
-        if (hasFormula != false && hasFormula != 0) {
-            throw I18n.Err("wb.hasFormula", sheetName)
-        }
+        this._RefuseFormulas(rng, sheetName)
 
         ; ★ 한 번에 읽는다. 칸마다 COM 을 부르면 5,000행이면 수만 번이 된다.
         values := ""
@@ -623,7 +629,7 @@ class ExcelBridge {
         } catch as err {
             throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
         }
-        return this._Grid(values, lastRow, lastCol)
+        return this._Grid(values, lastRow, lastCol, sheetName)
     }
 
     ; 머리글 행의 마지막 열. 서식과 무관하게 **값이 있는** 마지막 칸이다.
@@ -645,111 +651,177 @@ class ExcelBridge {
         return 1048576
     }
 
-    ; ★★ 찾기는 **시트의 실제 끝**에서 시작한다. 상한(MaxCols)에서 시작하면 안 된다.
+    ; ★★ 찾기는 **시트의 실제 끝**까지 본다. 상한(MaxCols · MaxRows)까지만 보면 안 된다.
     ;
-    ;    End(xlToLeft) 는 거기서 **왼쪽으로** 미끄러지므로, 256열에서 시작하면
-    ;    300열에 있는 머리글이 **아예 보이지 않는다.** 그러면 그 열이 없는 채로
-    ;    후보가 만들어지고, 발행은 그 잘린 것을 충실히 기록한다 - 스냅샷도 복구도
-    ;    막지 못하는 자료 손실이다. 행도 같다 (100,002행의 값).
+    ;    상한까지만 보면 300열에 있는 머리글, 100,002행의 값이 **아예 보이지 않는다.**
+    ;    그러면 그 열 · 줄이 없는 채로 후보가 만들어지고, 발행은 그 잘린 것을 충실히
+    ;    기록한다 - 스냅샷도 복구도 막지 못하는 자료 손실이다.
     ;
     ;    그리고 상한을 넘으면 **조용히 자르지 않고 거절한다.** 전에는 Min() 으로
     ;    깎았는데, 깎는 것이 바로 그 손실이다.
+    ;
+    ; ★★ 숨긴 열도 센다 (머리글 끝을 End(xlToLeft) 로 찾던 때는 숨긴 열을 건너뛰었다).
+    ; ★ COUNTA 는 공백 한 칸 · 길이 0 글자도 값으로 센다. 그래서 이것은 "무언가 있는 끝" 이고,
+    ;   진짜 머리글 끝은 _LastNamedColumn 이 글자로 정한다.
     _LastHeaderColumn(sheet) {
-        try {
-            cell := sheet.Cells.Item(1, ExcelBridge.SheetColumnCount(sheet))
-                .End(ExcelBridge.XlToLeft)
-            col := Integer(cell.Column)
-        } catch {
-            return 0
-        }
-        if (col < 1)
-            return 0
-        ; End 는 빈 행에서도 1 을 준다. A1 이 정말 비었으면 0 이다.
-        if (col = 1) {
-            try {
-                if (String(sheet.Cells.Item(1, 1).Value2) = "")
-                    return 0
-            }
-        }
-        if (col > ExcelBridge.MaxCols) {
-            throw I18n.Err("wb.tooManyCols", col, ExcelBridge.MaxCols)
-        }
-        return col
+        n := ExcelBridge.SheetColumnCount(sheet)
+        return ExcelBridge._LastIndex(n, (k) => this._CountA(sheet, 1, k, 1, n))
     }
 
-    ; 자료가 있는 마지막 행. 머리글이 있는 열들을 다 보고 가장 아래를 택한다.
-    ; ★ 한 열만 보면 안 된다 - 그 열만 비어 있는 줄이 있으면 뒤가 잘린다.
-    ; 머리글 범위 **밖**에서 값이 있는 첫 열. 없으면 0.
+    ; ★★ 머리글 끝은 **글자가 있는** 마지막 칸이다 - CsvStore.TableFromRecords 와 같은 기준
+    ;    (앞뒤 공백 · 탭 · 줄바꿈을 빼고 비어 있지 않은 칸).
+    ;    COUNTA 의 끝을 그대로 쓰면, 숨긴 C1 에 공백 한 칸이 있을 때 C 를 머리글로 읽고 C 열 검사를
+    ;    건너뛴다. CsvStore 는 C 를 머리글로 치지 않으므로, C5 에만 있는 값은 그 줄째로 버려진다
+    ;    (이름 붙은 칸이 다 비어 빈 줄이 된다) - 경고 없이. 기준을 하나로 맞춰 그 길을 닫는다.
     ;
-    ; ★ UsedRange 의 오른쪽 끝까지만 본다 (서식 때문에 부풀 수 있지만 상한이 되어
-    ;   준다). 그 안에서 **2행 이후에 값이 있는** 열을 찾는다 - 1행은 머리글이고,
-    ;   머리글이 있으면 애초에 범위 안이다.
-    _UnnamedDataColumn(sheet, lastCol) {
-        edge := 0
+    ; ★ 잘라 내기 **전에** 그 범위의 수식을 본다. 머리글 끝 바로 오른쪽의 `=""` 처럼 COUNTA 는 세지만
+    ;   글자는 없는 수식 칸이, 잘려 나간 뒤에는 수식 검사 범위 밖이 되기 때문이다.
+    _LastNamedColumn(sheet, sheetName, upTo) {
+        values := ""
+        rng := ""
         try {
-            edge := Integer(sheet.UsedRange.Column) + Integer(sheet.UsedRange.Columns.Count) - 1
+            rng := sheet.Range(sheet.Cells.Item(1, 1), sheet.Cells.Item(1, upTo))
+        } catch as err {
+            throw I18n.Err("wb.rangeFailed", sheetName, err.Message)
         }
-        if (edge <= lastCol)
-            return 0
-        if (edge > ExcelBridge.MaxCols)
-            edge := ExcelBridge.MaxCols
-
-        bottom := ExcelBridge.SheetRowCount(sheet)
-        c := lastCol + 1
-        while (c <= edge) {
-            try {
-                if (Integer(sheet.Cells.Item(bottom, c).End(ExcelBridge.XlUp).Row) > 1)
-                    return c
-            }
-            c++
+        this._RefuseFormulas(rng, sheetName)
+        try {
+            values := rng.Value2
+        } catch as err {
+            throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
+        }
+        c := upTo
+        while (c >= 1) {
+            if (this._Cell(this._At(values, 1, c, upTo = 1, sheetName)) != "")
+                return c
+            c--
         }
         return 0
     }
 
-    ; ★ 여기도 **시트의 실제 끝**에서 올라온다. MaxRows+1 에서 시작하면 그보다
-    ;   아래에 있는 값이 안 보이고, 잘린 후보가 발행된다.
+    ; 머리글 범위 **밖**에서 2행 이후에 값이 있는 첫 열. 없으면 0.
+    ; 1행은 머리글이고, 머리글이 있으면 애초에 범위 안이다.
+    ;
+    ; ★ 시트의 실제 끝까지 본다 (전에는 UsedRange 와 MaxCols 에서 멈췄다).
+    ; ★ 숨긴 열 · 숨긴 줄의 값도 센다.
+    _UnnamedDataColumn(sheet, lastCol) {
+        n := ExcelBridge.SheetColumnCount(sheet)
+        rows := ExcelBridge.SheetRowCount(sheet)
+        if (lastCol >= n || rows < 2)
+            return 0
+        first := lastCol + 1
+        return ExcelBridge._FirstIndex(first, n
+            , (k) => this._CountA(sheet, 2, first, rows, k))
+    }
+
+    ; 자료가 있는 마지막 행. 머리글이 있는 열 **전부**를 함께 센다.
+    ; ★ 한 열만 보면 안 된다 - 그 열만 비어 있는 줄이 있으면 뒤가 잘린다.
+    ; ★★ 숨긴 줄 · 필터로 숨은 줄 · 접은 그룹의 줄도 센다. End(xlUp) 로 찾던 때는
+    ;    필터로 숨긴 아래 줄을 건너뛰어, [읽어오기] 가 그 줄들을 **지운 것**으로 잡았다.
     _LastDataRow(sheet, lastCol) {
-        edge := ExcelBridge.SheetRowCount(sheet)
-        best := 1
-        c := 1
-        while (c <= lastCol) {
-            try {
-                cell := sheet.Cells.Item(edge, c).End(ExcelBridge.XlUp)
-                r := Integer(cell.Row)
-                if (r > best)
-                    best := r
-            }
-            c++
+        rows := ExcelBridge.SheetRowCount(sheet)
+        r := ExcelBridge._LastIndex(rows, (k) => this._CountA(sheet, k, 1, rows, lastCol))
+        return (r < 1) ? 1 : r
+    }
+
+    ; 사각형 (r1, c1)-(r2, c2) 안에 값이 있는 칸 수. 숨김 · 필터 · 시트 보호와 무관하다.
+    ; ★ 못 세면 **거절한다.** 못 센 것을 0 으로 치면 그 뒤가 조용히 잘린다.
+    _CountA(sheet, r1, c1, r2, c2) {
+        try {
+            rng := sheet.Range(sheet.Cells.Item(r1, c1), sheet.Cells.Item(r2, c2))
+            return Integer(sheet.Application.WorksheetFunction.CountA(rng))
+        } catch as err {
+            name := ""
+            try name := String(sheet.Name)
+            throw I18n.Err("wb.rangeFailed", name, err.Message)
         }
-        return best
+    }
+
+    ; 1..hi 에서 값이 있는 마지막 자리. 없으면 0.
+    ; countFrom(k) = k 번째 자리부터 hi 까지의 값 개수 (k 가 커질수록 줄어든다).
+    static _LastIndex(hi, countFrom) {
+        if (hi < 1 || countFrom(1) = 0)
+            return 0
+        lo := 1
+        while (lo < hi) {
+            mid := (lo + hi + 1) // 2
+            if (countFrom(mid) > 0)
+                lo := mid
+            else
+                hi := mid - 1
+        }
+        return lo
+    }
+
+    ; lo..hi 에서 값이 있는 첫 자리. 없으면 0.
+    ; countTo(k) = lo 부터 k 번째 자리까지의 값 개수 (k 가 커질수록 늘어난다).
+    static _FirstIndex(lo, hi, countTo) {
+        if (lo > hi || countTo(hi) = 0)
+            return 0
+        while (lo < hi) {
+            mid := (lo + hi) // 2
+            if (countTo(mid) > 0)
+                hi := mid
+            else
+                lo := mid + 1
+        }
+        return lo
     }
 
     ; COM 의 2차원 값 덩어리(또는 가짜의 중첩 배열, 또는 한 칸이면 값 하나)를
     ; 레코드 배열로 바꾼다. 모든 칸은 **글자**로 다듬는다.
-    _Grid(values, lastRow, lastCol) {
+    _Grid(values, lastRow, lastCol, sheetName := "") {
         out := []
-        if (lastRow = 1 && lastCol = 1) {
-            out.Push([this._Cell(values)])
-            return out
-        }
+        single := (lastRow = 1 && lastCol = 1)
         r := 1
         while (r <= lastRow) {
             row := []
             c := 1
             while (c <= lastCol) {
-                raw := ""
-                try raw := values[r, c]
-                catch {
-                    ; 가짜는 중첩 배열을 줄 수 있다
-                    try raw := values[r][c]
-                }
-                row.Push(this._Cell(raw))
+                row.Push(this._Cell(this._At(values, r, c, single, sheetName)))
                 c++
             }
             out.Push(row)
             r++
         }
         return out
+    }
+
+    ; 범위에 수식이 하나라도 있으면 거절한다.
+    ; ★ `HasFormula` 는 전부 수식이면 참, 하나도 없으면 거짓, **섞여 있으면 빈 값**을 준다.
+    ;   그래서 "거짓이 아니면 수식이 있다" 로 본다.
+    ; ★★ 묻기가 **실패하면 거절한다.** 전에는 실패를 삼키고 "수식 없음" 으로 쳐서, 값 읽기만 되면
+    ;    수식으로 계산된 주소가 고정값으로 들어갈 수 있었다.
+    _RefuseFormulas(rng, sheetName) {
+        hasFormula := false
+        try {
+            hasFormula := rng.HasFormula
+        } catch as err {
+            throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
+        }
+        if (hasFormula != false && hasFormula != 0) {
+            throw I18n.Err("wb.hasFormula", sheetName)
+        }
+    }
+
+    ; 값 덩어리의 (r, c) 칸.
+    ;   진짜 엑셀: 2차원 SafeArray(ComObjArray) - values[r, c]. 한 칸 범위면 값 하나.
+    ;   시험의 가짜: 중첩 배열 - values[r][c].
+    ; ★★ 못 읽으면 **거절한다.** 전에는 두 방법이 다 실패하면 빈 칸으로 넘겨서, 주소가 있던 칸이
+    ;    조용히 비고 그 주소를 지운 후보가 만들어질 수 있었다.
+    _At(values, r, c, single, sheetName) {
+        try {
+            if (values is ComObjArray)
+                return values[r, c]
+            if (values is Array)
+                return values[r][c]
+        } catch as err {
+            throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
+        }
+        if (single && !IsObject(values))
+            return values
+        throw I18n.Err("wb.readSheetFailed", sheetName
+            , "R" . r . "C" . c . " (" . Type(values) . ")")
     }
 
     ; ★ 칸 하나를 글자로.

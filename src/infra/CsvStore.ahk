@@ -608,18 +608,7 @@ class CsvStore {
     ; 6. 셀 안 목록
     ; ==========================================================================
 
-    static SplitList(cell) {
-        out := []
-        if (Trim(cell) = "")
-            return out
-        ; ';' 가 표준이지만 손으로 ',' 를 쓴 경우도 받아준다.
-        for part in StrSplit(cell, [";", ","]) {
-            t := Trim(part, " `t`r`n")
-            if (t != "")
-                out.Push(t)
-        }
-        return out
-    }
+    ; ★ 나누기는 여기 두지 않는다 - 규칙은 `ModelUtil.SplitTokens` 하나다 (도메인 규칙이다).
 
     static JoinList(items) {
         out := ""

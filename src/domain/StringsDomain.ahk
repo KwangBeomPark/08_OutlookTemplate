@@ -19,7 +19,7 @@ class StringsDomain {
 
     static _All() {
         out := []
-        for part in [StringsDomain.PartDiff, StringsDomain.PartCatalog, StringsDomain.PartInfra] {
+        for part in [StringsDomain.PartDiff, StringsDomain.PartCatalog, StringsDomain.PartRecipients, StringsDomain.PartInfra] {
             for row in part
                 out.Push(row)
         }
@@ -32,8 +32,10 @@ class StringsDomain {
         ["dom.colLevelName", "단계 이름", "Level name", "Nazwa poziomu"],
         ["dom.colLevel1", "1단 메뉴", "Level 1 menu", "Menu poziomu 1"],
         ["dom.colLevel2", "2단 메뉴", "Level 2 menu", "Menu poziomu 2"],
-        ["dom.colToGroups", "받는 사람", "To", "Do"],
-        ["dom.colCcGroups", "참조", "Cc", "DW"],
+        ["dom.colToGroups", "받는 사람 그룹", "To groups", "Grupy Do"],
+        ["dom.colToEmails", "받는 사람 주소", "To addresses", "Adresy Do"],
+        ["dom.colCcGroups", "참조 그룹", "Cc groups", "Grupy DW"],
+        ["dom.colCcEmails", "참조 주소", "Cc addresses", "Adresy DW"],
         ["dom.colBodyId", "본문", "Body", "Treść"],
         ["dom.colAction", "동작", "Action", "Akcja"],
         ["dom.colTarget", "대상", "Target", "Cel"],
@@ -65,7 +67,7 @@ class StringsDomain {
         ["dom.flagEmail", "이메일 형식이 아닙니다: {1} / {2}", "Not an email address: {1} / {2}", "To nie jest adres e-mail: {1} / {2}"],
         ["dom.flagExcelPrefix", "엑셀이 앞에 기호를 붙인 것 같습니다: {1}", "Excel seems to have added a symbol in front: {1}", "Excel chyba dodał znak na początku: {1}"],
         ["dom.flagFwdNoTo", "전달 줄인데 받는 사람이 비었습니다: {1}", "A forward row has no recipient: {1}", "Wiersz przekazania nie ma odbiorcy: {1}"],
-        ["dom.flagNoFwdTo", "메일을 만들지 않는 줄에 받는 사람이 적혀 있습니다: {1}", "A row that creates no mail has a recipient: {1}", "Wiersz nietworzący wiadomości ma odbiorcę: {1}"],
+        ["dom.flagNoFwdTo", "메일을 만들지 않는 줄에 받는 사람이나 참조가 적혀 있습니다: {1}", "A row that creates no mail has a recipient or Cc: {1}", "Wiersz nietworzący wiadomości ma odbiorcę lub DW: {1}"],
         ["dom.flagSeq", "누름 횟수가 숫자가 아닙니다: {1}", "The press count is not a number: {1}", "Liczba naciśnięć nie jest liczbą: {1}"],
         ["dom.flagFileEmpty", "파일 이름이 비었는데 본문 ID 로 이름을 만들 수 없습니다: {1}", "The file name is empty and cannot be built from the body ID: {1}", "Nazwa pliku jest pusta i nie można jej utworzyć z ID treści: {1}"],
         ["dom.flagFileOutside", "bodies 폴더 밖을 가리키는 파일 이름입니다: {1}", "The file name points outside the bodies folder: {1}", "Nazwa pliku wskazuje poza folder bodies: {1}"],
@@ -76,6 +78,46 @@ class StringsDomain {
         ["dom.tidyDataAttrs", "data- 속성 {1}개", "{1} data- attributes", "atrybuty data-: {1}"],
         ["dom.tidyStyles", "메일에 쓰이지 않는 스타일 {1}개", "{1} styles that mail does not use", "style nieużywane w poczcie: {1}"],
         ["dom.tidyTags", "메타 · 스크립트 태그 {1}개", "{1} meta / script tags", "znaczniki meta / script: {1}"]
+    ]
+
+    ; --- 받는 사람 칸 넷 (1.5.1): 칸 판정 · 주소 필요 그룹 · 옛 표 옮기기 · 받는 사람 변화 ---
+    static PartRecipients := [
+        ["dom.catEmailInGroupCell", "그룹 칸({3})의 '{1}' 은 주소입니다 - 주소는 같은 줄의 주소 칸({2})에 적으세요.", "'{1}' in the group cell ({3}) is an address - put addresses in the address cell ({2}) of the same row.", "'{1}' w komórce grupy ({3}) to adres - wpisz adresy w komórce adresów ({2}) tego samego wiersza."],
+        ["dom.catBadAddrInGroupCell", "그룹 칸({3})의 '{1}' 은 그룹 이름도 온전한 주소도 아닙니다 - 주소라면 온전한 주소로 고치세요. 표에 {2} 열이 있으면 같은 줄의 그 칸에, 없으면 이 칸에 그대로 적습니다.", "'{1}' in the group cell ({3}) is neither a group name nor a complete address - if it is an address, complete it. If the table has a {2} column, put it in that cell of the same row; if not, keep it in this cell.", "'{1}' w komórce grupy ({3}) nie jest ani nazwą grupy, ani pełnym adresem - jeśli to adres, uzupełnij go. Jeśli tabela ma kolumnę {2}, wpisz go w tej komórce tego samego wiersza; jeśli nie, zostaw go w tej komórce."],
+        ["dom.catHiddenChar", " 줄바꿈이나 눈에 보이지 않는 글자(⏎ · [U+200B] 같은 꼴로 표시)가 들어 있습니다 - 그 칸을 지우고 다시 적으세요. 여러 값은 세미콜론(;)으로 나눕니다.", " It contains a line break or an invisible character (shown as ⏎ or as a code such as [U+200B]) - clear the cell and type it again. Separate several values with a semicolon (;).", " Zawiera podział wiersza lub niewidoczny znak (pokazany jako ⏎ lub kod, np. [U+200B]) - wyczyść komórkę i wpisz wartość ponownie. Kilka wartości rozdziel średnikiem (;)."],
+        ["dom.catNotEmail", "주소 칸({2})의 '{1}' 은 주소 모양이 아닙니다.", "'{1}' in the address cell ({2}) is not an email address.", "'{1}' w komórce adresów ({2}) nie jest adresem e-mail."],
+        ["dom.catPendingItem", "{1} (메뉴 {2}줄)", "{1} ({2} menu rows)", "{1} (wiersze menu: {2})"],
+        ["dom.catPendingGroups", "주소가 필요한 그룹이 {1}개 있습니다: {2}. 이 그룹을 쓰는 메뉴는 수신자 그룹(emailGroup)에 주소를 넣을 때까지 전달되지 않습니다.", "{1} group(s) need addresses: {2}. Menus that use them will not forward until you add addresses to the recipient groups (emailGroup).", "Grupy wymagające adresów ({1}): {2}. Menu, które ich używają, nie przekażą wiadomości, dopóki nie dodasz adresów w grupach odbiorców (emailGroup)."],
+        ["dom.catGroupLooksEmail", "그룹 이름이 주소 모양입니다: {1} - 그룹으로 쓰이지만 이름만 보고는 주소와 구별할 수 없습니다. 이름을 바꾸는 것이 좋습니다.", "A group name looks like an address: {1} - it works as a group, but the name cannot be told apart from an address. Renaming it is recommended.", "Nazwa grupy wygląda jak adres: {1} - działa jako grupa, ale po nazwie nie da się jej odróżnić od adresu. Zalecana zmiana nazwy."],
+        ["dom.arPendingGroup", "주소가 아직 없는 그룹입니다: {1}", "This group has no address yet: {1}", "Ta grupa nie ma jeszcze adresu: {1}"],
+        ["dom.arPendingGroupHint", "수신자 그룹(emailGroup)에 이 그룹의 주소를 넣으십시오.", "Add this group's addresses to the recipient groups (emailGroup).", "Dodaj adresy tej grupy w grupach odbiorców (emailGroup)."],
+        ["dom.migOneColumn", "메뉴 표에 {1} 열이 없습니다. to_emails 와 cc_emails 는 함께 있어야 합니다 - 빠진 열(1행 제목)을 더해 주세요. 한 열만 있는 채로 읽으면 그 칸의 주소가 조용히 빠집니다.", "The menu table has no {1} column. to_emails and cc_emails must both be present - add the missing column (title in row 1). Reading it with only one would silently drop those addresses.", "Tabela menu nie ma kolumny {1}. to_emails i cc_emails muszą występować razem - dodaj brakującą kolumnę (tytuł w wierszu 1). Odczyt z jedną kolumną po cichu pominąłby te adresy."],
+        ["dom.migNotSame", "옛 모양 메뉴 표의 주소를 새 칸(to_emails · cc_emails)으로 옮기면 받는 사람이 달라지는 줄이 있어 표를 읽지 않았습니다: {1}. 그 줄의 받는 사람 칸을 확인해 주세요.", "The old-format menu table was not read: moving its addresses to the new cells (to_emails / cc_emails) would change the recipients of {1}. Check that row's recipient cells.", "Nie odczytano tabeli menu w starym formacie: przeniesienie adresów do nowych komórek (to_emails / cc_emails) zmieniłoby odbiorców: {1}. Sprawdź komórki odbiorców tego wiersza."],
+        ["dom.rdHeader", "[받는 사람이 달라지는 메뉴]", "[Menus whose recipients change]", "[Menu ze zmienionymi odbiorcami]"],
+        ["dom.rdNowSends", "이제 전달됩니다:", "Will now forward:", "Teraz przekaże:"],
+        ["dom.rdChanged", "받는 사람이 바뀝니다:", "Recipients change:", "Zmiana odbiorców:"],
+        ["dom.rdBlocked", "전달이 막힙니다:", "Forwarding will be blocked:", "Przekazanie zostanie zablokowane:"],
+        ["dom.rdGone", "더 이상 전달하지 않는 메뉴:", "Menus that will no longer forward:", "Menu, które przestaną przekazywać:"],
+        ["dom.rdTo", "받는 사람: {1}", "To: {1}", "Do: {1}"],
+        ["dom.rdCc", "참조: {1}", "Cc: {1}", "DW: {1}"],
+        ["dom.rdWhy", "막는 항목: {1}", "Blocked by: {1}", "Blokuje: {1}"],
+        ["dom.rdStillBlocked", "(아직 막혀 있음 - 막는 항목: {1})", "(still blocked - blocked by: {1})", "(nadal zablokowane - blokuje: {1})"],
+        ["dom.rdNoBody", "없는 본문 {1}", "missing body {1}", "brak treści {1}"],
+        ["dom.rdNoBodyFile", "본문 파일 없음 {1}", "missing body file {1}", "brak pliku treści {1}"],
+        ["dom.rdBadBodyFile", "본문 파일을 읽을 수 없음 {1}", "unreadable body file {1}", "nieczytelny plik treści {1}"],
+        ["dom.rdUntilNow", "지금까지 받던 사람: {1}", "Received it until now: {1}", "Dotychczas otrzymywali: {1}"],
+        ["dom.rdUntilNowCc", "지금까지 참조: {1}", "Cc until now: {1}", "Dotychczas DW: {1}"],
+        ["dom.rdOnceFixed", "막힘이 풀리면 받는 사람: {1}", "To, once unblocked: {1}", "Do, po odblokowaniu: {1}"],
+        ["dom.rdOnceFixedCc", "막힘이 풀리면 참조: {1}", "Cc, once unblocked: {1}", "DW, po odblokowaniu: {1}"],
+        ["dom.rdStillBlockedWas", "(아직 막혀 있음 - 막는 항목: {1} → {2})", "(still blocked - blocked by: {1} → {2})", "(nadal zablokowane - blokuje: {1} → {2})"],
+        ["dom.rdSideTo", "{1} (받는 사람)", "{1} (To)", "{1} (Do)"],
+        ["dom.rdSideCc", "{1} (참조)", "{1} (Cc)", "{1} (DW)"],
+        ["dom.rdMayGrow", "(지금 정해진 주소 기준 - 막는 그룹에 주소를 넣으면 달라질 수 있습니다)", "(addresses known so far - this can change when the blocking groups get addresses)", "(adresy znane teraz - może się zmienić, gdy grupy blokujące otrzymają adresy)"],
+        ["dom.rdWasBlocked", "(이미 막혀 있던 메뉴 - 막는 항목: {1})", "(already blocked - blocked by: {1})", "(już zablokowane - blokuje: {1})"],
+        ["dom.rdStopped", "설정 오류로 전달 기능이 꺼져 있음", "forwarding is off because of a settings error", "przekazywanie wyłączone z powodu błędu ustawień"],
+        ["dom.rdStoppedNote", "★ 지금은 설정 오류로 전달 기능이 꺼져 있어 어느 메뉴도 전달되지 않습니다.", "★ Forwarding is off right now because of a settings error: no menu forwards.", "★ Przekazywanie jest teraz wyłączone z powodu błędu ustawień: żadne menu nie przekazuje."],
+        ["dom.rdNone", "(없음)", "(none)", "(brak)"],
+        ["dom.rdFailed", "받는 사람 변화를 계산하지 못했습니다: {1}", "Could not work out the recipient changes: {1}", "Nie udało się ustalić zmian odbiorców: {1}"]
     ]
 
     ; --- Catalog 검증 · ActionRegistry 검증 ---
@@ -94,23 +136,25 @@ class StringsDomain {
         ["dom.catDupBody", "중복된 body_id입니다: {1}", "Duplicate body_id: {1}", "Zduplikowany body_id: {1}"],
         ["dom.catBadEmail", "유효하지 않은 이메일 주소입니다: {1}", "Invalid email address: {1}", "Nieprawidłowy adres e-mail: {1}"],
         ["dom.catDupEmail", "같은 그룹 안에 중복된 이메일이 있습니다: {1} / {2}", "Duplicate email within the same group: {1} / {2}", "Zduplikowany e-mail w tej samej grupie: {1} / {2}"],
+        ["dom.catNameTooLong", "{1}번 누름의 메뉴 이름이 너무 깁니다 ({2}자까지, & 는 두 글자로 셉니다): {3}…", "A menu name for {1} presses is too long (up to {2} characters, & counts as two): {3}…", "Nazwa menu dla {1} naciśnięć jest za długa (do {2} znaków, & liczy się jako dwa): {3}…"],
         ["dom.catNoTo", "{1} > {2} ({3}번 누름) 의 받는 사람(To)이 비어 있습니다.", "{1} > {2} ({3} presses) has no recipient (To).", "{1} > {2} ({3} naciśnięć) nie ma odbiorcy (Do)."],
         ["dom.catUnknownAct", "모르는 동작입니다: {1}", "Unknown action: {1}", "Nieznana akcja: {1}"],
         ["dom.catUnknownActHint", "쓸 수 있는 동작: {1}", "Available actions: {1}", "Dostępne akcje: {1}"],
         ["dom.catSeqNoLevel", "menuLevel_current.tsv 에 없는 누름 횟수(seq={1})입니다. 이 메뉴는 열 수 없습니다.", "Press count (seq={1}) is not in menuLevel_current.tsv. This menu cannot be opened.", "Liczby naciśnięć (seq={1}) nie ma w menuLevel_current.tsv. Tego menu nie można otworzyć."],
         ["dom.catUnusedGroup", "참조되지 않는 그룹이 있습니다: {1}", "A group is not referenced: {1}", "Grupa nie jest używana: {1}"],
         ["dom.catExampleAddr", "예시용 주소가 {1}개 있습니다 ({2}). 이런 주소(example.com, .example 등)로는 메일이 가지 않습니다 - 실제 주소로 바꾸세요. 처음 설치한 설정의 예시 주소가 이렇습니다.", "{1} example address(es) found ({2}). Mail to such addresses (example.com, .example ...) goes nowhere - replace them with real addresses. The starter settings use addresses like these.", "Znaleziono przykładowe adresy: {1} ({2}). Poczta na takie adresy (example.com, .example ...) nigdzie nie dotrze - zastąp je prawdziwymi adresami. Takie adresy zawierają ustawienia początkowe."],
+        ["dom.catHiddenNames", "그룹 이름이나 주소에 눈에 보이지 않는 글자가 든 것이 {1}개 있습니다 ({2}) - [U+200B] 같은 꼴로 표시했습니다. 그런 주소로는 메일이 가지 않을 수 있으니 그 칸을 지우고 다시 적으세요.", "{1} group name(s) or address(es) contain an invisible character ({2}), shown as a code such as [U+200B]. Mail to such an address may not arrive - clear the cell and type it again.", "Nazwy grup lub adresy z niewidocznym znakiem: {1} ({2}), pokazanym jako kod, np. [U+200B]. Poczta na taki adres może nie dotrzeć - wyczyść komórkę i wpisz wartość ponownie."],
         ["dom.catUnusedBody","참조되지 않는 본문 템플릿이 있습니다: {1}", "A body template is not referenced: {1}", "Szablon treści nie jest używany: {1}"],
         ["dom.catDisabledL1", "비활성 행만 있는 1단 메뉴 그룹이 있습니다: {1}", "A level 1 menu group has only disabled rows: {1}", "Grupa menu poziomu 1 ma tylko wyłączone wiersze: {1}"],
         ["dom.catUnusedLevel", "{1} (seq={2}) 에 해당하는 메뉴 행이 없습니다.", "No menu row matches {1} (seq={2}).", "Żaden wiersz menu nie pasuje do {1} (seq={2})."],
-        ["dom.catUnknownToken", "알 수 없는 그룹 또는 이메일 토큰입니다: '{1}'", "Unknown group or email token: '{1}'", "Nieznana grupa lub token e-mail: '{1}'"],
+        ["dom.catUnknownToken", "그룹 칸({2})에 쓸 수 없는 이름입니다: '{1}'", "This name cannot be used in a group cell ({2}): '{1}'", "Tej nazwy nie można użyć w komórce grupy ({2}): '{1}'"],
         ["dom.catSuggest", " (추천: {1})", " (suggestion: {1})", " (propozycja: {1})"],
         ["dom.catSuggestHint", "'{1}' 그룹을 의도하셨나요?", "Did you mean the group '{1}'?", "Czy chodziło o grupę '{1}'?"],
         ["dom.arLocMenu", "메뉴", "Menu", "Menu"],
         ["dom.arDraftFail", "초안 작성 실패: {1}", "Could not build the draft: {1}", "Nie udało się utworzyć wersji roboczej: {1}"],
         ["dom.arNoDraft", "초안 객체를 생성할 수 없습니다.", "A draft object could not be created.", "Nie można utworzyć obiektu wersji roboczej."],
-        ["dom.arNoTo", "받는 사람(to_groups)이 비어 있습니다.", "The recipient (to_groups) is empty.", "Odbiorca (to_groups) jest pusty."],
-        ["dom.arNoToHint", "이 행의 to_groups 칸에 수신자 그룹을 적으십시오.", "Enter a recipient group in this row's to_groups cell.", "Wpisz grupę odbiorców w komórce to_groups tego wiersza."],
+        ["dom.arNoTo", "받는 사람(to_groups · to_emails)이 비어 있습니다.", "The recipient (to_groups / to_emails) is empty.", "Odbiorca (to_groups / to_emails) jest pusty."],
+        ["dom.arNoToHint", "이 행의 to_groups 칸에 수신자 그룹을, 또는 to_emails 칸에 주소를 적으십시오.", "Enter a recipient group in this row's to_groups cell, or an address in to_emails.", "Wpisz grupę odbiorców w komórce to_groups tego wiersza albo adres w to_emails."],
         ["dom.arSuggest", "혹시 '{1}' 그룹을 의도하셨습니까?", "Did you mean the group '{1}'?", "Czy chodziło o grupę '{1}'?"],
         ["dom.arCheckGroup", "emailGroup_current.tsv 에 등록된 그룹 ID 인지 확인하십시오.", "Check that it is a group ID registered in emailGroup_current.tsv.", "Sprawdź, czy to ID grupy zarejestrowanej w emailGroup_current.tsv."],
         ["dom.arUnknownGroup", "알 수 없는 수신 그룹입니다: {1}", "Unknown recipient group: {1}", "Nieznana grupa odbiorców: {1}"],

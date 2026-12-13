@@ -31,6 +31,7 @@
 #Include ..\src\domain\WorkbookSchema.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\HtmlTidy.ahk
@@ -877,5 +878,296 @@ CaseCreateRefreshesWorkbookAppliedRecord() {
     T.Equal(ch.WorkbookApplyState(), "applied", "★ 새로 만든 통합문서를 옛 기록과 달라 changed 라고 합니다")
 }
 T.Case("통합문서 기록이 있는데 새로 만들면 그 기록의 지문도 새 파일로", "CHG-07", CaseCreateRefreshesWorkbookAppliedRecord)
+
+; 지금 본문 파일이 없어 막혀 있던 메뉴는, 빈 파일을 만들며 읽어오면 이제 전달된다 - 확인 창이 그것을 말해야 한다
+CasePlanImportKnowsMissingLiveBody() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    FileDelete(dir . "\bodies\body1.html")
+    ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
+    text := ""
+    for l in plan.Diff.Lines
+        text .= l . "`n"
+    T.Contains(text, "이제 전달됩니다", "★ 본문 파일이 없던 메뉴가 전달되기 시작하는 것을 말하지 않습니다: " . text)
+    T.Contains(text, "approver1@", "누구에게 가는지 보여야 합니다")
+}
+T.Case("★ 계획: 본문 파일이 없던 메뉴가 이제 전달되는 것을 보인다", "CHG-07", CasePlanImportKnowsMissingLiveBody)
+
+; 읽어오기가 실제로 그 검사를 지나는가, 그리고 고친 뒤의 차이가 눈에 보이는가
+CasePlanImportRefusesHiddenAddress() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    cand := NewBodiesCandidate(repo)
+    g := cand.Groups[1]          ; 새 줄로 넣는다 - 후보의 줄은 지금 설정의 줄과 같은 객체다
+    cand.Groups.Push(Fx.Rcpt(g.GroupId, "anna@corp.internal" . Chr(0x200B)))
+    ch := NewImportChanges(dir, repo, cand)
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    T.False(plan.Ok, "★ 보이지 않는 글자가 든 주소를 받았습니다")
+    T.Contains(plan.HasProp("Problem") ? plan.Problem : "", "anna@corp.internal[U+200B]", "어느 주소인지 말해야 합니다")
+}
+T.Case("★ 계획: 보이지 않는 글자가 든 새 주소를 거절한다", "CHG-07", CasePlanImportRefusesHiddenAddress)
+
+CasePlanImportFromStoppedEngineShowsWhoReceives() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    good := repo.Parts()
+    good.Warnings := []
+    repo._menuRows.Push(Fx.ItemExtra("1", "Broken", "Link", Map("action", "openurl", "target", "")))
+    ch := NewImportChanges(dir, repo, good)
+    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
+    T.True(plan.Diff.Recipients.NowSends.Length > 0, "★ 엑셀로 고쳐 다시 전달되는 메뉴를 보이지 않습니다")
+}
+T.Case("★ 계획: 전달 기능이 꺼져 있었으면 다시 전달되는 메뉴를 보인다", "CHG-07", CasePlanImportFromStoppedEngineShowsWhoReceives)
+
+; ★ 파일은 새 설정인데 전달 기능이 옛 설정을 쥐고 있으면, 승인 창은 전달 기능을 기준으로 말한다
+CasePlanImportComparesWithWhatRuns() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    old := repo.Parts()
+    old.Menus := old.Menus.Clone()
+    row := ""
+    for i, m in old.Menus {
+        if (m.IsForward && row = "") {
+            row := m.Clone()
+            row.ToEmails := "alice@corp.internal"
+            old.Menus[i] := row
+        }
+    }
+    T.True(row != "", "시험 자료에 전달 메뉴가 없습니다")
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got.Parts.Warnings := []
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old }).PlanImport(got, false)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    T.False(plan.Same, "★ 전달 기능은 옛 설정인데 바꿀 것이 없다고 합니다")
+    text := ""
+    for l in plan.Diff.Lines
+        text .= l . "`n"
+    T.Contains(text, "alice@corp.internal", "★ 빠지는 사람이 보이지 않습니다")
+    ; 전달 기능과는 같아도 저장된 파일이 다르면 "같다" 고 하지 않는다
+    back := { Ok: true, Parts: { Levels: old.Levels, Menus: old.Menus, Groups: old.Groups, Bodies: old.Bodies, Warnings: [] }, Path: "", Fingerprint: "", Missing: [] }
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old }).PlanImport(back, false)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    T.False(plan.Same, "★ 저장된 파일이 다른데 바꿀 것이 없다고 합니다 - 다시 켜면 다른 설정이 됩니다")
+    ; 둘 다 같으면 같다
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => repo.Parts() }).PlanImport(got, false)
+    T.True(plan.Ok && plan.Same)
+    ; 전달 기능이 시작되지 않았으면 그렇게 말한다
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => 0 }).PlanImport(back, false)
+    text := ""
+    for l in plan.Diff.Lines
+        text .= l . "`n"
+    T.Contains(text, "꺼져 있어", "★ 전달 기능이 꺼져 있다는 말이 없습니다")
+}
+T.Case("★ 읽어오기 승인은 전달 기능이 쓰는 설정과 비교한다", "CHG-07", CasePlanImportComparesWithWhatRuns)
+
+; ★ 기록한 뒤 다시 읽기에 실패하면 저장소도 전달 기능도 옛것이다. 옛 통합문서를 다시 읽어와도 "같다" 고 하지 않는다.
+CaseSameLooksAtTheDisk() {
+    dir := NewDir()
+    repo := LoadFailsRepo(dir)
+    repo.Load()
+    old := repo.Parts()
+    ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old })
+    cand := LateCandidate(repo)
+    src := Map()
+    src["kind"] := "workbook"
+    repo.Fail := true
+    res := ch.PublishParts(cand, src, "import")
+    T.True(res.Ok && !res.Activated, "시험 준비: 기록은 되고 다시 읽기는 실패해야 합니다")
+    back := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    back.Parts.Warnings := []
+    plan := ch.PlanImport(back, false)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    T.False(plan.Same, "★ 디스크에는 다른 설정이 있는데 바꿀 것이 없다고 합니다 - 다시 켜면 그 사람에게 갑니다")
+    T.True(plan.FilesDiffer, "무엇이 다른지 말하지 않습니다")
+    ; 표를 읽을 수 없으면 같다고 하지 않는다
+    FileDelete(dir . "\" . MenuRow.TableName)
+    T.False(ch.PlanImport(back, false).Same, "★ 읽지 못했는데 같다고 합니다")
+}
+T.Case("★ 바꿀 것이 없다고 하기 전에 디스크를 본다", "CHG-07", CaseSameLooksAtTheDisk)
+
+; ★ 파일은 백업과 같아도 전달 기능이 다른 설정을 쓰고 있으면 되돌릴 것이 있다
+CaseRestoreLooksAtWhatRuns() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    set_ := dir . "\presets\_snapshots\20261201-090000"
+    DirCreate(set_)
+    for name in AppPaths.NewTables
+        FileCopy(dir . "\" . name, set_ . "\" . name)
+    old := repo.Parts()
+    old.Menus := old.Menus.Clone()
+    for i, m in old.Menus {
+        if m.IsForward {
+            old.Menus[i] := m.Clone()
+            old.Menus[i].ToEmails := "alice@corp.internal"
+            break
+        }
+    }
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old }).PlanRestore(set_)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    T.True(plan.HasChanges, "★ 전달 기능이 옛 사람에게 보내는데 바꿀 것이 없다고 합니다")
+    T.Contains(SnapshotRestore.Summary(plan), "alice@corp.internal")
+    T.Contains(SnapshotRestore.Summary(plan), "이미 이 내용이", "★ 파일은 이미 같은데 왜 되돌리는지 말하지 않습니다")
+    T.False(InStr(SnapshotRestore.Summary(plan), "서로 다릅니다") > 0, "★ 덮이는 것이 없는데 덮인다고 합니다")
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => repo.Parts() }).PlanRestore(set_)
+    T.False(plan.HasChanges, "같은데 바뀐다고 합니다")
+}
+T.Case("★ 되돌리기도 전달 기능이 쓰는 설정을 본다", "CHG-07", CaseRestoreLooksAtWhatRuns)
+
+; ★ 파일을 손으로 고쳐 두었으면(아직 다시 읽지 않았다) 승인 창이 그것을 말한다 - 받아들이면 덮인다
+CaseHandEditedFilesAreMentioned() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    running := repo.Parts()
+    ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => running })
+    T.True(ch.Snapshots().Live().Ok)
+    got := { Ok: true, Parts: LateCandidate(repo), Path: "", Fingerprint: "", Missing: [] }
+    got.Parts.Warnings := []
+    T.False(ch.PlanImport(got, false).FilesDiffer, "같은데 다르다고 합니다")
+    FileAppend("Hand_1`thand@corp.internal`t`t1`n", dir . "\" . RecipientEntry.TableName, "UTF-8-RAW")
+    again := Repository(dir)
+    again.Load()
+    T.Equal(again.Parts().Groups.Length, running.Groups.Length + 1, "시험 준비: 손으로 고친 줄이 읽혀야 합니다")
+    T.True(ch.PlanImport(got, false).FilesDiffer, "★ 손으로 고친 줄이 덮이는데 말하지 않습니다 (읽어오기)")
+    plan := ch.PlanRestore(ch.ListBackups()[1].Path)
+    T.True(plan.Ok && plan.HasChanges && plan.FilesDiffer, "★ 손으로 고친 줄이 덮이는데 말하지 않습니다 (되돌리기)")
+}
+T.Case("★ 손으로 고친 파일이 덮이면 승인 창이 말한다", "CHG-07", CaseHandEditedFilesAreMentioned)
+
+; 파일이 잠깐 잠겨 읽지 못한 것은 "다르다" 도 "같다" 도 아니다
+CaseLockedFileIsNeitherSameNorDifferent() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => repo.Parts() })
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got.Parts.Warnings := []
+    lock := FileOpen(dir . "\" . MenuRow.TableName, "rw-rwd")
+    plan := ch.PlanImport(got, false)
+    lock.Close()
+    T.True(plan.Ok)
+    T.False(plan.Same, "★ 읽지 못했는데 같다고 합니다")
+    T.False(plan.FilesDiffer, "★ 읽지 못한 것을 파일이 다르다고 합니다")
+}
+T.Case("잠긴 파일을 다르다고도 같다고도 하지 않는다", "CHG-07", CaseLockedFileIsNeitherSameNorDifferent)
+
+; ★ 빠진 본문이라고 본 뒤에 사용자가 읽을 수 없는 파일(ANSI)을 넣었다 - "빈 파일이 생긴다" 고 치고 전달된다고 하지 않는다
+CaseBodyThatArrivesMeanwhileIsRead() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    body := dir . "\bodies\body1.html"
+    FileDelete(body)
+    parts := LateCandidate(repo)
+    parts.Warnings := []
+    ch := NewImportChanges(dir, repo, parts)
+    cand := ch.ReadCandidate()
+    plan := ch.PlanImport(cand, true)
+    T.True(plan.Ok && plan.ToCreate.Length = 1 && plan.Diff.Recipients.NowSends.Length > 0, "시험 준비: 빈 파일로 전달이 풀려야 합니다")
+    FileAppend("<p>za" . Chr(0x17C) . Chr(0xF3) . Chr(0x142) . "</p>", body, "CP1250")
+    late := ch.PlanImport(cand, true)
+    T.True(late.Ok, late.Ok ? "" : late.Problem)
+    T.Equal(late.ToCreate.Length, 0, "★ 이미 있는 파일을 만들겠다고 합니다")
+    T.Equal(late.Diff.Recipients.NowSends.Length, 0, "★ 읽지 못하는 본문인데 이제 전달된다고 합니다")
+    ; 계획과 적용 사이에 들어와도 표를 들여놓지 않는다
+    res := ch.ApplyImport(plan)
+    T.False(res.Ok, "★ 읽지 못하는 본문을 가리키는 표를 들여놓았습니다")
+    T.Contains(res.Problem, "아무것도 적용하지 않았습니다")
+    T.True(FileExist(body) != "", "★ 사용자가 넣은 파일을 지웠습니다")
+    T.False(InStr(CsvStore.ReadText(dir . "\" . RecipientEntry.TableName), "late@corp.internal") > 0)
+    ; 먼저 보는 다른 자리(설정 폴더 바로 아래)에 들어와도 같다 - 만든 빈 파일은 쓰이지 않으므로 지운다
+    FileMove(body, dir . "\body1.html")
+    T.False(ch.ApplyImport(plan).Ok, "★ 전달은 읽지 못하는 파일을 먼저 보는데 표를 들여놓았습니다")
+    T.Equal(FileExist(body), "", "멈췄는데 만든 빈 파일이 남았습니다")
+    T.False(InStr(CsvStore.ReadText(dir . "\" . RecipientEntry.TableName), "late@corp.internal") > 0)
+    FileDelete(dir . "\body1.html")
+    ; 읽을 수 있는 파일이면 그대로 쓴다
+    FileAppend("<p>ok</p>", body, "UTF-8")
+    T.True(ch.ApplyImport(plan).Ok)
+    T.Contains(CsvStore.ReadText(body), "<p>ok</p>", "★ 사용자가 넣은 파일을 덮었습니다")
+}
+T.Case("★ 그 사이 들어온 본문 파일은 읽어 보고 판단한다", "CHG-07", CaseBodyThatArrivesMeanwhileIsRead)
+
+; ★ 전달 기능이 시작되지 않았으면(단축키를 못 걸었다 등) 같은 설정으로도 다시 시작해 볼 수 있다
+CaseSameSettingsCanRetryTheStart() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got.Parts.Warnings := []
+    ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => 0 })
+    T.True(ch.Snapshots().Live().Ok)
+    snap := ch.ListBackups()[1].Path
+    plan := ch.PlanImport(got, false)
+    T.True(plan.Ok && !plan.Same && plan.Retry, "★ 전달 기능이 꺼져 있는데 바꿀 것이 없다고 끝냅니다 (읽어오기)")
+    back := ch.PlanRestore(snap)
+    T.True(back.Ok && back.HasChanges && back.Retry, "★ 전달 기능이 꺼져 있는데 바꿀 것이 없다고 끝냅니다 (되돌리기)")
+    T.Contains(SnapshotRestore.Summary(back), "다시 시작해")
+    res := ch.Restore(back, snap)
+    T.True(res.Ok && res.Activated, "같은 한 벌을 다시 적용하지 못했습니다")
+    ; 전달 기능이 돌고 있거나, 전달 기능을 모르는 창(--manager)이면 같은 것은 같은 것이다
+    for opts in [{ Repo: repo, DataDir: dir, Running: () => repo.Parts() }, { Repo: repo, DataDir: dir }] {
+        calm := SettingsChanges(opts)
+        T.True(calm.PlanImport(got, false).Same)
+        T.False(calm.PlanRestore(snap).HasChanges)
+    }
+}
+T.Case("★ 전달 기능이 꺼져 있으면 같은 설정으로 다시 시작해 볼 수 있다", "CHG-07", CaseSameSettingsCanRetryTheStart)
+
+; ★ 파일에는 이미 들여놓을 내용이 있으면(적용한 뒤 다시 읽기에 실패했다) "덮인다" 고 하지 않는다
+CaseFilesAlreadyThereAreNotOverwritten() {
+    dir := NewDir()
+    repo := Repository(dir)
+    repo.Load()
+    old := repo.Parts()
+    cand := LateCandidate(repo)
+    cand.Warnings := []
+    repo.WriteParts(cand, dir)
+    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old })
+        .PlanImport({ Ok: true, Parts: cand, Path: "", Fingerprint: "", Missing: [] }, false)
+    T.True(plan.Ok && !plan.Same)
+    T.True(plan.FilesAhead, "★ 파일에는 이미 있다는 말이 없습니다")
+    T.False(plan.FilesDiffer, "★ 사라지는 것이 없는데 덮인다고 합니다")
+}
+T.Case("★ 파일에 이미 있는 내용을 덮인다고 하지 않는다", "CHG-07", CaseFilesAlreadyThereAreNotOverwritten)
+
+; 막는 실수(확인 창 전에 거절)와 짚어만 주는 실수
+CaseWhatIsRefusedAndWhatIsOnlyFlagged() {
+    for how in ["noTo", "badEmail", "noForward", "prefix"] {
+        dir := NewDir()
+        repo := Repository(dir)
+        repo.Load()
+        parts := LateCandidate(repo)
+        parts.Warnings := []
+        for i, m in parts.Menus {
+            if !m.IsForward
+                continue
+            m := parts.Menus[i] := m.Clone()
+            if (how = "noTo")
+                m.ToGroups := "", m.ToEmails := ""
+            else if (how = "badEmail")
+                m.ToEmails := "kim@corp"
+            else if (how = "noForward")
+                m.Action := "pastesnippet"
+            else
+                m.ToEmails := "'kim@corp.internal"
+            break
+        }
+        plan := NewImportChanges(dir, repo, parts).PlanImport({ Ok: true, Parts: parts, Path: "", Fingerprint: "", Missing: [] }, false)
+        refused := (how = "noTo" || how = "badEmail")
+        T.Equal(plan.Ok ? 0 : 1, refused ? 1 : 0, how . ": " . (plan.Ok ? "거절하지 않았습니다" : plan.Problem))
+        if plan.Ok
+            T.True(plan.Diff.Flags.Length > 0, "실수로 보이는 것을 짚지 않습니다: " . how)
+    }
+}
+T.Case("받는 사람이 비었거나 틀리면 거절하고, 덜 중한 실수는 짚는다", "CHG-07", CaseWhatIsRefusedAndWhatIsOnlyFlagged)
 
 ExitApp T.Summary()

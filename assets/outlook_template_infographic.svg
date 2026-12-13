@@ -158,8 +158,8 @@
       <text x="23" y="27" fill="#c084fc" font-size="12" font-weight="700" text-anchor="middle">{x}</text>
       <text x="42" y="24" fill="#f8fafc" font-size="12" font-weight="600">Recipient Groups</text>
       <text x="42" y="38" fill="#94a3b8" font-size="10">Group tokens → addresses</text>
-      <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• EmailTo1;Common_1;Team_A</text>
-      <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Groups and addresses mix</text>
+      <text x="12" y="58" fill="#cbd5e1" font-size="9.5">• eRole1;grpComm1;grpA</text>
+      <text x="12" y="72" fill="#cbd5e1" font-size="9.5">• Addresses have their own cell</text>
       <text x="12" y="86" fill="#a78bfa" font-size="9">One row = one menu item</text>
 
       <!-- Right: Validation -->

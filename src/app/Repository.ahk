@@ -209,8 +209,6 @@ class Repository {
         copied := []
         failed := []
         incomplete := []
-        seen := Map()
-        seen.CaseSense := "Off"
 
         ; 표 네 장. 이름은 모델에게 묻는다 - 되돌릴 때 이름을 바꿀 일이 없어야 한다.
         for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate] {
@@ -236,7 +234,6 @@ class Repository {
             } catch as err {
                 failed.Push("bodies\: " . ui.ErrText(err))
             }
-            seen["bodies\"] := true
         }
 
         ; bodies\ 밖에 있는 본문. 옛 bodies.csv 의 File 열은 설정 폴더 기준이었으므로
@@ -244,6 +241,16 @@ class Repository {
         names := this._LiveBodyFileNames(&listFromDisk)
         if !listFromDisk
             incomplete.Push(ui.Tr("data.repBodiesUnreadable"))
+        ; ★ 표의 **칸 글자**는 앞뒤 공백을 빼고 자리로 바꾸지만(PathCandidates), 아래 mustInclude 는 이미 **실제
+        ;   파일의 경로**다 - 다시 다듬으면 " a.html" 대신 "a.html" 을 떠서, 덮어쓸 파일이 백업에 없다
+        ;   (2묶음 솔 10라운드). 그래서 여기서 둘을 각자 상대 경로로 바꾼 뒤에 합친다.
+        rels := []
+        base := RTrim(this._dataDir, " `t\/")
+        for fn in names {
+            cands := BodyTemplate.PathCandidates(base, fn)
+            if (cands.Length > 0)             ; 0 = 안전하지 않은 이름. 따라가지 않는다
+                rels.Push(SubStr(cands[1], StrLen(base) + 2))
+        }
         ; ★★ mustInclude 는 **하나든 여럿이든** 받는다.
         ;
         ;    전에는 글자 하나만 받았다. 그런데 스냅샷 복원은 본문 **여럿**을 한꺼번에
@@ -253,26 +260,25 @@ class Repository {
         ;    지키지 못하고 있었다.
         if (mustInclude is Array) {
             for one in mustInclude {
-                if (Trim(String(one)) != "")
-                    names.Push(this._RelativeToData(one))
+                rels.Push(this._RelativeToData(one))
             }
-        } else if (Trim(String(mustInclude)) != "") {
-            names.Push(this._RelativeToData(mustInclude))
+        } else {
+            rels.Push(this._RelativeToData(mustInclude))
         }
 
-        for fn in names {
-            if (Trim(String(fn)) = "")
+        seen := Map()
+        for one in rels {
+            if !BodyTemplate.IsSafeRelative(one)
                 continue
-            cands := BodyTemplate.PathCandidates(this._dataDir, fn)
-            if (cands.Length = 0)             ; 안전하지 않은 이름. 따라가지 않는다
+            rel := BodyTemplate.NormalizeRelative(one)
+            if (rel = "")
                 continue
-            rel := Trim(StrReplace(String(fn), "/", "\"), " `t\")
             if (StrCompare(SubStr(rel, 1, 7), "bodies\", false) = 0)
                 continue                      ; 위에서 통째로 떴다
-            if seen.Has(rel)
+            if seen.Has(BodyTemplate.PathKey(rel))
                 continue                      ; 두 행이 같은 파일을 가리킬 수 있다
-            seen[rel] := true
-            src := cands[1]
+            seen[BodyTemplate.PathKey(rel)] := true
+            src := base . "\" . rel
             if (!FileExist(src) || InStr(FileExist(src), "D"))
                 continue                      ; 아직 만들어지지 않은 본문. 뜰 것이 없다
             try {
@@ -333,9 +339,9 @@ class Repository {
 
     ; 설정 폴더 안의 절대 경로를 설정 폴더 기준 상대 경로로. 밖이면 "".
     _RelativeToData(full) {
-        p := Trim(String(full))
+        p := String(full)                     ; 실제 경로다 - 공백도 이름의 일부다
         base := this._dataDir
-        if (p = "" || base = "")
+        if (Trim(p) = "" || base = "")
             return ""
         if (StrLen(p) <= StrLen(base) + 1)
             return ""
@@ -428,10 +434,19 @@ class Repository {
 
     _ReadNew() {
         warnings := []
+        menuHeaders := ""
         levels := this._ReadModels(ApprovalLevel, "menuLevel_current.tsv", true, warnings)
-        menuRows := this._ReadModels(MenuRow, "menus_current.tsv", true, warnings)
+        menuRows := this._ReadModels(MenuRow, "menus_current.tsv", true, warnings, &menuHeaders)
         recipients := this._ReadModels(RecipientEntry, "emailGroup_current.tsv", false, warnings)
         bodies := this._ReadModels(BodyTemplate, "bodies_current.tsv", false, warnings)
+
+        ; ★ 옛 모양 메뉴 표(받는 사람 칸 둘)는 주소를 주소 칸으로 옮겨 읽는다 - 받는 사람은 그대로다.
+        ;   디스크는 바꾸지 않는다 (다음 발행 때 새 모양으로 쓰인다). RecipientMigration 머리 주석.
+        mig := RecipientMigration.Normalize({ Levels: levels, Menus: menuRows, Groups: recipients, Bodies: bodies }
+            , menuHeaders, this._lang)
+        if !mig.Ok
+            throw I18n.Err("data.repReadFail", "menus_current.tsv", "`n  " . mig.Problem)
+        menuRows := mig.Parts.Menus
 
         cat := Catalog(levels, menuRows, recipients, bodies)
 
@@ -443,13 +458,15 @@ class Repository {
     }
 
     ; 표 하나를 읽어 모델 배열로 만든다. 한 행이라도 스키마에 안 맞으면 던진다 (조용히 버리지 않는다).
-    _ReadModels(cls, fileName, mustExist, warnings) {
-        return this._ReadModelsFrom(cls, this._Path(fileName), mustExist, warnings)
+    ; headers: 읽은 표의 머리글을 돌려받을 자리 (메뉴 표의 모양을 가릴 때 쓴다).
+    _ReadModels(cls, fileName, mustExist, warnings, &headers := "") {
+        return this._ReadModelsFrom(cls, this._Path(fileName), mustExist, warnings, &headers)
     }
 
     ; 경로를 직접 받는 쪽. 스냅샷 한 벌을 같은 길로 읽기 위해 나눠 두었다.
-    _ReadModelsFrom(cls, path, mustExist, warnings) {
+    _ReadModelsFrom(cls, path, mustExist, warnings, &headers := "") {
         SplitPath(path, &fileName)
+        headers := []
         if !FileExist(path) {
             if mustExist
                 throw I18n.Err("data.repMissingRequired", path)
@@ -457,6 +474,7 @@ class Repository {
             return []
         }
         table := this._csv.ReadTable(path)
+        headers := table.Headers
         res := RowMapper.HydrateAll(cls, table, this._lang)
         if (res.Errors.Length > 0) {
             lines := ""

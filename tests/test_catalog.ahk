@@ -176,6 +176,27 @@ CaseSameNameDifferentSeqIsFine() {
 }
 T.Case("같은 메뉴 이름이 다른 누름 횟수에 있어도 된다", "F-042", CaseSameNameDifferentSeqIsFine)
 
+; ★ 칸 값에 "||" 가 있어도 다른 줄을 중복(오류 6)으로 막지 않는다
+CaseBarsInNamesAreNotDuplicates() {
+    cat := Catalog([Fx.Level("1", "A")], [
+        Fx.Item("1", "X||Y", "Z", "G1", "", "BODY1"),
+        Fx.Item("1", "X", "Y||Z", "G1", "", "BODY1")
+    ], [Fx.Rcpt("G1", "approver1@corp.example")], [Fx.Body("BODY1", "x", "x.html")])
+    v := cat.Validate()
+    T.True(v.IsValid, "★ 다른 두 메뉴를 중복으로 막았습니다: " . v.Report())
+}
+T.Case("★ 칸 값의 || 때문에 다른 메뉴를 중복으로 막지 않는다", "F-042", CaseBarsInNamesAreNotDuplicates)
+
+CaseControlCharsInNamesAreNotDuplicates() {
+    cat := Catalog([Fx.Level("1", "A")], [
+        Fx.Item("1", "X" . Chr(30) . "Y", "Z", "G1", "", "BODY1"),
+        Fx.Item("1", "X", "Y" . Chr(30) . "Z", "G1", "", "BODY1")
+    ], [Fx.Rcpt("G1", "approver1@corp.example")], [Fx.Body("BODY1", "x", "x.html")])
+    v := cat.Validate()
+    T.True(v.IsValid, "★ 다른 두 메뉴를 중복으로 막았습니다: " . v.Report())
+}
+T.Case("★ 칸 값의 제어문자 때문에 다른 메뉴를 중복으로 막지 않는다", "F-042", CaseControlCharsInNamesAreNotDuplicates)
+
 CaseEmptyGroupHidden() {
     cat := OneLevel([
         Fx.Item("1", "Shown", "A", "G1"),
@@ -399,9 +420,11 @@ T.Case("MenuPath 와 단계 이름을 채운다", "F-047", CaseDraftPathAndLevel
 
 CaseDraftUnknownTokens() {
     cat := Fx.Standard()
-    d := cat.BuildComposeDraft(Fx.Item("1", "Request A", "Item Z", "EmailTo1", "Team_ZZ"))
-    T.True(d.UnknownTokens.Length >= 1, "모르는 토큰을 보고해야 합니다")
-    T.True(HasEmail(d.UnknownTokens, "Team_ZZ"))
+    ; 주소가 없는 그룹 이름은 "주소가 필요한 그룹", 칸에 맞지 않는 글자는 UnknownTokens
+    d := cat.BuildComposeDraft(Fx.Item("1", "Request A", "Item Z", "EmailTo1", "Team_ZZ", "", "1", "", "not-an-address"))
+    T.True(HasEmail(d.PendingGroups, "Team_ZZ"), "주소 없는 그룹을 PendingGroups 에 보고해야 합니다")
+    T.True(HasEmail(d.UnknownTokens, "not-an-address"), "주소 칸의 주소 아닌 글자를 보고해야 합니다")
+    T.False(HasEmail(d.UnknownTokens, "Team_ZZ"), "주소 필요 그룹은 모르는 항목이 아닙니다")
 }
 T.Case("모르는 토큰은 던지지 않고 draft 에 보고한다", "F-047", CaseDraftUnknownTokens)
 
@@ -490,15 +513,17 @@ CaseValidateUnusedLevelIsWarning() {
 }
 T.Case("메뉴가 없는 결재 단계는 경고", "F-054", CaseValidateUnusedLevelIsWarning)
 
+; ★ 1.5.1: 주소가 없는 그룹 이름은 오류가 아니라 "주소가 필요한 그룹" 경고다 (메뉴를 먼저 짜고 주소는
+;   나중에 넣는다 - D4 · D16). 오타일 수 있으므로 비슷한 이름을 함께 알린다.
 CaseValidateUnknownGroupSuggests() {
     v := ValidateOf([Fx.Level("1", "A")],
         [Fx.Item("1", "G", "I", "Team_A", "Team_ZZ")],
         [Fx.Rcpt("Team_A", "team.a@corp.example")], [])
-    T.False(v.IsValid)
-    T.True(HasErrorContaining(v, "Team_ZZ"), "모르는 토큰을 지목해야 합니다")
-    T.True(HasErrorContaining(v, "Team_A"), "유사 이름을 추천해야 합니다: " . v.Report())
+    T.True(v.IsValid, "주소 필요 그룹은 막지 않습니다: " . v.Report())
+    T.True(HasWarningContaining(v, "Team_ZZ"), "주소 필요 그룹을 경고해야 합니다: " . v.Report())
+    T.True(HasWarningContaining(v, "Team_A"), "유사 이름을 추천해야 합니다: " . v.Report())
 }
-T.Case("모르는 그룹은 오류이고 유사 이름을 추천한다", "F-051", CaseValidateUnknownGroupSuggests)
+T.Case("모르는 그룹은 주소 필요 그룹 경고이고 유사 이름을 추천한다", "F-051", CaseValidateUnknownGroupSuggests)
 
 CaseSuggestGroup() {
     cat := Fx.Standard()
@@ -581,12 +606,32 @@ CaseValidateUnusedAreWarnings() {
 T.Case("참조되지 않는 그룹·본문은 경고일 뿐이다", "F-054", CaseValidateUnusedAreWarnings)
 
 CaseValidateErrorNamesFileAndLine() {
-    v := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "G", "I", "NOPE")],
+    v := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "G", "I", "G1", "", "", "1", "boss@corp")],
         [Fx.Rcpt("G1", "a@corp.example")], [])
     T.False(v.IsValid)
     T.True(HasErrorContaining(v, "menus_current.tsv"), "오류에 파일명이 있어야 합니다: " . v.Report())
 }
 T.Case("오류 메시지에 파일명이 들어간다", "F-055", CaseValidateErrorNamesFileAndLine)
+
+; ★ 메뉴 이름은 팝업과 같은 규칙으로 같다/다르다 (Catalog.MenuNameSense = "Locale").
+;   Windows 메뉴는 Ä · ä, Straße · STRASSE 를 한 항목으로 합친다 - 검증이 둘을 다른 메뉴로 보면
+;   팝업에는 하나만 남아, 누른 메뉴와 다른 줄의 받는 사람으로 초안이 만들어진다.
+CaseMenuNamesCompareLikeThePopup() {
+    grp := [Fx.Rcpt("G1", "a@corp.example"), Fx.Rcpt("G2", "b@corp.example")]
+    for pair in [["Ä", "ä"], ["Straße", "STRASSE"], ["Ω", "ω"]] {
+        v := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "G", pair[1], "G1"), Fx.Item("1", "G", pair[2], "G2")], grp, [])
+        T.False(v.IsValid, "★ 팝업에서 하나로 합쳐지는 두 2단 이름을 받았습니다: " . pair[1] . " / " . pair[2])
+    }
+    ; 1단 이름도: 대소문자만 다른 두 1단은 한 묶음이다 (팝업도 하나로 그린다)
+    cat := Catalog([Fx.Level("1", "A")], [Fx.Item("1", "Ä", "x", "G1"), Fx.Item("1", "ä", "y", "G2")], grp, [])
+    T.Equal(cat.Level1Names(1).Length, 1, "★ 팝업에서 하나로 합쳐지는 1단 이름을 둘로 셉니다")
+    T.Equal(cat.ItemsInGroup(1, "Ä").Length, 2, "합쳐진 1단 아래 두 줄이 모두 보여야 합니다")
+    T.True(IsObject(cat.FindMenuRow(1, "ä", "Y")))
+    ; 진짜 다른 이름은 그대로 둘
+    v2 := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "G", "A", "G1"), Fx.Item("1", "G", "Å", "G2")], grp, [])
+    T.True(v2.IsValid, "다른 이름을 중복으로 막았습니다: " . v2.Report())
+}
+T.Case("★ 메뉴 이름은 팝업과 같은 규칙으로 비교한다 (Ä · ä · ß)", "F-055", CaseMenuNamesCompareLikeThePopup)
 
 ; ------------------------------------------------------------------------------
 ; 7. 통계
@@ -718,7 +763,7 @@ T.Case("FindMenuRow 는 구분선을 돌려주지 않는다", "F-082", CaseFindM
 CaseNoZeroLineInLocation() {
     ; RowMapper 를 거치되 __line 을 주지 않으면 SourceLine 이 0 이다
     rawRow := RowMapper.Hydrate(MenuRow, Map(
-        "seq", "1", "level1", "G", "level2", "I", "to_groups", "NOPE"), "menus_current.tsv")
+        "seq", "1", "level1", "G", "level2", "I", "to_groups", "boss@corp"), "menus_current.tsv")
     v := Catalog([Fx.Level("1", "L")], [rawRow],
         [Fx.Rcpt("G1", "a@corp.example")], []).Validate()
     T.False(v.IsValid)
@@ -1020,8 +1065,8 @@ CaseExampleAddressesWarn() {
     for g in p.Groups
         g.Email := StrReplace(g.Email, "@corp.example", "@corp.internal")
     for m in p.Menus {
-        m.ToGroups := StrReplace(m.ToGroups, "@corp.example", "@corp.internal")
-        m.CcGroups := StrReplace(m.CcGroups, "@corp.example", "@corp.internal")
+        m.ToEmails := StrReplace(m.ToEmails, "@corp.example", "@corp.internal")
+        m.CcEmails := StrReplace(m.CcEmails, "@corp.example", "@corp.internal")
     }
     p.Groups[1].Email := "left@corp.example", p.Groups[1].Enabled := "0"
     clean := Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)
@@ -1029,18 +1074,22 @@ CaseExampleAddressesWarn() {
         T.False(InStr(w, "example address") > 0, "★ 실제 주소 · 끈 그룹인데 예시 주소 경고가 남았습니다: " . w)
 
     ; 메뉴 행에 바로 적은 주소도 센다 - 위치는 menus 표 (수신자 그룹만 보면 이 길이 빠져도 통과했다)
-    p.Menus[1].CcGroups := "typed@x.example.com"
+    p.Menus[1].CcEmails := "typed@x.example.com"
     hit := ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul))
     T.Contains(hit, "typed@x.example.com", "★ 메뉴 행에 바로 적은 예시 주소를 세지 않습니다")
     T.Contains(hit, "[menus_current.tsv]", "위치가 메뉴 표가 아닙니다")
     T.False(InStr(hit, "emailGroup") > 0, "수신자 그룹에는 예시 주소가 없는데 위치에 나옵니다")
+    ; 전달이 아닌 줄의 받는 사람 값은 메일에 쓰이지 않는다 - 세지 않는다
+    p.Menus[1].Action := "openurl"
+    T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 전달이 아닌 줄의 주소를 셉니다")
+    p.Menus[1].Action := ""
     ; 끈 메뉴 행은 세지 않는다
     p.Menus[1].Enabled := "0"
     T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 끈 메뉴 행의 주소를 셉니다")
     p.Menus[1].Enabled := "1"
     ; 그룹 ID 에 @ 가 있어도 그룹이면 주소가 아니다 - 받는 사람은 그 그룹의 실제 주소다
     p.Groups[2].GroupId := "reviewers@example.com", p.Groups[2].Email := "reviewer@corp.internal"
-    p.Menus[1].CcGroups := "reviewers@example.com"
+    p.Menus[1].CcGroups := "reviewers@example.com", p.Menus[1].CcEmails := ""
     T.Equal(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "", "★ 그룹 ID 를 예시 주소로 셉니다")
     ; 그 그룹의 줄이 모두 꺼지면 그 글자는 주소다 - 센다
     for g in p.Groups {
@@ -1049,9 +1098,22 @@ CaseExampleAddressesWarn() {
     }
     T.Contains(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "reviewers@example.com"
         , "★ 꺼진 그룹의 ID(그대로 주소가 됨)를 세지 않습니다")
+    ; ★ 주소 칸의 글자는 그룹 이름과 같아도 주소다 (펼치지 않는다) - 센다
+    p.Menus[1].CcGroups := "", p.Menus[1].CcEmails := "reviewers@example.com"
+    for g in p.Groups {
+        if (g.GroupId = "reviewers@example.com")
+            g.Enabled := "1"
+    }
+    T.Contains(ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul)), "reviewers@example.com"
+        , "★ 주소 칸의 예시 주소가 켜진 그룹 이름과 같다고 세지 않습니다")
+    for g in p.Groups {
+        if (g.GroupId = "reviewers@example.com")
+            g.GroupId := "EmailTo2"
+    }
     ; 같은 주소가 그룹과 메뉴 둘 다에 있으면 위치에 두 표 모두
     p.Groups[3].Email := "both@example.com", p.Groups[3].Enabled := "1"
-    p.Menus[1].CcGroups := "both@example.com"
+    p.Menus[1].CcGroups := "Common_1"
+    p.Menus[1].CcEmails := "both@example.com"
     hit := ExampleWarningOf(Catalog(p.Levels, p.Menus, p.Groups, p.Bodies).Validate(ul))
     T.Contains(hit, "emailGroup_current.tsv", "그룹 쪽 위치가 빠졌습니다")
     T.Contains(hit, "menus_current.tsv", "★ 같은 주소가 그룹에도 있으면 메뉴 쪽 위치가 빠집니다")
@@ -1069,5 +1131,43 @@ ValidatorThatFails(this, row, cat, res, level, lg) {
     throw ValueError("validator broke")
 }
 T.Case("★ 네 인자 동작 검증기도 다섯째 인자 없이 불린다", "CAT-ACT", CaseOldFourArgValidatorsStillRun)
+
+CaseDisabledL1UsesMenuRule() {
+    grp := [Fx.Rcpt("G1", "a@corp.example")]
+    v := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "Ä", "x", "G1"), Fx.Item("1", "ä", "y", "G1", "", "", "0")], grp, [])
+    plain := ValidateOf([Fx.Level("1", "A")], [Fx.Item("1", "Ä", "x", "G1"), Fx.Item("1", "Z", "y", "G1", "", "", "0")], grp, [])
+    T.Equal(plain.Warnings.Length, v.Warnings.Length + 1, "★ 켜진 줄이 있는 묶음을 '꺼진 줄만 있다' 고 경고합니다: " . v.Report())
+    ; 메뉴는 누름 횟수마다 따로다 - 1번에 켜진 줄이 있어도 2번에서는 묶음이 안 보인다
+    two := ValidateOf([Fx.Level("1", "A"), Fx.Level("2", "B")]
+        , [Fx.Item("1", "Straße", "x", "G1"), Fx.Item("2", "STRASSE", "y", "G1", "", "", "0"), Fx.Item("2", "Z", "z", "G1")], grp, [])
+    T.Contains(two.Report(), "2번 누름 · STRASSE", "★ 다른 누름 횟수의 줄 때문에 경고가 빠집니다")
+}
+T.Case("꺼진 줄만 있는 1단 경고도 팝업과 같은 규칙으로 묶는다", "F-054", CaseDisabledL1UsesMenuRule)
+
+; ★ 팝업에 넣을 수 없게 긴 이름은 그 누름 횟수의 팝업 전체를 못 열게 한다 - 줄을 짚어 막는다 (& 는 둘로 센다)
+CaseMenuNameTooLong() {
+    grp := [Fx.Rcpt("G1", "a@corp.example")]
+    long := ""
+    loop 259
+        long .= "a"
+    lv := [Fx.Level("1", "A")]
+    T.Equal(ValidateOf(lv, [Fx.Item("1", "M", long . "b", "G1")], grp, []).Errors.Length, 0, "260자는 됩니다")
+    T.Equal(ValidateOf(lv, [Fx.Item("1", "M", long . "&", "G1")], grp, []).Errors.Length, 1, "★ & 를 둘로 세지 않습니다")
+    T.Equal(ValidateOf(lv, [Fx.Item("1", long . "bc", "x", "G1")], grp, []).Errors.Length, 1, "★ 1단 이름 길이를 보지 않습니다")
+    T.Equal(ValidateOf(lv, [Fx.Item("1", "M", "x", "G1"), Fx.Item("1", "M", long . "bc", "G1", "", "", "0")], grp, []).Errors.Length, 0, "꺼진 줄은 팝업에 없습니다")
+    ; 팝업에 나오지 않는 이름은 막지 않는다: 실행 줄이 다 꺼진 그룹의 구분선 · 꺼진 누름 횟수
+    T.Equal(ValidateOf(lv, [Fx.Item("1", "M", "x", "G1"), Fx.ItemSep("1", long . "bc"), Fx.Item("1", long . "bc", "y", "G1", "", "", "0")], grp, []).Errors.Length
+        , 0, "★ 팝업에 안 나오는 이름으로 막습니다")
+    ; 1단은 팝업이 쓰는 철자(먼저 나온 줄 - 구분선일 수도 있다)를 본다
+    ss := SubStr(long, 1, 254) . "STRASSE", sz := SubStr(long, 1, 254) . "Straße"       ; 261자 · 260자, 팝업에서 같은 이름
+    T.Equal(ValidateOf(lv, [Fx.Item("1", "M", "x", "G1"), Fx.ItemSep("1", ss), Fx.Item("1", sz, "y", "G1")], grp, []).Errors.Length
+        , 1, "★ 팝업에 들어가는 긴 철자를 놓칩니다")
+    T.Equal(ValidateOf(lv, [Fx.Item("1", sz, "x", "G1"), Fx.Item("1", ss, "y", "G1")], grp, []).Errors.Length, 0, "★ 팝업이 쓰지 않는 철자로 막습니다")
+    ; 한도가 진짜 팝업의 한도와 같은가
+    m := Menu()
+    T.NoThrow(() => m.Add(long . "b", (*) => 0))
+    T.Throws(() => m.Add(long . "bc", (*) => 0), "")
+}
+T.Case("★ 팝업에 넣을 수 없게 긴 메뉴 이름은 줄을 짚어 막는다", "F-056", CaseMenuNameTooLong)
 
 ExitApp T.Summary()

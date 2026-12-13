@@ -643,4 +643,35 @@ CaseNoClipboardBodyItem() {
 }
 T.Case("★ 트레이에 클립보드 본문 항목이 없다", "F-143", CaseNoClipboardBodyItem)
 
+; ★ 단계 제목과 이름이 겹치는 그룹: Windows 메뉴 규칙으로 같으면(Straße · STRASSE) 제목을 두지 않는다
+CaseLevelTitleClashUsesMenuRule() {
+    lv := [Fx.Level("1", "Straße"), Fx.Level("2", "B")]
+    title := Lang("ko").Tr("root.popupLevel", 1, 2, "STRASSE")
+    cat := Catalog(lv, [Fx.Item("1", title, "X", "G1"), Fx.Item("2", "M", "Y", "G1")], [Fx.Rcpt("G1", "a@corp.example")], [])
+    popup := MenuPresenter(cat, {}).BuildPopup(1)
+    st := DllCall("GetMenuState", "ptr", popup.Handle, "uint", 0, "uint", 0x400, "uint")
+    T.True((st & 0x10) != 0, "첫 항목은 하위 메뉴(그룹)여야 합니다")
+    T.Equal(st & 0x3, 0, "★ 단계 제목이 진짜 그룹을 비활성으로 만들었습니다")
+}
+T.Case("★ 단계 제목이 이름 겹치는 그룹을 끄지 않는다 (Straße · STRASSE)", "F-143", CaseLevelTitleClashUsesMenuRule)
+
+; ★ 앱 항목(설정 · 미리보기 · 다시 읽기)과 이름이 같은 사용자 그룹도 그대로 남는다
+CaseUtilityNameNeverReplacesAUserGroup() {
+    ko := Lang("ko")
+    names := [ko.Tr("root.popupManager"), ko.Tr("root.popupPreview"), ko.Tr("root.popupReload")]
+    rows := []
+    for n in names
+        rows.Push(Fx.Item("1", n, "X", "G1"))
+    cat := Catalog([Fx.Level("1", "A")], rows, [Fx.Rcpt("G1", "a@corp.example")], [])
+    popup := MenuPresenter(cat, {}).BuildPopup(1)
+    ; 그룹 3 + 구분선 1 + 앱 항목 3
+    T.Equal(DllCall("GetMenuItemCount", "ptr", popup.Handle), 7, "★ 앱 항목이 사용자 그룹을 덮어썼습니다")
+    loop 3 {
+        T.Equal(MenuItemText(popup, A_Index - 1), names[A_Index])
+        T.True((MenuItemFlags(popup, A_Index - 1) & 0x10) != 0, "★ 그룹이 하위 메뉴가 아닙니다: " . names[A_Index])
+        T.Equal(MenuItemText(popup, A_Index + 3), names[A_Index] . " ·", "앱 항목은 표시를 붙여 따로 있어야 합니다")
+    }
+}
+T.Case("★ 앱 항목이 이름 같은 사용자 그룹을 덮지 않는다", "F-143", CaseUtilityNameNeverReplacesAUserGroup)
+
 ExitApp T.Summary()

@@ -374,6 +374,10 @@ class StringsSettings {
             , "경고 {1}개 — 동작은 합니다. [{2}] 으로 확인해 보세요.{3}"
             , "Warnings: {1} — it still works. Click [{2}] to check.{3}"
             , "Ostrzeżenia: {1} — działa nadal. Kliknij [{2}], aby sprawdzić.{3}"],
+        ["settings.statusPending"
+            , "경고 {1}개 — 주소가 필요한 그룹이 {2}개 있어 그 그룹을 쓰는 메뉴는 전달되지 않습니다. [{3}] 으로 확인해 보세요.{4}"
+            , "Warnings: {1} — groups that need addresses: {2}. Menus that use them will not forward. Click [{3}] to check.{4}"
+            , "Ostrzeżenia: {1} — grupy wymagające adresów: {2}. Menu, które ich używają, nie przekażą wiadomości. Kliknij [{3}], aby sprawdzić.{4}"],
         ["settings.statusWbChanged"
             , "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [{1}] 을 누르세요."
             , "The workbook has changes that are not imported yet - save and close it in Excel, then click [{1}]."
@@ -622,6 +626,10 @@ class StringsSettings {
             , "저장하는 사이에 같은 이름의 파일이 생겨서 쓰지 않았습니다. 그 파일은 그대로입니다.`n`n    {1}`n`n그 파일을 확인한 뒤 다시 저장해 주세요."
             , "A file with the same name appeared while saving, so nothing was written. That file is unchanged.`n`n    {1}`n`nCheck that file, then save again."
             , "W trakcie zapisu pojawił się plik o tej samej nazwie, więc nic nie zapisano. Ten plik pozostał bez zmian.`n`n    {1}`n`nSprawdź ten plik i zapisz ponownie."],
+        ["settings.bodyMoved"
+            , "창을 열어 둔 사이에 설정이 바뀌어 본문 '{1}' 의 파일이 달라졌습니다. 다른 본문을 덮어쓰지 않도록 저장하지 않았습니다.`n`n    {2}`n`n고친 글이 있으면 복사해 두고, 창을 닫은 뒤 다시 열어 주세요."
+            , "The settings changed while this window was open, and body '{1}' now uses a different file. Nothing was saved, so that another body is not overwritten.`n`n    {2}`n`nIf you made changes, copy your text, then close this window and open it again."
+            , "Ustawienia zmieniły się, gdy to okno było otwarte, i treść '{1}' używa teraz innego pliku. Niczego nie zapisano, aby nie nadpisać innej treści.`n`n    {2}`n`nJeśli wprowadzono zmiany, skopiuj tekst, a następnie zamknij to okno i otwórz je ponownie."],
         ["settings.snapExcludeFailed"
             , "방금 만든 빈 본문 파일을 백업에서 뺄 수 없었습니다. 그대로 두면 이 백업으로 되돌릴 때 채워 둔 본문이 빈 파일로 덮이므로 쓰지 않습니다 — {1}"
             , "The just-created empty body file could not be left out of the backup. Kept as is, restoring it would overwrite the body you filled in with an empty file, so it is not used — {1}"
@@ -718,6 +726,14 @@ class StringsSettings {
             , "통합문서가 지금 설정과 같습니다. 바꿀 표는 없습니다.`n`n빈 본문 파일 {1}개를 만들었습니다. 본문 탭에서 채워 주세요."
             , "The workbook is the same as the current settings. No tables to change.`n`nEmpty body files created: {1}. Fill them in on the Email bodies tab."
             , "Skoroszyt jest taki sam jak bieżące ustawienia. Nie ma tabel do zmiany.`n`nUtworzone puste pliki treści: {1}. Uzupełnij je na karcie Treści e-maili."],
+        ["settings.changedMeanwhile"
+            , "확인 창이 떠 있는 동안 설정이 바뀌었습니다. 아무것도 적용하지 않았습니다. 다시 눌러 새 내용을 확인해 주십시오."
+            , "The settings changed while the confirmation window was open. Nothing was applied. Please try again and check the new details."
+            , "Ustawienia zmieniły się, gdy okno potwierdzenia było otwarte. Niczego nie zastosowano. Spróbuj ponownie i sprawdź nowe informacje."],
+        ["settings.busy"
+            , "하던 일이 끝난 뒤에 다시 눌러 주십시오."
+            , "Please try again when the current task has finished."
+            , "Spróbuj ponownie, gdy bieżąca operacja się zakończy."],
         ["settings.same"
             , "통합문서가 지금 설정과 같습니다. 바꿀 것이 없습니다."
             , "The workbook is the same as the current settings. Nothing to change."
@@ -774,6 +790,14 @@ class StringsSettings {
             , "들여놓았습니다. 파일 {1}개를 기록했고 바로 적용됩니다.{2}"
             , "Imported. Files written: {1}. The changes apply immediately.{2}"
             , "Zaimportowano. Zapisane pliki: {1}. Zmiany obowiązują od razu.{2}"],
+        ["settings.publishViewStale"
+            , "`n`n이 화면은 새로 그리지 못했습니다. 설정 창을 닫았다가 다시 여십시오: {1}"
+            , "`n`nThis window could not be refreshed. Close the settings window and open it again: {1}"
+            , "`n`nNie udało się odświeżyć tego okna. Zamknij okno ustawień i otwórz je ponownie: {1}"],
+        ["settings.publishSaved"
+            , "들여놓았습니다. 파일 {1}개를 기록했습니다. 지금은 설정 화면만 켜져 있습니다 - 앱을 켜면 이 설정으로 전달합니다.{2}"
+            , "Imported. Files written: {1}. Only the settings window is running now - the app will forward with these settings when you start it.{2}"
+            , "Zaimportowano. Zapisane pliki: {1}. Teraz działa tylko okno ustawień - aplikacja użyje tych ustawień po uruchomieniu.{2}"],
 
         ; --- 닫기 ---
         ["settings.closeUnsaved"

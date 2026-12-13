@@ -523,4 +523,18 @@ CaseRelativeAndAbsoluteRoundTrip() {
 }
 T.Case("경로를 상대·절대로 오간다", "PUB-05", CaseRelativeAndAbsoluteRoundTrip)
 
+; 앞 공백이 있는 파일을 되돌리다 앱이 꺼져도, 다음 시작에서 그 파일을 찾아 끝낸다 (표는 칸의 앞 공백을 뺀다)
+CaseRecoveryKeepsALeadingSpaceName() {
+    dir := MakeDataDir("old")
+    p := Pub()
+    p.DefineProp("_Install", { Call: (self, base, rec) => { Ok: false, Problem: "여기서 앱이 꺼졌다" } })
+    p.Publish(dir, [" a.html"], (d) => FileAppend("새 글", d . "\ a.html", "UTF-8"), Snapper(dir))
+    T.True(SettingsPublisher.HasPending(dir), "시험의 전제: 하던 일이 남아 있습니다")
+    res := Pub().Recover(dir)
+    T.True(res.Ok, "★ 이어서 하지 못합니다: " . (res.HasProp("Problem") ? res.Problem : ""))
+    T.True(FileExist(dir . "\ a.html") != "", "★ 앞 공백이 있는 파일을 들여놓지 않았습니다")
+    T.False(FileExist(dir . "\a.html") != "", "다른 파일을 만들었습니다")
+}
+T.Case("★ 앞 공백이 있는 이름도 이어서 끝낸다", "PUB-03", CaseRecoveryKeepsALeadingSpaceName)
+
 ExitApp T.Summary()

@@ -183,10 +183,17 @@ CaseUnknownTokenIsFlagged() {
         Fx.Item("1", "G", "UnknownGroup", "EmailTo1", "Team_ZZ")
     ], [Fx.Rcpt("EmailTo1", "approver1@corp.example")], [])
     r := PreviewWindow.BuildRows(cat)[1]
-    T.True(r.HasIssue, "모르는 그룹을 쓰는 행이 드러나지 않습니다")
-    T.Contains(r.Flags, "Team_ZZ", "어느 토큰이 문제인지 알려주지 않습니다")
+    T.True(r.HasIssue, "주소 없는 그룹을 쓰는 행이 드러나지 않습니다")
+    T.Contains(r.Flags, "Team_ZZ", "어느 그룹인지 알려주지 않습니다")
+    ; 칸에 맞지 않는 글자(주소 칸의 주소 아닌 것)도 드러난다
+    cat2 := Catalog([Fx.Level("1", "L")], [
+        Fx.Item("1", "G", "BadAddress", "EmailTo1", "", "", "1", "", "not-an-address")
+    ], [Fx.Rcpt("EmailTo1", "approver1@corp.example")], [])
+    r2 := PreviewWindow.BuildRows(cat2)[1]
+    T.True(r2.HasIssue)
+    T.Contains(r2.Flags, "not-an-address")
 }
-T.Case("모르는 토큰이 있는 행이 드러난다", "F-153", CaseUnknownTokenIsFlagged)
+T.Case("모르는 토큰 · 주소 없는 그룹이 있는 행이 드러난다", "F-153", CaseUnknownTokenIsFlagged)
 
 CaseMissingBodyIsFlagged() {
     cat := Catalog([Fx.Level("1", "L")], [
@@ -536,7 +543,7 @@ CasePreviewFormatsAreFilled() {
     }
     ; ko 값 그대로
     rows := PreviewWindow.BuildRows(cat)
-    T.Contains(rows[1].Flags, "모르는 토큰: Team_ZZ")
+    T.Contains(rows[1].Flags, "주소 없는 그룹: Team_ZZ")
     T.Contains(rows[2].Flags, "없는 본문: B99")
     T.Contains(rows[2].BodyName, "(bodies 에 없음: B99)")
     T.Contains(rows[3].Flags, "받는 사람 없음")
@@ -698,5 +705,27 @@ CaseActionTextFollowsLang() {
     T.Equal(ko[1].ActionText, ActionRegistry.DisplayName(ko[1].Action))
 }
 T.Case("★ 표의 동작 이름이 화면 언어를 따른다", "F-235", CaseActionTextFollowsLang)
+
+; ★ 표를 채우는 동안 끊기지 않는다. 끊긴 사이 새 설정으로 다시 채우면 먼저 시작한 쪽이 옛 줄을 뒤에 붙인다 (21라운드, 솔).
+CaseFillIsNotInterrupted() {
+    seen := []
+    orig := PreviewWindow.GetOwnPropDesc("BuildRows")
+    build := orig.Call
+    PreviewWindow.DefineProp("BuildRows", { Call: (cls, cat, lang := "") => (seen.Push(A_IsCritical ? 1 : 0), build(cls, cat, lang)) })
+    try {
+        win := PreviewWindow(Fx.Standard())
+        win.Show(false)
+        win.UpdateCatalog(Fx.Standard())
+        win._Refill()
+        T.Equal(seen.Length, 3, "시험 준비: 세 번 채워야 합니다")
+        for v in seen
+            T.Equal(v, 1, "★ 표를 채우다 끊길 수 있습니다 (" . A_Index . "번째)")
+        T.Equal(A_IsCritical ? 1 : 0, 0, "★ 채운 뒤 끊기지 않는 상태가 남았습니다")
+        win.Close()
+    } finally {
+        PreviewWindow.DefineProp("BuildRows", orig)
+    }
+}
+T.Case("★ 미리보기 표를 채우는 동안 끊기지 않는다", "F-160", CaseFillIsNotInterrupted)
 
 ExitApp T.Summary()

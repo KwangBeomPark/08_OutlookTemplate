@@ -33,9 +33,15 @@ T.Init("ExcelBridge")
 ; 가짜 엑셀
 ;
 ; ExcelBridge 가 실제로 건드리는 것만 흉내 낸다. 시트는 2차원 배열을 들고 있고,
-; End(xlUp) · End(xlToLeft) 를 그 배열에서 계산한다 - 즉 ExcelBridge 의 범위 찾기
-; 코드가 **실제로 돌아간다.**
+; COUNTA 를 그 배열에서 계산한다 - 즉 ExcelBridge 의 범위 찾기 코드가 **실제로
+; 돌아간다.**
+;
+; ★★ 숨긴 줄 · 숨긴 열도 진짜 엑셀처럼 흉내 낸다 (실제 엑셀 16 에서 잰 그대로):
+;    `End(xlUp)` · `End(xlToLeft)` 는 숨긴 칸을 **건너뛰고**, `COUNTA` 는 **센다.**
+;    그래서 누가 범위 찾기를 End 로 되돌리면 숨긴 줄 시험이 깨진다.
 ; ==============================================================================
+
+global XlUpForFake := -4162
 
 class FakeCell {
     __New(row, col, value) {
@@ -44,14 +50,14 @@ class FakeCell {
         this.Value2 := value
         this._sheet := ""
     }
-    ; End(방향) - 값이 있는 쪽으로 미끄러진다
+    ; End(방향) - 값이 있는 쪽으로 미끄러진다. ★ 진짜처럼 숨긴 줄 · 열은 건너뛴다.
     End(direction) {
         s := this._sheet
-        if (direction = ExcelBridge.XlUp) {
+        if (direction = XlUpForFake) {
             r := Min(this.Row, s.RowCount + 1)
             while (r > 1) {
                 r--
-                if (s.At(r, this.Column) != "")
+                if (!s.HiddenRows.Has(r) && s.At(r, this.Column) != "")
                     return s.MakeCell(r, this.Column)
             }
             return s.MakeCell(1, this.Column)
@@ -60,7 +66,7 @@ class FakeCell {
         c := Min(this.Column, s.ColCount + 1)
         while (c > 1) {
             c--
-            if (s.At(this.Row, c) != "")
+            if (!s.HiddenCols.Has(c) && s.At(this.Row, c) != "")
                 return s.MakeCell(this.Row, c)
         }
         return s.MakeCell(this.Row, 1)
@@ -83,20 +89,41 @@ class FakeRange {
         this._c1 := c1
         this._r2 := r2
         this._c2 := c2
-        ; ★ 수식이 있는지. 시트가 들고 있는 값을 그대로 쓴다.
-        this.HasFormula := sheet.HasFormula
     }
-    ; ★ COM 은 2차원 덩어리를 준다. 중첩 배열로 흉내 낸다 (ExcelBridge._Grid 가
-    ;   양쪽을 다 받는다).
+    ; ★ 수식이 있는지. 시트 전체 표시(HasFormula) 또는 범위 안의 수식 칸(FormulaCells).
+    ;   진짜처럼 묻기가 실패할 수도 있다(HasFormulaError).
+    HasFormula {
+        get {
+            s := this._sheet
+            if (s.HasFormulaError != "")
+                throw Error(s.HasFormulaError)
+            if (s.HasFormulaErrorBody != "" && this._r2 > 1)
+                throw Error(s.HasFormulaErrorBody)     ; 머리글 줄만 묻는 것은 된다
+            if s.HasFormula
+                return true
+            for k, _ in s.FormulaCells {
+                rc := StrSplit(k, ",")
+                if (rc[1] >= this._r1 && rc[1] <= this._r2 && rc[2] >= this._c1 && rc[2] <= this._c2)
+                    return ""                   ; 진짜는 섞여 있으면 빈 값을 준다
+            }
+            return false
+        }
+    }
+    ; ★ COM 은 2차원 덩어리를 준다. 중첩 배열로 흉내 낸다 (ExcelBridge._At 이
+    ;   양쪽을 다 받는다). ★ 진짜처럼 **한 칸 범위면 값 하나**를 준다.
     Value2 {
         get {
+            if (this._r1 = this._r2 && this._c1 = this._c2)
+                return this._sheet.At(this._r1, this._c1)
             out := []
             r := this._r1
             while (r <= this._r2) {
                 row := []
                 c := this._c1
                 while (c <= this._c2) {
-                    row.Push(this._sheet.At(r, c))
+                    ; 못 읽는 칸은 덩어리에서 빠진다 - 그 칸을 집으면 실패한다
+                    if (this._sheet.BrokenCell != r . "," . c)
+                        row.Push(this._sheet.At(r, c))
                     c++
                 }
                 out.Push(row)
@@ -116,12 +143,48 @@ class FakeEdge {
     }
 }
 
-; UsedRange 흉내. 자료가 실제로 있는 범위를 준다 (진짜 엑셀은 서식 때문에 더 넓게
-; 줄 수 있지만, 여기서는 **상한**으로만 쓰이므로 이걸로 충분하다).
-class FakeUsedRange {
-    __New(sheet) {
-        this.Column := 1
-        this.Columns := FakeEdge(sheet.ColCount)
+; sheet.Application.WorksheetFunction.CountA(범위) 흉내. ★ 숨김과 무관하게 센다.
+class FakeWorksheetFunction {
+    __New(log) {
+        this._log := log
+    }
+    CountA(rng) {
+        this._log.Push(1)
+        if (rng._sheet.CountAError != "")
+            throw Error(rng._sheet.CountAError)
+        s := rng._sheet
+        n := 0
+        ; 시트 끝 같은 먼 칸(Extra)은 따로 센다 - 배열을 백만 줄로 늘리지 않으려고
+        for k, v in s.Extra {
+            rc := StrSplit(k, ",")
+            if ((v != "") && rc[1] >= rng._r1 && rc[1] <= rng._r2 && rc[2] >= rng._c1 && rc[2] <= rng._c2)
+                n++
+        }
+        ; 결과가 "" 인 수식 칸도 진짜 COUNTA 는 센다
+        for k, _ in s.FormulaCells {
+            rc := StrSplit(k, ",")
+            if (s.At(rc[1], rc[2]) = "" && rc[1] >= rng._r1 && rc[1] <= rng._r2 && rc[2] >= rng._c1 && rc[2] <= rng._c2)
+                n++
+        }
+        r := rng._r1
+        last := Min(rng._r2, s.RowCount)
+        while (r <= last) {
+            c := rng._c1
+            lastC := Min(rng._c2, s.ColCount)
+            while (c <= lastC) {
+                if (s.At(r, c) != "")
+                    n++
+                c++
+            }
+            r++
+        }
+        return n + 0.0          ; 진짜도 실수로 준다
+    }
+}
+
+class FakeApplication {
+    __New(log) {
+        this.WorksheetFunction := FakeWorksheetFunction(log)
     }
 }
 
@@ -134,8 +197,17 @@ class FakeSheet {
         this.Rows := FakeEdge(1048576)
         this.Columns := FakeEdge(16384)
         this.HasFormula := false
+        this.HiddenRows := Map()        ; 숨긴 줄 번호 (필터 · 숨기기 · 접은 그룹)
+        this.HiddenCols := Map()
+        this.CountACalls := []          ; COUNTA 를 몇 번 불렀나
+        this.CountAError := ""          ; 주면 COUNTA 가 그 메시지로 실패한다
+        this.Extra := Map()             ; "행,열" -> 값. 배열 밖의 먼 칸 (시트 끝 등)
+        this.BrokenCell := ""           ; "행,열" - 여러 칸 Value2 에서 그 칸만 읽을 수 없다
+        this.FormulaCells := Map()      ; "행,열" -> true. 값이 "" 여도 COUNTA 는 센다 (="" 처럼)
+        this.HasFormulaError := ""      ; 주면 HasFormula 묻기가 그 메시지로 실패한다
+        this.HasFormulaErrorBody := ""  ; 주면 2행 이상을 덮는 범위의 묻기만 실패한다
+        this.Application := FakeApplication(this.CountACalls)
     }
-    UsedRange => FakeUsedRange(this)
     RowCount => this._grid.Length
     ColCount {
         get {
@@ -148,6 +220,8 @@ class FakeSheet {
         }
     }
     At(r, c) {
+        if this.Extra.Has(r . "," . c)
+            return this.Extra[r . "," . c]
         if (r < 1 || r > this._grid.Length)
             return ""
         row := this._grid[r]
@@ -320,6 +394,291 @@ CaseLastRowLooksAtEveryColumn() {
     T.Equal(recs[4][1], "G2")
 }
 T.Case("마지막 행을 모든 열에서 찾는다", "XL-01", CaseLastRowLooksAtEveryColumn)
+
+; ==============================================================================
+; ★★ 숨은 줄 · 숨은 열도 읽는다
+;
+;    End(xlUp) 로 끝을 찾던 때, 자동 필터로 아래 줄을 숨긴 채 저장한 통합문서를
+;    [읽어오기] 하면 숨은 줄이 **지워진 것**으로 잡혔다 (실제 엑셀 16 에서 재현:
+;    6–10행을 숨기면 End(xlUp) = 5). 숨긴 열도 같았다 (머리글 끝 = 숨긴 열 앞).
+; ==============================================================================
+
+FilteredGrid() {
+    grid := [["seq", "level1"]]
+    loop 9
+        grid.Push([String(A_Index <= 4 ? 1 : 2), "row" . (A_Index + 1)])
+    return grid
+}
+
+CaseRowsHiddenByFilterAreRead() {
+    sheet := FakeSheet("menus", FilteredGrid())
+    loop 5
+        sheet.HiddenRows[A_Index + 5] := true          ; 6–10행
+    ; 가짜가 진짜의 결함을 그대로 흉내 내는지 먼저 본다 - 아니면 이 시험은 아무것도 못 막는다
+    T.Equal(sheet.Cells.Item(1048576, 1).End(XlUpForFake).Row, 5
+        , "가짜의 End(xlUp) 가 숨은 줄을 건너뛰지 않습니다 - 시험의 전제가 틀렸습니다")
+
+    m := MakeBridge([sheet])
+    recs := m.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    T.Equal(recs.Length, 10
+        , "★★ 필터로 숨은 줄을 빼고 읽었습니다. [읽어오기] 가 그 줄들을 지운 것으로 잡습니다")
+    T.Equal(recs[10][2], "row10")
+}
+T.Case("★★ 필터로 숨은 아래 줄도 읽는다", "XL-01", CaseRowsHiddenByFilterAreRead)
+
+CaseHiddenHeaderColumnIsRead() {
+    sheet := FakeSheet("menus", [
+        ["seq", "level1", "level2"],
+        ["1", "a", "숨긴 열의 값"]])
+    sheet.HiddenCols[3] := true
+    m := MakeBridge([sheet])
+    recs := m.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    T.Equal(recs[1].Length, 3, "★★ 숨긴 열을 머리글 끝 밖으로 뺐습니다")
+    T.Equal(recs[2][3], "숨긴 열의 값")
+}
+T.Case("★★ 숨긴 열도 읽는다", "XL-01", CaseHiddenHeaderColumnIsRead)
+
+; 제목 없는 열의 값이 숨은 줄에만 있어도 거절한다
+CaseUnnamedValueInHiddenRowIsRefused() {
+    sheet := FakeSheet("menus", [
+        ["seq", "level1"],
+        ["1", "a"],
+        ["1", "b", "숨은 줄에 있는 값"]])
+    sheet.HiddenRows[3] := true
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "제목 없이 값만", "★ 숨은 줄의 제목 없는 값을 못 봤습니다")
+    T.Contains(msg, "C열")
+}
+T.Case("★ 숨은 줄의 제목 없는 값도 거절한다", "XL-08", CaseUnnamedValueInHiddenRowIsRefused)
+
+; 제목 없는 값이 상한(MaxCols) 밖에 있어도 본다 - 전에는 MaxCols 에서 멈췄다
+CaseUnnamedValueBeyondMaxColsIsRefused() {
+    sheets := [FakeSheet("menus", [
+        ["seq", "level1"],
+        ["1", "a", "", "", "멀리 있는 값"]])]
+    m := MakeBridge(sheets)
+    saved := ExcelBridge.MaxCols
+    ExcelBridge.MaxCols := 3
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    ExcelBridge.MaxCols := saved
+    T.Contains(msg, "E열", "★ 상한 밖의 제목 없는 값을 못 봤습니다")
+}
+T.Case("★ 상한 밖의 제목 없는 값도 거절한다", "XL-08", CaseUnnamedValueBeyondMaxColsIsRefused)
+
+; 셀 수를 못 세면 0 으로 치지 않고 거절한다 - 0 으로 치면 뒤가 조용히 잘린다
+CaseCountFailureIsRefused() {
+    sheet := FakeSheet("menus", [["seq", "level1"], ["1", "a"]])
+    sheet.CountAError := "가짜 실패"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "범위를 잡지 못했습니다", "★ 못 센 것을 빈 것으로 쳤습니다")
+    T.Contains(msg, "가짜 실패", "원래 오류를 전하지 않습니다")
+}
+T.Case("★ 못 세면 거절한다", "XL-01", CaseCountFailureIsRefused)
+
+; 시트 끝(1,048,576행 · 16,384열)까지 보더라도 묻는 횟수는 이분 찾기만큼이다
+CaseCountCallsStayLogarithmic() {
+    sheet := FakeSheet("menus", FilteredGrid())
+    m := MakeBridge([sheet])
+    m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    T.True(sheet.CountACalls.Length <= 60
+        , "COUNTA 를 " . sheet.CountACalls.Length . " 번 불렀습니다 - 칸마다 묻고 있습니다")
+}
+T.Case("COUNTA 는 이분 찾기만큼만 부른다", "XL-01", CaseCountCallsStayLogarithmic)
+
+; ★★ 머리글 끝은 **글자가 있는** 칸이다 (CsvStore 와 같은 기준).
+;    숨긴 C1 에 공백 한 칸만 있고 C5 에 메모가 있으면, COUNTA 끝(C)을 머리글로 쳐서 C 열 검사를
+;    건너뛰고, CsvStore 는 C 를 머리글로 안 쳐서 5행이 빈 줄로 버려졌다 - 경고 없이.
+CaseBlankHeaderCellDoesNotHideStrayValue() {
+    sheet := FakeSheet("menus", [
+        ["seq", "level1", " "],
+        ["1", "a", ""],
+        ["", "", ""],
+        ["", "", ""],
+        ["", "", "메모"]])
+    sheet.HiddenCols[3] := true
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "C열", "★★ 공백 머리글 아래의 값을 머리글 열로 읽어 조용히 버립니다")
+}
+T.Case("★★ 공백뿐인 머리글 칸 아래의 값도 거절한다", "XL-08", CaseBlankHeaderCellDoesNotHideStrayValue)
+
+CaseBlankHeaderCellAloneIsIgnored() {
+    sheet := FakeSheet("menus", [
+        ["seq", "level1", "  "],
+        ["1", "a", ""]])
+    m := MakeBridge([sheet])
+    recs := m.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    T.Equal(recs[1].Length, 2, "공백뿐인 머리글 칸을 열로 읽었습니다")
+}
+T.Case("공백뿐인 머리글 칸만 있으면 그 열은 읽지 않는다", "XL-08", CaseBlankHeaderCellAloneIsIgnored)
+
+; 한 칸짜리 시트 - 진짜 엑셀은 이때 값 덩어리가 아니라 값 하나를 준다
+CaseSingleCellSheet() {
+    m := MakeBridge([FakeSheet("menus", [["seq"]])])
+    recs := m.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    T.Equal(recs.Length, 1)
+    T.Equal(recs[1].Length, 1)
+    T.Equal(recs[1][1], "seq")
+}
+T.Case("한 칸짜리 시트를 읽는다", "XL-01", CaseSingleCellSheet)
+
+CaseEmptySheetGivesEmptyHeader() {
+    m := MakeBridge([FakeSheet("menus", [])])
+    recs := m.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    T.Contains(CsvStoreLikeRefusal(recs), "열 이름이 없습니다", "빈 시트를 위 계층이 막을 모양으로 주지 않습니다")
+}
+T.Case("빈 시트는 머리글 없는 것으로 준다", "XL-01", CaseEmptySheetGivesEmptyHeader)
+
+; 시트의 **물리적 끝** 칸의 값도 본다 (이분 찾기의 끝 경계)
+CasePhysicalLastRowIsSeen() {
+    sheet := FakeSheet("menus", [["seq"], ["1"]])
+    sheet.Extra["1048576,1"] := "끝"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "1048576", "★ 시트 마지막 줄의 값을 못 봤습니다")
+}
+T.Case("★ 시트 마지막 줄의 값도 본다", "XL-07", CasePhysicalLastRowIsSeen)
+
+CasePhysicalLastColumnIsSeen() {
+    sheet := FakeSheet("menus", [["seq"], ["1"]])
+    sheet.Extra["1,16384"] := "끝 머리글"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "16384열까지", "★ 시트 마지막 열의 머리글을 못 봤습니다")
+}
+T.Case("★ 시트 마지막 열의 머리글도 본다", "XL-07", CasePhysicalLastColumnIsSeen)
+
+CasePhysicalLastCellStrayIsSeen() {
+    sheet := FakeSheet("menus", [["seq"], ["1"]])
+    sheet.Extra["1048576,16384"] := "구석"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "XFD열", "★ 시트 맨 구석의 제목 없는 값을 못 봤습니다")
+}
+T.Case("★ 시트 맨 구석의 제목 없는 값도 본다", "XL-08", CasePhysicalLastCellStrayIsSeen)
+
+; 상한 경계: 정확히 상한이면 읽고, 하나 넘으면 거절
+CaseRowLimitBoundary() {
+    saved := ExcelBridge.MaxRows
+    ExcelBridge.MaxRows := 3
+    ok := MakeBridge([FakeSheet("menus", [["a"], ["1"], ["2"]])])
+    recs := ok.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    over := MakeBridge([FakeSheet("menus", [["a"], ["1"], ["2"], ["3"]])])
+    msg := ""
+    try over.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    ExcelBridge.MaxRows := saved
+    T.Equal(recs.Length, 3, "정확히 상한인 시트를 거절했습니다")
+    T.Contains(msg, "4행", "상한을 하나 넘은 시트를 받았습니다")
+}
+T.Case("행 상한 경계", "XL-07", CaseRowLimitBoundary)
+
+CaseColumnLimitBoundary() {
+    saved := ExcelBridge.MaxCols
+    ExcelBridge.MaxCols := 3
+    ok := MakeBridge([FakeSheet("menus", [["a", "b", "c"], ["1", "2", "3"]])])
+    recs := ok.Bridge.ReadSheets(TouchBook(), ["menus"])["menus"]
+    over := MakeBridge([FakeSheet("menus", [["a", "b", "c", "d"], ["1", "2", "3", "4"]])])
+    msg := ""
+    try over.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    ExcelBridge.MaxCols := saved
+    T.Equal(recs[1].Length, 3, "정확히 상한인 머리글을 거절했습니다")
+    T.Contains(msg, "4열까지", "상한을 하나 넘은 머리글을 받았습니다")
+}
+T.Case("열 상한 경계", "XL-07", CaseColumnLimitBoundary)
+
+; ★★ 칸을 못 읽으면 빈 칸으로 치지 않고 거절한다 (주소 칸이 조용히 비면 그 주소가 지워진다)
+;    머리글은 멀쩡하고 **본문의 주소 칸 하나만** 못 읽게 한다 - 그래야 본문 읽기의 결함을 본다.
+CaseUnreadableValuesAreRefused() {
+    sheet := FakeSheet("emailGroup", [["group_id", "email"], ["G1", "a@corp.example"]])
+    sheet.BrokenCell := "2,2"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["emailGroup"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "읽지 못했습니다", "★★ 못 읽은 칸을 빈 칸으로 넘겼습니다")
+}
+T.Case("★★ 칸을 못 읽으면 거절한다", "XL-01", CaseUnreadableValuesAreRefused)
+
+; ★★ 수식이 있는지 묻기가 실패하면 "수식 없음" 으로 치지 않고 거절한다
+CaseFormulaQueryFailureIsRefused() {
+    sheet := FakeSheet("emailGroup", [["group_id", "email"], ["G1", "a@corp.example"]])
+    sheet.HasFormulaError := "가짜 실패"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["emailGroup"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "읽지 못했습니다", "★★ 수식 묻기 실패를 삼키고 읽었습니다")
+    T.Contains(msg, "가짜 실패")
+}
+T.Case("★★ 수식 묻기가 실패하면 거절한다", "XL-09", CaseFormulaQueryFailureIsRefused)
+
+; ★★ 머리글 묻기는 되고 본문 범위 묻기만 실패해도 거절한다 (솔 3라운드: 위 시험은 첫 묻기에서 끝났다)
+CaseBodyFormulaQueryFailureIsRefused() {
+    sheet := FakeSheet("emailGroup", [["group_id", "email"], ["G1", "a@corp.example"]])
+    sheet.HasFormulaErrorBody := "본문 묻기 실패"
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["emailGroup"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "읽지 못했습니다", "★★ 본문 수식 묻기 실패를 삼키고 읽었습니다")
+    T.Contains(msg, "본문 묻기 실패")
+}
+T.Case("★★ 본문 범위의 수식 묻기만 실패해도 거절한다", "XL-09", CaseBodyFormulaQueryFailureIsRefused)
+
+; ★ 머리글 끝 바로 오른쪽의 `=""` - COUNTA 는 세고 글자는 없다. 잘라 낸 뒤 검사하면 놓친다.
+CaseEmptyFormulaRightOfHeaderIsRefused() {
+    sheet := FakeSheet("menus", [["seq", "level1"], ["1", "a"]])
+    sheet.FormulaCells["1,3"] := true
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["menus"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "수식이 있습니다", "★ 머리글 오른쪽의 빈 수식을 놓쳤습니다")
+}
+T.Case("★ 머리글 오른쪽의 빈 수식도 거절한다", "XL-09", CaseEmptyFormulaRightOfHeaderIsRefused)
+
+CaseFormulaInBodyCellIsRefused() {
+    sheet := FakeSheet("emailGroup", [["group_id", "email"], ["G1", "a@corp.example"]])
+    sheet.FormulaCells["2,2"] := true
+    m := MakeBridge([sheet])
+    msg := ""
+    try m.Bridge.ReadSheets(TouchBook(), ["emailGroup"])
+    catch as err
+        msg := err.Message
+    T.Contains(msg, "수식이 있습니다", "★★ 본문 칸의 수식을 놓쳤습니다")
+}
+T.Case("★★ 본문 칸 하나의 수식도 거절한다", "XL-09", CaseFormulaInBodyCellIsRefused)
 
 ; ==============================================================================
 ; ★★ 잘라 읽지 않는다 - 찾기를 상한에서 시작하면 안 된다

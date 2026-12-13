@@ -62,7 +62,10 @@ class SnapshotRestore {
     ; { Ok: false, Problem: "사람이 읽을 이유" }
     ; ------------------------------------------------------------------------------
     ; useLang: 화면 언어(Lang). 안 주면 한국어다.
-    Plan(dataDir, snapshotDir, useLang := "") {
+    ; liveParts: 지금 돌고 있는 설정. 주면 받는 사람이 달라지는 메뉴(TableDiff.RecipientDiff)를 계획에 담고
+    ;   (Summary 가 보여 준다), 이미 있는 주소 모양 그룹 이름을 거절하지 않는다 (CandidateCheck).
+    ; stopped: 전달 기능이 꺼져 있는가. 안 주면 liveParts 의 검증 결과로 정한다.
+    Plan(dataDir, snapshotDir, useLang := "", liveParts := "", stopped := "") {
         useLang := SnapshotRestore._LangOf(useLang)
         base := RTrim(String(dataDir), " `t\/")
         snap := RTrim(String(snapshotDir), " `t\/")
@@ -112,7 +115,10 @@ class SnapshotRestore {
             return { Ok: false, Problem: got.Problem }
         refusal := ""
         try {
-            refusal := CandidateCheck.Refusal(base, got.Parts, html.Files, useLang)
+            ; ★ 이름 규칙의 "이미 있는 설정" 으로 **백업 자신**을 넘긴다. 주소 모양 · 보이지 않는 글자가 든 그룹 이름은
+            ;   새로 만들 때만 막는다 - 백업에 든 이름은 그때 쓰던 것이다. 지금 설정을 넘기면, 그 이름을 바로잡은
+            ;   뒤로는 그 전의 백업을 하나도 되돌릴 수 없다 (2묶음 솔 10라운드). 되돌린 뒤 검증이 경고한다.
+            refusal := CandidateCheck.Refusal(base, got.Parts, html.Files, useLang, got.Parts)
         } catch as err {
             return { Ok: false, Problem: useLang.Tr("wb.snapCheckFailed", useLang.ErrText(err)) }
         }
@@ -128,9 +134,27 @@ class SnapshotRestore {
             return { Ok: false, Problem: useLang.Tr("wb.snapShadowed", list) }
         }
 
+        ; --- 5. 받는 사람이 달라지는 메뉴 (사람 단위로 보인다) -------------------
+        ; ★ 파일이 백업과 같아도 전달 기능이 다른 설정을 쓰고 있으면 바꿀 것이 있다 (15라운드: "바꿀 것이 없습니다"
+        ;   로 끝나고 메일은 계속 옛 사람에게 갔다).
+        recipients := ""
+        runningDiffers := false
+        if IsObject(liveParts) {
+            runningDiffers := TableDiff.Compare(liveParts, got.Parts, useLang).HasChanges
+            restored := Map()
+            for rel in html.Files
+                restored[rel] := snap . "\" . rel
+            recipients := TableDiff.RecipientDiff(liveParts, got.Parts, useLang
+                , CandidateCheck.BodyFileProblems(base, liveParts.Bodies)
+                , CandidateCheck.BodyFileProblems(base, got.Parts.Bodies, restored)
+                , (stopped = "") ? CandidateCheck.EngineStopped(liveParts) : stopped)
+        }
+
+        filesChange := tablesChanged || html.Changed.Length > 0 || html.Added.Length > 0
         return { Ok: true, Files: files, Tables: tables, Html: html
-            , HasChanges: (tablesChanged || html.Changed.Length > 0 || html.Added.Length > 0)
-            , SnapshotDir: snap }
+            , HasChanges: (filesChange || runningDiffers)
+            , FilesDiffer: false, FilesAhead: false, Retry: false     ; 부르는 쪽(SettingsChanges.PlanRestore)이 정한다
+            , SnapshotDir: snap, Parts: got.Parts, Recipients: recipients }
     }
 
     ; 스냅샷의 네 표를 읽어 모델로 만든다. 못 읽으면 { Ok: false, Problem }.
@@ -140,6 +164,7 @@ class SnapshotRestore {
     _PartsFrom(snap, useLang := "") {
         useLang := SnapshotRestore._LangOf(useLang)
         parts := { Levels: [], Menus: [], Groups: [], Bodies: [] }
+        menuHeaders := []
         jobs := [[ApprovalLevel, "Levels"], [MenuRow, "Menus"]
             , [RecipientEntry, "Groups"], [BodyTemplate, "Bodies"]]
         for job in jobs {
@@ -152,6 +177,8 @@ class SnapshotRestore {
                 return { Ok: false, Problem: useLang.Tr("wb.snapTableUnreadable", cls.TableName, useLang.ErrText(err)) }
             }
             table.Path := cls.TableName
+            if (cls = MenuRow)
+                menuHeaders := table.Headers
             res := RowMapper.HydrateAll(cls, table, useLang)
             if (res.Errors.Length > 0) {
                 text := useLang.Tr("wb.snapTableErrors", cls.TableName)
@@ -161,7 +188,11 @@ class SnapshotRestore {
             }
             parts.%job[2]% := res.Rows
         }
-        return { Ok: true, Parts: parts }
+        ; ★ 옛 판이 뜬 백업은 옛 모양 메뉴 표다 - 지금 설정과 같은 길로 주소를 옮겨 읽는다.
+        mig := RecipientMigration.Normalize(parts, menuHeaders, useLang)
+        if !mig.Ok
+            return { Ok: false, Problem: useLang.Tr("wb.snapTableErrors", MenuRow.TableName) . "`n  - " . mig.Problem }
+        return { Ok: true, Parts: mig.Parts }
     }
 
     ; 스냅샷의 본문 파일을 모아 지금 것과 대조한다.
@@ -208,13 +239,12 @@ class SnapshotRestore {
         liveBodies := base . "\" . SnapshotRestore.BodiesFolder
         if DirExist(liveBodies) {
             have := Map()
-            have.CaseSense := "Off"
             for rel in files
-                have[rel] := true
+                have[BodyTemplate.PathKey(rel)] := true
             loop files liveBodies . "\*.*", "FR" {
                 rel := SnapshotRestore.BodiesFolder . "\"
                     . SubStr(A_LoopFileFullPath, StrLen(liveBodies) + 2)
-                if !have.Has(rel)
+                if !have.Has(BodyTemplate.PathKey(rel))
                     kept.Push(rel)
             }
         }
@@ -283,6 +313,17 @@ class SnapshotRestore {
         }
         if (plan.Html.Kept.Length > 0)
             text .= "`n`n" . useLang.Tr("wb.sumKept", plan.Html.Kept.Length)
+        if (plan.HasProp("Recipients") && IsObject(plan.Recipients) && plan.Recipients.Lines.Length > 0) {
+            text .= "`n"
+            for line in plan.Recipients.Lines
+                text .= "`n" . line
+        }
+        if (plan.HasProp("FilesDiffer") && plan.FilesDiffer)
+            text .= "`n`n" . useLang.Tr("wb.filesDiffer")
+        if (plan.HasProp("FilesAhead") && plan.FilesAhead)
+            text .= "`n`n" . useLang.Tr("wb.filesAhead")
+        if (plan.HasProp("Retry") && plan.Retry)
+            text .= "`n`n" . useLang.Tr("wb.retryStart")
         if !plan.HasChanges
             text .= "`n`n" . useLang.Tr("wb.sumNoChange")
         return text

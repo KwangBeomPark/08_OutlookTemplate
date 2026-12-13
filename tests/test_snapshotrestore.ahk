@@ -41,8 +41,11 @@
 #Include ..\src\domain\WorkbookSchema.ahk
 #Include ..\src\domain\ActionRegistry.ahk
 #Include ..\src\domain\Catalog.ahk
+#Include ..\src\domain\RecipientMigration.ahk
+#Include ..\src\domain\TableDiff.ahk
 #Include ..\src\app\CandidateCheck.ahk
 #Include ..\src\app\SnapshotRestore.ahk
+#Include fixtures\CatalogFixture.ahk
 
 T.Init("SnapshotRestore")
 
@@ -378,5 +381,86 @@ CaseSummarySaysNothingChanges() {
     T.Contains(text, "달라지는 것이 없습니다", "달라질 게 없다는 것을 말하지 않습니다")
 }
 T.Case("달라질 것이 없으면 그렇게 말한다", "SR-06", CaseSummarySaysNothingChanges)
+
+; ==============================================================================
+; 7. 받는 사람 칸 넷 (1.5.1) - 옛 모양 백업도 되돌릴 수 있고, 받는 사람 변화를 사람 단위로 보인다
+; ==============================================================================
+
+; 백업의 menus 표를 옛 모양(받는 사람 칸 둘)으로 바꿔 쓴다
+WriteOldMenus(dir, rowsText) {
+    PutText(dir . "\menus_current.tsv", "seq`tlevel1`tlevel2`tto_groups`tcc_groups`tbody_id`taction`ttarget`tenabled`tnote`n" . rowsText)
+}
+
+LiveParts(dir) {
+    p := { Levels: [], Menus: [], Groups: [], Bodies: [] }
+    for spec in [["Levels", ApprovalLevel], ["Menus", MenuRow], ["Groups", RecipientEntry], ["Bodies", BodyTemplate]] {
+        t := CsvStore.ReadTable(dir . "\" . spec[2].TableName)
+        for r in t.Rows
+            p.%spec[1]%.Push(RowMapper.Hydrate(spec[2], r, spec[2].TableName))
+    }
+    return p
+}
+
+CaseOldFormatSnapshotIsMigrated() {
+    p := MakePair("x", "x")
+    WriteOldMenus(p.Snap, "1`tLv1 - A`tLv2 - 01`teRole1;direct@corp.example`tgrpA`tBODY1`tforward`t`t1`t`n")
+    plan := Restorer().Plan(p.Live, p.Snap, "", LiveParts(p.Live))
+    T.True(plan.Ok, "★ 옛 모양 백업을 되돌리지 못합니다: " . (plan.HasProp("Problem") ? plan.Problem : ""))
+    row := plan.Parts.Menus[1]
+    T.Equal(row.ToGroups, "eRole1")
+    T.Equal(row.ToEmails, "direct@corp.example", "★ 옛 모양 백업의 주소를 주소 칸으로 옮기지 않았습니다")
+    T.True(IsObject(plan.Recipients), "받는 사람 변화를 계산하지 않았습니다")
+    text := SnapshotRestore.Summary(plan)
+    T.Contains(text, "받는 사람이 달라지는 메뉴", "★ 되돌리기 요약에 받는 사람 변화가 없습니다")
+    T.Contains(text, "더 이상 전달하지 않는 메뉴", "백업에 없는 줄은 더 이상 전달하지 않습니다")
+}
+T.Case("★ 옛 모양 백업을 읽어 옮기고 받는 사람 변화를 보인다", "SR-07", CaseOldFormatSnapshotIsMigrated)
+
+CaseSnapshotWithOneEmailColumnIsRefused() {
+    p := MakePair("x", "x")
+    PutText(p.Snap . "\menus_current.tsv", "seq`tlevel1`tlevel2`tto_groups`tto_emails`tcc_groups`tbody_id`n1`tG`tI`teRole1`t`t`tBODY1`n")
+    plan := Restorer().Plan(p.Live, p.Snap)
+    T.False(plan.Ok, "★ 한 열만 있는 백업을 되돌리려 했습니다")
+    T.Contains(plan.Problem, "cc_emails")
+}
+T.Case("to_emails · cc_emails 중 하나만 있는 백업은 거절한다", "SR-07", CaseSnapshotWithOneEmailColumnIsRefused)
+
+; ★ 지금 본문 HTML 이 없어 실패하던 메뉴는 백업이 그 파일을 되돌리면 다시 전달된다 - 요약이 누구에게 가는지 보인다
+CaseRestoredBodyFileShowsWhoReceives() {
+    p := MakePair("x", "x")
+    FileDelete(p.Live . "\bodies\body1.html")
+    plan := Restorer().Plan(p.Live, p.Snap, "", LiveParts(p.Live))
+    T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
+    T.True(plan.Recipients.NowSends.Length > 0, "★ 본문 파일이 돌아와 다시 전달되는 메뉴가 보이지 않습니다")
+    T.Contains(SnapshotRestore.Summary(plan), "이제 전달됩니다")
+}
+T.Case("★ 본문 파일만 되돌려도 다시 전달되는 메뉴를 보인다", "SR-07", CaseRestoredBodyFileShowsWhoReceives)
+
+; 1.5.0 에서 쓰던 이름(NBSP · 주소 모양)을 바로잡은 뒤에도 그 전의 백업을 되돌릴 수 있어야 한다
+CaseBackupWithOldOddGroupNamesRestores() {
+    for odd in ["팀" . Chr(0xA0) . "A", "team@corp.example"] {
+        p := MakePair("x", "x")
+        g := CsvStore.ReadText(p.Snap . "\emailGroup_current.tsv")
+        PutText(p.Snap . "\emailGroup_current.tsv", RTrim(g, "`r`n") . "`n" . odd . "`tx@corp.example`t`t`t1`n")
+        plan := Restorer().Plan(p.Live, p.Snap, "", LiveParts(p.Live))
+        T.True(plan.Ok, "★ 예전 이름 때문에 백업을 되돌리지 못합니다: " . (plan.HasProp("Problem") ? plan.Problem : ""))
+        T.Equal(plan.Parts.Groups[plan.Parts.Groups.Length].GroupId, odd, "시험의 전제: 그 그룹이 백업에 있습니다")
+    }
+}
+T.Case("★ 예전에 쓰던 그룹 이름이 든 백업도 되돌린다", "SR-07", CaseBackupWithOldOddGroupNamesRestores)
+
+; ★ 지금 설정에 검증 오류가 있으면 앱은 전달을 시작하지 않는다 - 되돌리기 요약이 다시 전달되는 메뉴를 보여야 한다
+CaseRestoreFromStoppedEngineShowsWhoReceives() {
+    p := MakePair("x", "x")
+    live := LiveParts(p.Live)
+    T.False(CandidateCheck.EngineStopped(live), "시험의 전제: 멀쩡한 설정")
+    live.Menus.Push(Fx.ItemExtra("1", "Broken", "Link", Map("action", "openurl", "target", "")))
+    T.True(CandidateCheck.EngineStopped(live), "시험의 전제: 주소 없는 URL 메뉴는 검증 오류입니다")
+    plan := Restorer().Plan(p.Live, p.Snap, "", live)
+    T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
+    T.True(plan.Recipients.NowSends.Length > 0, "★ 다시 전달되는 메뉴를 보이지 않습니다")
+    T.Contains(SnapshotRestore.Summary(plan), "전달 기능이 꺼져 있어")
+}
+T.Case("★ 전달 기능이 꺼진 설정에서 되돌리면 다시 전달되는 메뉴를 보인다", "SR-07", CaseRestoreFromStoppedEngineShowsWhoReceives)
 
 ExitApp T.Summary()

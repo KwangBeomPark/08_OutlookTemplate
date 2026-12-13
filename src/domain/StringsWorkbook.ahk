@@ -222,6 +222,18 @@ class StringsWorkbook {
             , "★ 그 한 벌에 없는 본문 {1}개는 **그대로 둡니다** (지우지 않습니다)."
             , "* {1} body file(s) that are not in that set are **left as they are** (not deleted)."
             , "* Treści niewystępujące w tym zestawie ({1}) **pozostają bez zmian** (nie są usuwane)."],
+        ["wb.filesDiffer"
+            , "★ 저장된 설정 파일과 전달 기능이 지금 쓰는 설정이 서로 다릅니다. 받아들이면 둘 다 새 내용으로 맞춥니다 (파일을 직접 고치셨다면 그 내용은 자동 백업에만 남습니다)."
+            , "★ The saved settings files and the settings forwarding is using now are different. If you accept, both are set to the new content (if you edited the files yourself, your edits remain only in the automatic backup)."
+            , "★ Zapisane pliki ustawień różnią się od ustawień używanych teraz przez przekazywanie. Po zaakceptowaniu oba będą miały nową treść (jeśli pliki były zmieniane ręcznie, te zmiany zostaną tylko w automatycznej kopii)."],
+        ["wb.filesAhead"
+            , "★ 저장된 설정 파일에는 이미 이 내용이 들어 있지만, 전달 기능은 아직 다른 설정을 쓰고 있습니다. 받아들이면 전달 기능도 이 내용을 씁니다."
+            , "★ The saved settings files already have this content, but forwarding is still using different settings. If you accept, forwarding uses this content too."
+            , "★ Zapisane pliki ustawień mają już tę treść, ale przekazywanie używa jeszcze innych ustawień. Po zaakceptowaniu przekazywanie też będzie używać tej treści."],
+        ["wb.retryStart"
+            , "★ 저장된 설정은 이 내용과 같지만 전달 기능이 시작되지 않았습니다. 받아들이면 전달 기능을 다시 시작해 봅니다."
+            , "★ The saved settings are the same as this content, but forwarding has not started. If you accept, the app tries to start forwarding again."
+            , "★ Zapisane ustawienia są takie same, ale przekazywanie nie zostało uruchomione. Po zaakceptowaniu aplikacja spróbuje uruchomić je ponownie."],
         ["wb.sumNoChange"
             , "달라지는 것이 없습니다."
             , "Nothing will change."

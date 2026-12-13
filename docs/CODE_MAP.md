@@ -47,7 +47,10 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   paragraphs, `<br>`) and `EmptyDocument` is the blank file the Excel import can create;
   `Readable` breaks long HTML into lines for display only,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
-  content change, lost extra columns, mistakes validation does not block),
+  content change, lost extra columns, mistakes validation does not block); `RecipientDiff` lists
+  the menus whose real recipients change, person by person,
+  `RecipientMigration.ahk` moves addresses out of the group cells of an old (two recipient
+  columns, up to 1.5.0) menu table and proves the recipients stay the same,
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so
   two apps cannot read the same manifest differently),
   `UpdatePlan.ahk` every judgement about updating — version comparison, the channel values
