@@ -52,26 +52,34 @@ if (-not $SkipTests) {
     $discovered = Get-ChildItem -LiteralPath (Join-Path $quality 'tests') -Filter 'test_*.ahk' |
         Sort-Object Name | ForEach-Object { 'tests\' + $_.Name }
     if ($discovered.Count -lt 1) { throw 'No test files were discovered; the quality copy is wrong.' }
-    Write-Host ("Running " + ($discovered.Count + 1) + " AHK test files.")
-    foreach ($test in (@('src\OutlookTemplate.ahk') + $discovered)) {
-        $arguments = @('/ErrorStdOut=UTF-8', (Join-Path $quality $test))
-        if ($test -eq 'src\OutlookTemplate.ahk') { $arguments += '--self-test' }
-        # Each file gets a time limit: an error or message dialog in an unattended run waits forever
-        # (it happened twice on 2026-11-22). Fail the build instead, and say why.
-        $run = Invoke-NativeWithTimeout $BaseAhk $arguments $TestTimeoutSeconds
-        $run.Lines | ForEach-Object { Write-Host "  $_" }
-        if ($run.TimedOut) {
-            throw "AHK test $test did not finish within $TestTimeoutSeconds s and was stopped. A dialog was probably waiting for a click (a MsgBox without an injected Notify/Confirm, or an AutoHotkey error window)."
+    $testPaths = @('src\OutlookTemplate.ahk') + $discovered
+    $failedTests = [Collections.Generic.List[string]]::new()
+    Write-Host "Running $($testPaths.Count) AHK test files."
+    foreach ($test in $testPaths) {
+        Write-Host "Testing $test"
+        try {
+            $arguments = @('/ErrorStdOut=UTF-8', (Join-Path $quality $test))
+            if ($test -eq 'src\OutlookTemplate.ahk') { $arguments += '--self-test' }
+            $run = Invoke-NativeWithTimeout $BaseAhk $arguments $TestTimeoutSeconds
+            $run.Lines | ForEach-Object { Write-Host "  $_" }
+
+            # Incomplete output or runtime warnings invalidate an otherwise successful run.
+            if ($run.TimedOut) { throw "Timed out after $TestTimeoutSeconds seconds." }
+            if ($run.ExitCode -ne 0) { throw "Exit code $($run.ExitCode)." }
+            if (-not $run.Drained) { throw 'Output was still held open after the test ended.' }
+            $warned = @($run.Lines | Where-Object { $_ -match '==> Warning:' })
+            if ($warned.Count -gt 0) { throw "AutoHotkey warnings: $($warned -join ([Environment]::NewLine))" }
+        } catch {
+            $message = "${test}: $($_.Exception.Message)"
+            $failedTests.Add($message)
+            Write-Host "[FAIL] $message"
         }
-        if ($run.ExitCode -ne 0) { throw "AHK test $test failed with exit code $($run.ExitCode). $($run.Text)" }
-        # Output still open after the test ended (a child process kept it): what came later - a warning,
-        # a failure line - was not read. Do not count that as a pass.
-        if (-not $run.Drained) { throw "AHK test $test ended but its output was still held open by another process; the result cannot be trusted." }
-        # TestHarness routes #Warn to stdout instead of a modal dialog. A warning there is
-        # almost always a missing #Include, which used to block the build on a dialog box
-        # until someone clicked it. Fail on it instead of letting it scroll past.
-        $warned = $run.Lines | Where-Object { $_ -match '==> Warning:' }
-        if ($warned) { throw "AHK test $test produced warnings:`n$($warned -join "`n")" }
+    }
+    $passed = $testPaths.Count - $failedTests.Count
+    Write-Host "AHK test files: $passed passed, $($failedTests.Count) failed, $($testPaths.Count) total."
+    if ($failedTests.Count -gt 0) {
+        $summary = $failedTests -join [Environment]::NewLine
+        throw ("AHK validation failed. Test copy: $quality" + [Environment]::NewLine + $summary)
     }
 }
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null

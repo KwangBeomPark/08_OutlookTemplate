@@ -572,11 +572,13 @@ CaseVerifyLiveBackupAndStaging() {
         plan := { Before: SettingsPublisher.Stamps(dir, TABLES), OperationId: "" }
         if (which = "stage")
             plan.ValidateStage := (folder, hashes) => (WriteTable(folder, TABLES[2], "late"), 2)
-        snapshot := () => ChangeDuringBackup(dir, which)
+        snapshot := ChangeDuringBackup.Bind(dir, which)
         res := Pub().Publish(dir, TABLES, Stager("new"), snapshot, Map(), "import", plan)
         T.False(res.Ok, which)
-        T.False(SettingsPublisher.HasPending(dir))
-        T.Equal(ReadMark(dir, TABLES[2]), (which = "live") ? "late" : "old:" . TABLES[2])
+        changedFile := (which = "operation") ? SettingsPublisher.AppliedName : TABLES[2]
+        T.Equal(res.Problem, Lang("ko").Tr("data.changedFile", changedFile), which)
+        T.False(SettingsPublisher.HasPending(dir), which)
+        T.Equal(ReadMark(dir, TABLES[2]), (which = "live") ? "late" : "old:" . TABLES[2], which)
     }
 }
 ChangeDuringBackup(dir, which) {
