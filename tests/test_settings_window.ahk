@@ -3665,24 +3665,28 @@ T.Case("★ 일이 오류로 끝나도 닫고, 오류는 말한다", "MGR-51", C
 CaseImportTextTellsAboutTheFiles() {
     for how in ["same", "hand", "ahead"] {
         dir := NewDataDir()
-        asked := []
-        mw := OpenWindowRaw(dir, [], (text, title) => (asked.Push(text), false))
+        asked := [], notes := []
+        mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), false))
         running := mw._repo.Parts()
         mw._running := () => running
+
+        ; 엑셀 후보는 디스크 수정이나 다시 읽기 뒤에도 같다.
+        cand := mw._repo.Parts()
+        cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+        cand.Warnings := []
+        mw._workbook := FakeWorkbook(cand)
         if (how = "hand")
             FileAppend("Hand_1`thand@corp.internal`t`t1`n", dir . "\" . RecipientEntry.TableName, "UTF-8-RAW")
-        else if (how = "ahead") {
-            cand := mw._repo.Parts()
-            cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+        else if (how = "ahead")
             mw._repo.WriteParts(cand, dir)
-        }
         if (how != "same") {
-            ImportLateGroup(mw)
-            T.Equal(asked.Length, 0, "다시 읽기 전에 승인을 물었습니다")
+            mw._ImportFromExcel()
+            T.Equal(asked.Length, 0, "다시 읽기 전에 승인을 물었습니다 (" . how . ")")
+            T.Contains(notes[notes.Length], Trim(Lang("ko").Tr("data.changedFile", "")))
             mw._repo.Reload()
         }
-        ImportLateGroup(mw)
-        T.Equal(asked.Length, 1)
+        mw._ImportFromExcel()
+        T.Equal(asked.Length, 1, how . ": " . (notes.Length ? notes[notes.Length] : ""))
         T.Equal(InStr(asked[1], "서로 다릅니다") > 0, how = "hand", "★ 덮이는 파일 이야기가 틀립니다 (" . how . ")")
         T.Equal(InStr(asked[1], "이미 이 내용이") > 0, how = "ahead", "★ 이미 있는 파일 이야기가 틀립니다 (" . how . ")")
     }
