@@ -726,6 +726,10 @@ class StringsSettings {
             , "통합문서가 지금 설정과 같습니다. 바꿀 표는 없습니다.`n`n빈 본문 파일 {1}개를 만들었습니다. 본문 탭에서 채워 주세요."
             , "The workbook is the same as the current settings. No tables to change.`n`nEmpty body files created: {1}. Fill them in on the Email bodies tab."
             , "Skoroszyt jest taki sam jak bieżące ustawienia. Nie ma tabel do zmiany.`n`nUtworzone puste pliki treści: {1}. Uzupełnij je na karcie Treści e-maili."],
+        ["settings.workbookRetry"
+            , "엑셀 파일이 바뀌어 적용을 멈췄습니다. 다시 읽어 차이를 보여 드립니다."
+            , "The workbook changed. The import stopped. The app will read it again and show the new changes."
+            , "Skoroszyt został zmieniony. Przerwano import. Aplikacja wczyta plik ponownie i pokaże nowe zmiany."],
         ["settings.changedMeanwhile"
             , "확인 창이 떠 있는 동안 설정이 바뀌었습니다. 아무것도 적용하지 않았습니다. 다시 눌러 새 내용을 확인해 주십시오."
             , "The settings changed while the confirmation window was open. Nothing was applied. Please try again and check the new details."

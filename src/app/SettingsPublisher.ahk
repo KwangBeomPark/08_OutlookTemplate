@@ -72,7 +72,46 @@ class SettingsPublisher {
     static PendingName := "pending.tsv"
     static AppliedName := "applied.tsv"
     static StagingFolderName := "staging"
-    static RecordVersion := "1"
+    static RecordVersion := "2"
+
+    ; 열어 둔 핸들이 잠금이다. 프로세스가 중단돼도 다음 실행을 막지 않는다.
+    static Lock(base) {
+        if (this.StateDirFor(base) = "" || !DirExist(base))
+            throw I18n.Err("data.pubNoDir")
+        path := this.StateDirFor(base) . "\write.lock"
+        this._EnsureParent(path)
+        try {
+            held := FileOpen(path, "rw-rwd")
+            if held
+                return held
+        }
+        throw I18n.Err("data.writeBusy")
+    }
+
+    static FileStamp(path) {
+        if (FileExist(path) = "")
+            return "absent"
+        return FileHasher.Sha256(path)
+    }
+
+    static Stamps(base, names) {
+        values := Map()
+        for name in names
+            values[name] := this.FileStamp(base . "\" . name)
+        return values
+    }
+
+    static VerifyFiles(base, expected) {
+        for name, sha in expected {
+            if (this.FileStamp(base . "\" . name) != sha)
+                throw I18n.Err("data.changedFile", name)
+        }
+    }
+
+    LastOperation(base) {
+        rec := this.ReadApplied(base)
+        return IsObject(rec) && rec.Has("operationId") ? rec["operationId"] : ""
+    }
 
     ; 기록의 모양. key/value 두 열이면 뒤에 항목이 늘어도 옛 기록을 계속 읽는다.
     static RecordHeaders := ["key", "value"]
@@ -256,13 +295,24 @@ class SettingsPublisher {
         return { Ok: true }
     }
 
-    ; 통합문서를 다시 읽어 봤더니 설정과 같았다 - 마지막 적용 기록의 source.sha256 을 그 파일의 지문으로 고치고
-    ; source.checkedAtUtc 를 적는다 (applied.tsv 를 원자적으로 다시 쓴다).
+    ; 통합문서를 다시 읽어 봤더니 설정과 같았다 - 발행 원본 지문은 보존하고 checked.sha256 과
+    ; checked.atUtc 를 적는다 (applied.tsv 를 원자적으로 다시 쓴다).
     ;   * 마지막 기록의 source.kind 가 workbook 일 때만 (표가 그 통합문서에서 온 것일 때만 "같다" 가 말이 된다)
     ;   * pending 이 있으면 손대지 않는다 (하던 일이 applied 를 쓸 차례다)
     ;   * 표 · 백업 · pending 은 건드리지 않는다
     ;   { Ok, Problem }
-    MarkWorkbookChecked(dataDir, fingerprint) {
+    MarkWorkbookChecked(dataDir, fingerprint, verify := "") {
+        try {
+            lock := SettingsPublisher.Lock(dataDir)
+            if IsObject(verify)
+                verify.Call()
+            return this._MarkChecked(dataDir, fingerprint)
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+    }
+
+    _MarkChecked(dataDir, fingerprint) {
         base := RTrim(String(dataDir), " `t\/")
         sha := Trim(String(fingerprint))
         if (base = "" || sha = "")
@@ -270,22 +320,24 @@ class SettingsPublisher {
         if SettingsPublisher.HasPending(base)
             return { Ok: false, Problem: "" }
         ; 기준선도 이 지문으로 (applied 기록이 통합문서 것이 아니어도 "읽어 본 파일" 은 알아 둔다)
-        this.WriteWorkbookBaseline(base, sha)
+        baseline := this.WriteWorkbookBaseline(base, sha)
         rec := ""
         try {
             rec := this.ReadApplied(base)
         } catch {
             return { Ok: false, Problem: "" }
         }
-        if !IsObject(rec) || !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
-            return { Ok: false, Problem: "" }
+        if !IsObject(rec)
+            return baseline
+        if !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
+            return baseline
         ; 읽은 기록의 사본 (아래에서 "그 사이 바뀌지 않았는가" 를 본다)
         before := Map()
         before.CaseSense := "Off"
         for k, v in rec
             before[k] := v
-        rec["source.sha256"] := sha
-        rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
+        rec["checked.sha256"] := sha
+        rec["checked.atUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
         ; ★ 쓰기 직전에 다시 읽는다. 그 사이 다른 적용이 applied 를 새로 썼다면(operationId · 표 지문이 다르다)
         ;   그 기록을 우리가 읽은 옛 기록으로 덮어쓰면 안 된다 - 아무것도 하지 않는다.
         if HasMethod(this._beforeMarkWrite)
@@ -320,7 +372,27 @@ class SettingsPublisher {
     ; snapshot   : () => { Ok, Dir }  디스크의 지금 네 장을 뜬다
     ; source     : Map(key -> value). 무엇에서 왔는지 (통합문서 지문 등)
     ; ------------------------------------------------------------------------------
-    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "workbook-import") {
+    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "workbook-import", plan := "") {
+        if (dataDir = "" || !DirExist(dataDir))
+            return { Ok: false, Problem: this._lang.Tr("data.pubNoDir") }
+        try {
+            lock := SettingsPublisher.Lock(dataDir)
+            opId := SettingsPublisher.NewOperationId()
+            stagingDir := SettingsPublisher.StagingDirFor(dataDir, opId)
+            if FileExist(stagingDir)
+                throw I18n.Err("data.writeBusy")
+            try
+                return this._PublishLocked(dataDir, tableNames, stage, snapshot, source, operation, plan, opId)
+            finally {
+                if !SettingsPublisher.HasPending(dataDir) && DirExist(stagingDir)
+                    try DirDelete(stagingDir, true)
+            }
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+    }
+
+    _PublishLocked(dataDir, tableNames, stage, snapshot, source, operation, plan, opId) {
         base := RTrim(String(dataDir), " `t\/")
         if (base = "" || !DirExist(base))
             return { Ok: false, Problem: this._lang.Tr("data.pubNoDir") }
@@ -335,7 +407,9 @@ class SettingsPublisher {
             return { Ok: false, Problem: this._lang.Tr("data.pubReadPending", this._lang.ErrText(err)) }
         }
 
-        opId := SettingsPublisher.NewOperationId()
+        if !IsObject(plan)
+            plan := { Before: SettingsPublisher.Stamps(base, tableNames), OperationId: this.LastOperation(base) }
+        SettingsPublisher.VerifyFiles(base, plan.Before)
         stagingDir := SettingsPublisher.StagingDirFor(base, opId)
 
         ; --- 1. 스테이징 ----------------------------------------------------------
@@ -361,6 +435,11 @@ class SettingsPublisher {
             }
         }
 
+        ; 준비 폴더의 네 표를 실제 시작 경로로 다시 읽고 승인한 모델과 비교한다.
+        if plan.HasProp("ValidateStage")
+            plan.MenuFormat := plan.ValidateStage.Call(stagingDir, staged)
+        SettingsPublisher.VerifyFiles(stagingDir, staged)
+
         ; --- 2. 스냅샷 ------------------------------------------------------------
         ; ★ 그물을 못 쳤으면 **시작하지 않는다.** 스냅샷으로 복구한다고 말하면서
         ;   스냅샷 없이 덮어쓰는 것이 가장 나쁘다.
@@ -376,6 +455,14 @@ class SettingsPublisher {
             return { Ok: false, Problem: this._lang.Tr("data.pubSnapNone") }
         }
 
+        ; 교체 전 디스크와 방금 만든 백업이 둘 다 승인할 때 본 내용이어야 한다.
+        SettingsPublisher.VerifyFiles(snapDir, plan.Before)
+        SettingsPublisher.VerifyFiles(base, plan.Before)
+        if (this.LastOperation(base) !== plan.OperationId)
+            throw I18n.Err("data.changedFile", SettingsPublisher.AppliedName)
+        if plan.HasProp("VerifySource")
+            plan.VerifySource.Call()
+
         ; --- 3. pending 발행 ------------------------------------------------------
         rec := Map()
         rec.CaseSense := "Off"
@@ -387,11 +474,14 @@ class SettingsPublisher {
         rec["stagingDir"] := SettingsPublisher.Relative(base, stagingDir)
         rec["snapshotDir"] := SettingsPublisher.Relative(base, snapDir)
         rec["tableCount"] := String(tableNames.Length)
+        if plan.HasProp("MenuFormat")
+            rec["menus.format"] := String(plan.MenuFormat)
         for i, name in tableNames {
             ; ★ 표를 읽는 쪽이 칸의 앞뒤 공백을 뺀다 - " a.html" 을 그대로 적으면 이어서 할 때 다른 파일을 찾는다.
             ;   앞에 ".\" 를 붙이면 같은 파일이고 공백이 남는다 (2묶음 솔 11라운드).
             rec["table." . i . ".name"] := (SubStr(name, 1, 1) = " ") ? ".\" . name : name
             rec["table." . i . ".sha256"] := staged[name]
+            rec["table." . i . ".before"] := plan.Before[name]
         }
         if (source is Map) {
             for k, v in source
@@ -404,7 +494,10 @@ class SettingsPublisher {
         }
 
         ; --- 4~7 ------------------------------------------------------------------
-        return this._Install(base, rec)
+        installed := this._Install(base, rec)
+        if installed.Ok
+            installed.Stamp := staged
+        return installed
     }
 
     ; 기록대로 옮기고, 확인하고, applied 를 발행하고, pending 을 지운다.
@@ -413,9 +506,16 @@ class SettingsPublisher {
         stateDir := SettingsPublisher.StateDirFor(base)
         stagingDir := SettingsPublisher.Absolute(base, rec.Has("stagingDir") ? rec["stagingDir"] : "")
         snapDir := SettingsPublisher.Absolute(base, rec.Has("snapshotDir") ? rec["snapshotDir"] : "")
-        count := rec.Has("tableCount") ? Integer(rec["tableCount"]) : 0
+        op := rec.Has("operationId") ? rec["operationId"] : ""
+        if (!RegExMatch(op, "^[a-zA-Z0-9_-]+$") || stagingDir != SettingsPublisher.StagingDirFor(base, op))
+            return { Ok: false, Pending: true, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.whyUnsafe", stagingDir)) }
+        count := rec.Has("tableCount") && RegExMatch(rec["tableCount"], "^[1-9][0-9]{0,8}$") ? Integer(rec["tableCount"]) : 0
         if (count <= 0)
             return { Ok: false, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.whyEmpty")) }
+
+        version := rec.Has("recordVersion") ? rec["recordVersion"] : ""
+        if (version != "1" && version != SettingsPublisher.RecordVersion)
+            return { Ok: false, Pending: true, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.changedFile", "recordVersion")) }
 
         ; ★★ **첫 교체를 하기 전에 준비물을 전부 확인한다.**
         ;
@@ -448,6 +548,12 @@ class SettingsPublisher {
                         , this._lang.Tr("data.whyDup", name)) }
             }
             seen[name] := true
+            if (version = "2") {
+                k := "table." . i . ".before"
+                prior := rec.Has(k) ? rec[k] : ""
+                if (prior != "absent" && !RegExMatch(prior, "i)^[0-9a-f]{64}$"))
+                    return { Ok: false, Pending: true, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.whyNoHash", name)) }
+            }
 
             src := stagingDir . "\" . name
             if (FileExist(src) = "") {
@@ -461,6 +567,14 @@ class SettingsPublisher {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
                         , this._lang.Tr("data.whyNoHash", name)) }
+            }
+            if (version = "2") {
+                try actual := SettingsPublisher.FileStamp(base . "\" . name)
+                catch as err
+                    return { Ok: false, Pending: true, Problem: this._Stuck(base, snapDir
+                        , this._lang.Tr("data.whyMoveFail", name, this._lang.ErrText(err))) }
+                if (actual != want && actual != prior)
+                    return { Ok: false, Pending: true, Problem: this._Stuck(base, snapDir, this._lang.Tr("data.changedFile", name)) }
             }
             got := ""
             try got := this._hasher.Sha256(src)
@@ -501,7 +615,17 @@ class SettingsPublisher {
                 SettingsPublisher._EnsureParent(tmp)
                 SettingsPublisher._EnsureParent(dst)
                 FileCopy(src, tmp, true)
-                FileMove(tmp, dst, true)
+                want := rec["table." . i . ".sha256"]
+                if (this._hasher.Sha256(tmp) != want)
+                    throw I18n.Err("data.changedFile", name)
+                actual := SettingsPublisher.FileStamp(dst)
+                if (actual != want) {
+                    if (version = "2" && actual != rec["table." . i . ".before"])
+                        throw I18n.Err("data.changedFile", name)
+                    FileMove(tmp, dst, actual != "absent")
+                } else {
+                    FileDelete(tmp)
+                }
                 moved.Push(name)
             } catch as err {
                 return { Ok: false, Pending: true
@@ -577,8 +701,11 @@ class SettingsPublisher {
         if (base = "" || !DirExist(base))
             return { Ok: true, Recovered: false }
 
+        if !SettingsPublisher.HasPending(base)
+            return { Ok: true, Recovered: false }
         rec := ""
         try {
+            lock := SettingsPublisher.Lock(base)
             rec := this.ReadPending(base)
         } catch as err {
             ; ★★ 읽을 수 없는 pending 은 "할 일 없음" 이 **아니다.**
@@ -590,7 +717,9 @@ class SettingsPublisher {
             return { Ok: true, Recovered: false }
 
         ; ★ 앞으로 간다. 스테이징의 네 장은 이미 검증되고 승인된 것이다.
-        res := this._Install(base, rec)
+        try res := this._Install(base, rec)
+        catch as err
+            return { Ok: false, Recovered: false, Problem: this._Stuck(base, "", this._lang.ErrText(err)) }
         if res.Ok
             return { Ok: true, Recovered: true, OperationId: res.OperationId
                 , Written: res.Written }

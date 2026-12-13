@@ -727,4 +727,12 @@ CaseShowHiddenIsUnambiguous() {
 }
 T.Case("★ 보이지 않는 글자 표시는 겹치지 않는다", "F-033", CaseShowHiddenIsUnambiguous)
 
+
+CaseBodyRejectsSettingsFiles() {
+    for name in ["menus_current.tsv", ".\settings.INI.", "AppSetting.xlsx", ".ot-state\commit\a.html", "presets/_snapshots/x/a.html"]
+        T.Equal(BodyTemplate.PathCandidates("C:\data", name).Length, 0, name)
+    T.Equal(BodyTemplate.PathCandidates("C:\data", "templates/old.htm").Length, 2)
+}
+T.Case("설정과 백업 파일을 본문으로 쓰지 않는다", "F-034", CaseBodyRejectsSettingsFiles)
+
 ExitApp T.Summary()

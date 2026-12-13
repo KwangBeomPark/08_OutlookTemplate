@@ -476,7 +476,10 @@ class BodyTemplate {
             return false
         if InStr(p, ":")
             return false
-        return true
+        ; 설정 표, 통합문서, 적용 기록과 백업은 본문으로 읽거나 쓸 수 없다.
+        rel := this.NormalizeRelative(p)
+        return rel != "" && !RegExMatch(rel, "i)^(?:\.ot-state|presets\\_snapshots)(?:\\|$)")
+            && !RegExMatch(rel, "i)\.(?:tsv|ini|xlsx|xlsm|lock)$")
     }
 
     ; 상대 경로를 Windows 가 실제로 여는 글자로 맞춘다: "/" -> "\", ".\" 와 겹친 "\" 는 빼고, 조각 끝의 점과

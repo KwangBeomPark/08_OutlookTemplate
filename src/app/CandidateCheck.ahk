@@ -45,7 +45,13 @@ class CandidateCheck {
     ; useLang: 화면 언어(Lang). 안 주면 한국어다.
     ; liveParts: 쓰던 설정 ({Groups ...}) - 읽어오기는 지금 돌고 있는 설정, 되돌리기는 그 백업 자신. 주면 그 설정에 **이미 있는** 주소 모양 그룹 이름은
     ;   거절하지 않는다 (검증이 경고로 알린다). 안 주면 주소 모양 그룹 이름은 모두 거절한다.
-    static Refusal(dataDir, parts, willExist := "", useLang := 0, liveParts := "") {
+    static Check(dataDir, parts, willExist := "", useLang := 0, liveParts := "") {
+        refusal := this.Refusal(dataDir, parts, willExist, useLang, liveParts, &warnings)
+        return { Refusal: refusal, Warnings: warnings }
+    }
+
+    static Refusal(dataDir, parts, willExist := "", useLang := 0, liveParts := "", &warnings := "") {
+        warnings := []
         ui := IsObject(useLang) ? useLang : Lang("ko")
         if !IsObject(parts)
             return ui.Tr("data.candNone")
@@ -62,6 +68,7 @@ class CandidateCheck {
         try {
             cat := Catalog(parts.Levels, parts.Menus, parts.Groups, parts.Bodies)
             res := cat.Validate(ui)
+            warnings := res.Warnings
         } catch as err {
             ; ★ 검증이 **터지는 것**도 "쓸 수 없다" 다. 값이 그 칸에 맞지 않으면
             ;   (enabled 에 글자가 들어간 경우 ParseBool 이 던진다) 여기로 온다.

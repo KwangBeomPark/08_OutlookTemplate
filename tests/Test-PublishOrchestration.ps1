@@ -3,7 +3,8 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = Split-Path -Parent $PSScriptRoot
-$project = Split-Path -Leaf $repo
+# The checkout directory can have a suffix or a user-selected name.
+$project = '08_OutlookTemplate'
 $repository = "KwangBeomPark/$project"
 $isApp08 = $project.StartsWith('08_')
 $fixture = Join-Path $repo ('build\publish-tests-' + [guid]::NewGuid().ToString('N'))

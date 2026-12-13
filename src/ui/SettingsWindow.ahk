@@ -313,6 +313,7 @@ class SettingsWindow {
     _onClosed := ""           ; 사람이 창을 닫은 뒤 부른다 (루트가 준다 - 전달 기능 없이 이 창만 켜져 있을 때 앱을 끝낸다)
     _running := ""            ; 전달 기능이 지금 쓰는 설정을 묻는 함수 (루트가 준다 - SettingsChanges 로 넘긴다)
     _reloadWanted := false    ; 일하는 동안 트레이에서 다시 읽었다 (일이 끝나면 표를 새로 그린다)
+    ActivationRequired := false
     IsApplying := false       ; 승인을 다시 견주고 기록하는 중 (그동안 트레이의 [다시 읽기] 를 받지 않는다)
     _inWork := false          ; 엑셀 읽기 · 되돌리기 같은 긴 일을 하는 중 (그동안 창을 닫지 않는다)
     _closeWanted := false     ; 긴 일을 하는 중에 사람이 닫으려 했다 -> 끝나면 닫는다
@@ -2120,7 +2121,7 @@ class SettingsWindow {
     ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
     _ImportFromExcel() => this._Exclusive(() => this._DoImportFromExcel())
 
-    _DoImportFromExcel() {
+    _DoImportFromExcel(canRetry := true) {
         if this._BlockedByPending(this._lang.Tr("settings.argRead"))
             return
         if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
@@ -2154,54 +2155,59 @@ class SettingsWindow {
             return
         }
 
-        if plan.Same {
-            ; 표는 그대로여도 승인하신 빈 본문 파일은 만든다. 발행은 하지 않는다.
-            if (plan.ToCreate.Length = 0) {
-                this._Changes().NoteWorkbookRead(plan.Path, plan.Fingerprint)
-                try this.RefreshStatus()
-                this._Note(this._lang.Tr("settings.same"))
+        if (plan.Same && !plan.ToCreate.Length) {
+            res := this._WhileApplying(() => this._Changes().ApplyImport(plan))
+            if (!res.Ok && this._RetryChangedWorkbook(plan, canRetry))
                 return
-            }
-        } else {
-            shown := this._ImportConfirmText(plan)
-            if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), shown)
-                return
+            try this.RefreshStatus()
+            this._Note(res.Ok ? this._lang.Tr("settings.same") : res.Problem)
+            return
         }
-
-        res := plan.Same
-            ? this._WhileApplying(() => this._Changes().ApplyImport(plan))
-            : this._WhileApplying(() => this._ApplyApprovedImport(got, createMissing, shown))
+        shown := this._ImportConfirmText(plan)
+        if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), shown)
+            return
+        res := this._WhileApplying(() => this._ApplyApprovedImport(got, createMissing, shown, plan))
         if !IsObject(res) {
             this._Note(this._lang.Tr("settings.changedMeanwhile"))
             return
         }
+        if (!res.Ok && this._RetryChangedWorkbook(plan, canRetry))
+            return
         if !res.Ok && !res.HasProp("Publish") {
             this._Note(res.Problem)
             return
         }
-        if !res.Published {
-            this._RefreshBodyViews()
-            this._Note(this._lang.Tr("settings.sameCreated", res.Created))
-            return
-        }
+        if (res.Ok && plan.Same && res.Created)
+            res.Publish.Created := res.Created
         this._ShowPublished(res.Publish)
     }
 
     ; ★ 승인 창이 떠 있는 동안 트레이의 [다시 읽기] 로 지금 설정이 바뀔 수 있다. 승인하신 글이 지금도 맞을 때만 적용한다.
     ;   돌려주는 것: ApplyImport 의 결과, 글이 더는 맞지 않으면 "" (아무것도 바꾸지 않았다).
-    _ApplyApprovedImport(got, createMissing, shown) {
+    ; 이전 동의는 버리고 새 파일의 차이를 다시 보여 준다. 계속 바뀌면 반복하지 않는다.
+    _RetryChangedWorkbook(plan, canRetry) {
+        if (!canRetry || this._closeWanted || this._Changes().HasPending() || SettingsChanges.WorkbookMatches(plan))
+            return false
+        this._Note(this._lang.Tr("settings.workbookRetry"))
+        if !this._closeWanted
+            this._DoImportFromExcel(false)
+        return true
+    }
+
+    _ApplyApprovedImport(got, createMissing, shown, approved) {
         plan := this._Changes().PlanImport(got, createMissing)
-        if (!plan.Ok || plan.Same || this._ImportConfirmText(plan) !== shown)
+        if (!plan.Ok || !SettingsChanges.SameApproval(approved, plan) || this._ImportConfirmText(plan) !== shown)
             return ""
-        return this._Changes().ApplyImport(plan)
+        return this._Changes().ApplyImport(approved)
     }
 
     ; 되돌리기도 같다.
-    _ApplyApprovedRestore(snapshotDir, shown) {
+    _ApplyApprovedRestore(snapshotDir, shown, approved) {
         plan := this._Changes().PlanRestore(snapshotDir)
-        if (!plan.Ok || !plan.HasChanges || SnapshotRestore.Summary(plan, this._lang) !== shown)
+        if (!plan.Ok || !plan.HasChanges || !SettingsChanges.SameApproval(approved, plan)
+            || SnapshotRestore.Summary(plan, this._lang) !== shown)
             return ""
-        return this._Changes().Restore(plan, snapshotDir)
+        return this._Changes().Restore(approved, snapshotDir)
     }
 
     ; 승인을 다시 견주는 것부터 기록이 끝날 때까지. 그 사이 트레이에서 다시 읽으면 견준 설정과 바뀌는 설정이 달라져,
@@ -2209,9 +2215,13 @@ class SettingsWindow {
     _WhileApplying(work) {
         was := this.IsApplying
         this.IsApplying := true
-        try
-            return work.Call()
-        finally
+        try {
+            result := work.Call()
+            if (IsObject(result) && result.Ok && (result.HasProp("Activated")
+                || (result.HasProp("Published") && result.Published)))
+                this.ActivationRequired := true
+            return result
+        } finally
             this.IsApplying := was
     }
 
@@ -2277,7 +2287,7 @@ class SettingsWindow {
         if !this._AskLongConfirm(restoreLabel
             , this._lang.Tr("settings.restoreConfirm", SettingsWindow.StampText(sets[pick].Stamp, this._lang), shown))
             return
-        res := this._WhileApplying(() => this._ApplyApprovedRestore(sets[pick].Path, shown))
+        res := this._WhileApplying(() => this._ApplyApprovedRestore(sets[pick].Path, shown, plan))
         if !IsObject(res) {
             this._Note(this._lang.Tr("settings.changedMeanwhile"))
             return
@@ -2307,6 +2317,7 @@ class SettingsWindow {
         ;
         ; ★★ 전달 기능에 알리는 것이 먼저고, 화면을 새로 그리는 것과 **따로** 한다. 전에는 화면 그리기가 실패하면
         ;    (적용하는 사이 창이 닫힌 경우) 전달 기능에 알리지 않았다 - 파일은 새 설정인데 메일은 옛 사람에게 갔다.
+        this.ActivationRequired := true
         activated := res.Activated
         activateProblem := res.ActivateProblem
         if (activated && IsObject(this._onApplied)) {
@@ -2316,6 +2327,7 @@ class SettingsWindow {
                 activateProblem := this._lang.ErrText(err)
             }
         }
+        this.ActivationRequired := !activated
         viewProblem := ""
         if (res.Activated && this.IsOpen) {
             try {
@@ -2330,6 +2342,8 @@ class SettingsWindow {
         tail := ""
         if (res.SnapshotName != "")
             tail := this._lang.Tr("settings.publishTail", res.SnapshotName)
+        if res.HasProp("Created")
+            tail .= "`n`n" . this._lang.Tr("settings.sameCreated", res.Created)
         tail .= viewProblem
 
         if !activated {

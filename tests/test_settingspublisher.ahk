@@ -537,4 +537,66 @@ CaseRecoveryKeepsALeadingSpaceName() {
 }
 T.Case("★ 앞 공백이 있는 이름도 이어서 끝낸다", "PUB-03", CaseRecoveryKeepsALeadingSpaceName)
 
+
+CaseRecoveryRequiresOriginalOrInstalledBytes() {
+    for mode in ["conflict", "damaged", "retry"] {
+        dir := MakeDataDir("old")
+        state := MakeInterruptedState(dir)
+        p := Pub()
+        rec := p.ReadPending(dir)
+        rec["recordVersion"] := "2"
+        for i, name in TABLES
+            rec["table." . i . ".before"] := FileHasher.Sha256(state.Snapshot . "\" . name)
+        if (mode = "damaged")
+            rec.Delete("table.4.before")
+        if (mode = "conflict")
+            WriteTable(dir, TABLES[3], "user edit")
+        p._WriteRecord(SettingsPublisher.PendingPathFor(dir), rec)
+        res := p.Recover(dir)
+        T.Equal(res.Ok, mode = "retry")
+        T.Equal(SettingsPublisher.HasPending(dir), mode != "retry")
+        if (mode = "conflict") {
+            T.Equal(ReadMark(dir, TABLES[3]), "user edit")
+            T.Contains(res.Problem, TABLES[3])
+        } else {
+            expected := (mode = "retry") ? "new:" : "old:"
+            T.Equal(ReadMark(dir, TABLES[3]), expected . TABLES[3])
+        }
+    }
+}
+T.Case("복구 때 외부 수정과 손상된 2판 기록을 구별한다", "PUB-08", CaseRecoveryRequiresOriginalOrInstalledBytes)
+
+CaseVerifyLiveBackupAndStaging() {
+    for which in ["backup", "live", "stage", "operation"] {
+        dir := MakeDataDir("old")
+        plan := { Before: SettingsPublisher.Stamps(dir, TABLES), OperationId: "" }
+        if (which = "stage")
+            plan.ValidateStage := (folder, hashes) => (WriteTable(folder, TABLES[2], "late"), 2)
+        snapshot := () => ChangeDuringBackup(dir, which)
+        res := Pub().Publish(dir, TABLES, Stager("new"), snapshot, Map(), "import", plan)
+        T.False(res.Ok, which)
+        T.False(SettingsPublisher.HasPending(dir))
+        T.Equal(ReadMark(dir, TABLES[2]), (which = "live") ? "late" : "old:" . TABLES[2])
+    }
+}
+ChangeDuringBackup(dir, which) {
+    snap := SnapNow(dir)
+    if (which = "operation")
+        Pub()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("operationId", "other"))
+    else
+        WriteTable(which = "live" ? dir : snap.Dir, TABLES[2], "late")
+    return snap
+}
+T.Case("발행 전 백업 · 실제 파일 · 준비 파일 · 적용 번호를 대조한다", "PUB-08", CaseVerifyLiveBackupAndStaging)
+
+CaseExclusiveWriter() {
+    dir := MakeDataDir("old")
+    held := SettingsPublisher.Lock(dir)
+    T.False(Pub().Publish(dir, TABLES, Stager("new"), Snapper(dir)).Ok)
+    T.False(SettingsPublisher.HasPending(dir))
+    held.Close()
+    T.True(Pub().Publish(dir, TABLES, Stager("new"), Snapper(dir)).Ok)
+}
+T.Case("같은 폴더의 쓰기는 한 번에 하나만 허용한다", "PUB-08", CaseExclusiveWriter)
+
 ExitApp T.Summary()

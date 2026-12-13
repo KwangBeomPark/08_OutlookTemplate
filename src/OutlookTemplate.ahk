@@ -638,8 +638,22 @@ EngineSelect(level, menuRow) {
         return
     try {
         spec := ActionRegistry.Get(ActionRegistry.ActionForRow(menuRow))
-        prepared := spec.Prepare(menuRow, level, Engine.Catalog)
-        BodyLoader.Fill(prepared, AppDataDir)
+        ; 표는 메모리에, 본문은 디스크에 있다. 같은 설정에서 둘을 함께 가져온다.
+        was := A_IsCritical
+        Critical "On"
+        try {
+            if (Engine.Manager.IsApplying || Engine.Manager.ActivationRequired)
+                throw I18n.Err("data.reloadRequired")
+            if SettingsPublisher.HasPending(AppDataDir)
+                throw Error(SettingsPublisher.PendingMessage(AppDataDir, AppLang))
+            current := Engine.Catalog.FindMenuRow(menuRow.Seq, menuRow.Level1, menuRow.Level2)
+            if (current != menuRow)
+                throw I18n.Err("settings.changedMeanwhile")
+            prepared := spec.Prepare(menuRow, level, Engine.Catalog)
+            BodyLoader.Fill(prepared, AppDataDir)
+        } finally {
+            Critical was
+        }
         spec.Execute(prepared, { Composer: Engine.Composer, Shell: Engine.Shell })
     } catch as err {
         ShowActionFailure(err)
@@ -708,6 +722,7 @@ UseRepoSettings() {
         Engine.Presenter.UpdateCatalog(cat)
         Engine.Catalog := cat
         Engine.Running := running
+        Engine.Manager.ActivationRequired := false
         ; ★ 미리보기도 같은 끊기지 않는 구간에서 바꾼다. 밖에서 하면 적용 쪽이 여기서 끊긴 사이 다시 읽기가 새 설정을
         ;   그리고, 이어서 적용 쪽이 그보다 옛 설정을 미리보기에 얹는다 (21라운드, 솔).
         if (PreviewWin != 0) {

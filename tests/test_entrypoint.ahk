@@ -1014,4 +1014,14 @@ CaseRunningSettingsAreTrackedInOnePlace() {
 }
 T.Case("★ 승인 창은 전달 기능이 쓰는 설정과 비교한다", "F-160", CaseRunningSettingsAreTrackedInOnePlace)
 
+
+CaseSelectRequiresCompleteSettings() {
+    body := FuncBody("EngineSelect")
+    for guard in ["HasPending(", "IsApplying", "ActivationRequired", "current != menuRow"] {
+        pos := InStr(body, guard)
+        T.True(pos > 0 && pos < InStr(body, "BodyLoader.Fill("), guard)
+    }
+}
+T.Case("설정 교체 도중이나 복구 전에는 초안을 만들지 않는다", "F-160", CaseSelectRequiresCompleteSettings)
+
 ExitApp T.Summary()

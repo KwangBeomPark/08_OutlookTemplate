@@ -23,6 +23,43 @@
 ; SettingsPublisher.Recover 가 같은 자리에서 **앞으로** 마친다.
 ; ==============================================================================
 
+class RestoreCopy {
+    Dir := ""
+
+    __New(base, source, ui) {
+        files := AppPaths.NewTables.Clone()
+        loop files source . "\*.*", "FR" {
+            rel := SubStr(A_LoopFileFullPath, StrLen(source) + 2)
+            if this._IsTable(rel)
+                continue
+            if !BodyTemplate.IsSafeRelative(rel)
+                throw I18n.Err("data.changedFile", rel)
+            files.Push(rel)
+        }
+        dir := SettingsPublisher.StateDirFor(base) . "\restore-" . SettingsPublisher.NewOperationId()
+        if FileExist(dir)
+            throw I18n.Err("data.writeBusy")
+        DirCreate(dir)
+        this.Dir := dir
+        this.Stamp := SettingsPublisher.Stamps(source, files)
+        SettingsChanges.CopyInto(files, source, dir, ui)
+        SettingsPublisher.VerifyFiles(dir, this.Stamp)
+    }
+
+    _IsTable(rel) {
+        for name in AppPaths.NewTables {
+            if (name = rel)
+                return true
+        }
+        return false
+    }
+
+    __Delete() {
+        if (this.Dir != "")
+            try DirDelete(this.Dir, true)
+    }
+}
+
 class SettingsChanges {
     ; opts: { Repo, DataDir, Version, Lang, Publisher, Workbook, Running }
     ;   Running   : 전달 기능이 **지금 쓰고 있는** 설정을 돌려주는 함수 (모델 배열 한 벌, 전달 기능이 없으면 0).
@@ -74,9 +111,10 @@ class SettingsChanges {
                     return "restored"
                 ; 통합문서에서 들여온 기록이 있으면 그것이 기준이다 (성공한 발행은 언제나 이쪽을 다시 정본으로 만든다)
                 if (rec.Has("source.kind") && rec["source.kind"] = "workbook") {
-                    if !(rec.Has("source.sha256") && Trim(rec["source.sha256"]) != "")
+                    key := rec.Has("checked.sha256") ? "checked.sha256" : "source.sha256"
+                    if !(rec.Has(key) && Trim(rec[key]) != "")
                         return "unknown"
-                    return (StrUpper(Trim(rec["source.sha256"])) = StrUpper(sha)) ? "applied" : "changed"
+                    return (StrUpper(Trim(rec[key])) = StrUpper(sha)) ? "applied" : "changed"
                 }
             }
             ; 적용 기록이 없거나 통합문서 것이 아니다 (새 설치): [엑셀에서 편집하기] 가 만든 · 읽어 본 파일의 지문이 기준선이다
@@ -117,11 +155,28 @@ class SettingsChanges {
         SettingsChanges._hashCache := Map()
     }
 
-    ; 통합문서를 읽어 봤더니 지금 설정과 같았다 - 마지막 적용 기록(통합문서에서 온 것)의 지문을 이 파일의 것으로
-    ; 고쳐 둔다. 던지지 않는다. 돌려주는 것: 기록을 고쳤는가.
-    NoteWorkbookRead(path, fingerprint) {
+    ; 실제 적용과 변경 없는 읽기 모두 원본 파일을 캐시 없이 비교한다.
+    static WorkbookMatches(plan) {
+        try return CsvStore.IsRegularFile(plan.Path) && FileHasher.Sha256(plan.Path) = plan.Fingerprint
+        return false
+    }
+
+    _CheckWorkbook(path, fingerprint, plan := "") {
+        if !SettingsChanges.WorkbookMatches({ Path: path, Fingerprint: fingerprint })
+            throw I18n.Err("data.changedFile", path)
+        if IsObject(plan) {
+            SettingsPublisher.VerifyFiles(this._dataDir, plan.Before)
+            if (SettingsPublisher().LastOperation(this._dataDir) !== plan.OperationId)
+                throw I18n.Err("data.changedFile", SettingsPublisher.AppliedName)
+        }
+    }
+
+    NoteWorkbookRead(path, fingerprint, plan := "") {
         try {
-            res := SettingsPublisher({ Lang: this._lang }).MarkWorkbookChecked(this._dataDir, fingerprint)
+            res := SettingsPublisher({ Lang: this._lang }).MarkWorkbookChecked(this._dataDir, fingerprint
+                , () => this._CheckWorkbook(path, fingerprint, plan))
+            if res.Ok
+                SettingsChanges.ClearMemory()
             return res.Ok
         } catch {
             return false
@@ -214,8 +269,25 @@ class SettingsChanges {
     PlanRestore(snapshotDir) {
         if !AppPaths.IsRestorable(snapshotDir)
             return { Ok: false, Problem: this._lang.Tr("settings.restoreStale", String(snapshotDir)) }
-        now := this._RunningNow()
-        plan := SnapshotRestore().Plan(this._dataDir, snapshotDir, this._lang, now.Parts, now.Stopped)
+        try {
+            this._repo.AssertLoaded()
+            before := this._repo.LoadedStamp
+            op := SettingsPublisher().LastOperation(this._dataDir)
+            now := this._RunningNow()
+            copy := RestoreCopy(this._dataDir, RTrim(snapshotDir, "\/"), this._lang)
+            plan := SnapshotRestore().Plan(this._dataDir, copy.Dir, this._lang, now.Parts, now.Stopped)
+            if !plan.Ok
+                return plan
+            for rel, sha in SettingsPublisher.Stamps(this._dataDir, plan.Html.Files)
+                before[rel] := sha
+            plan.Before := before
+            plan.OperationId := op
+            plan.Copy := copy
+            plan.SnapshotDir := snapshotDir
+            plan.SourceStamp := copy.Stamp
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
         if (plan.Ok && IsObject(now.Parts)) {
             about := this._DiskAgainst(now.Parts, plan.Parts)
             plan.FilesDiffer := about.Overwritten
@@ -237,26 +309,101 @@ class SettingsChanges {
         src := Map()
         src["kind"] := "snapshot"
         src["path"] := SettingsPublisher.Relative(this._dataDir, snapshotDir)
-        return this.PublishFiles(plan.Files, snapshotDir, src, "snapshot-restore")
+        try {
+            if (plan.SnapshotDir != snapshotDir)
+                throw I18n.Err("settings.changedMeanwhile")
+            SettingsPublisher.VerifyFiles(snapshotDir, plan.SourceStamp)
+        } catch as err {
+            return { Ok: false, Problem: this._lang.ErrText(err) }
+        }
+        stage := (dir) => SettingsChanges.CopyInto(plan.Files, plan.Copy.Dir, dir, this._lang)
+        return this.Publish(plan.Files, stage, src, "snapshot-restore", plan)
     }
 
-    ; ==========================================================================
-    ; 발행
-    ; ==========================================================================
-
-    ; 후보 한 벌(모델 배열)을 기록한다.
-    ; justCreated: 이번 읽어오기가 막 만든 빈 본문 파일. 직전 설정 백업에서 뺀다.
-    PublishParts(parts, source, operation, justCreated := "") {
-        repo := this._repo
-        stage := (dir) => repo.WriteParts(parts, dir)
-        return this.Publish(AppPaths.NewTables, stage, source, operation, justCreated)
+    static SameApproval(a, b) {
+        if (a.OperationId !== b.OperationId || !this._SameStamp(a.Before, b.Before))
+            return false
+        if a.HasProp("SourceStamp")
+            return b.HasProp("SourceStamp") && this._SameStamp(a.SourceStamp, b.SourceStamp)
+        return a.Fingerprint = b.Fingerprint && a.BodyProblems == b.BodyProblems && a.Same = b.Same
     }
 
-    ; 백업의 파일들을 그대로 기록한다 (표 + 본문 HTML).
-    PublishFiles(files, fromDir, source, operation) {
-        ui := this._lang
-        stage := (dir) => SettingsChanges.CopyInto(files, fromDir, dir, ui)
-        return this.Publish(files, stage, source, operation)
+    static _SameStamp(a, b) {
+        if (a.Count != b.Count)
+            return false
+        for name, sha in a {
+            if !b.Has(name) || b[name] != sha
+                return false
+        }
+        return true
+    }
+
+    PublishParts(parts, source, operation, plan := "") {
+        if !IsObject(plan)
+            plan := { Before: this._repo.LoadedStamp, OperationId: SettingsPublisher().LastOperation(this._dataDir)
+                , Parts: parts, Same: false, EmptyFiles: [] }
+        files := AppPaths.NewTables.Clone()
+        for rel in plan.EmptyFiles
+            files.Push(rel)
+        stage := (dir) => this._StageParts(plan, dir)
+        return this.Publish(files, stage, source, operation, plan)
+    }
+
+    _StageParts(plan, dir) {
+        if plan.Same
+            SettingsChanges.CopyInto(AppPaths.NewTables, this._dataDir, dir, this._lang)
+        else
+            this._repo.WriteParts(plan.Parts, dir)
+        for rel in plan.EmptyFiles {
+            path := dir . "\" . rel
+            SplitPath(path, , &parent)
+            DirCreate(parent)
+            CsvStore.WriteTextAtomic(path, HtmlTidy.EmptyDocument())
+        }
+    }
+
+    _ValidateStage(plan, dir, staged) {
+        if plan.HasProp("SourceStamp") {
+            SettingsPublisher.VerifyFiles(dir, plan.SourceStamp)
+        } else {
+            for rel in plan.EmptyFiles {
+                text := CsvStore.ReadText(dir . "\" . rel)
+                if (StrReplace(text, "`r`n", "`n") !== StrReplace(HtmlTidy.EmptyDocument(), "`r`n", "`n"))
+                    throw I18n.Err("data.changedFile", rel)
+            }
+        }
+        repo := Repository(dir, "", this._lang)
+        repo.LoadVerified(staged)
+        parts := repo.Parts()
+        html := plan.HasProp("Html") ? plan.Html.Files : plan.EmptyFiles
+        check := CandidateCheck.Check(this._dataDir, parts, html, this._lang, plan.Parts)
+        if (check.Refusal != "")
+            throw Error(check.Refusal)
+        diff := TableDiff.Compare(plan.Parts, parts, this._lang)
+        if (diff.HasChanges || diff.Recipients.Lines.Length)
+            throw I18n.Err("settings.changedMeanwhile")
+        return repo.MenuFormat
+    }
+
+    _VerifySource(plan, checkBase := false) {
+        if plan.HasProp("SourceStamp") {
+            if SnapshotRestore()._Shadowed(this._dataDir, plan.Html.Files).Length
+                throw I18n.Err("settings.changedMeanwhile")
+            return
+        }
+        if !plan.HasProp("Fingerprint")
+            return
+        this._CheckWorkbook(plan.Path, plan.Fingerprint, checkBase ? plan : "")
+        for path in plan.Absent {
+            if CsvStore.IsRegularFile(path)
+                throw I18n.Err("data.changedFile", path)
+        }
+        overlay := Map()
+        for rel in plan.EmptyFiles
+            overlay[rel] := ""
+        now := CandidateCheck.BodyFileProblems(this._dataDir, plan.Parts.Bodies, overlay)
+        if (SettingsChanges._BodyProblemKey(now) !== plan.BodyProblems)
+            throw I18n.Err("settings.changedMeanwhile")
     }
 
     static CopyInto(files, fromDir, toDir, useLang := 0) {
@@ -282,21 +429,14 @@ class SettingsChanges {
     ; ★ 창은 기록이 끝난 **뒤에** 화면과 엔진을 갈아 끼운다. 먼저 바꿔 놓고 기록이 실패하면, 화면은
     ;   새 설정인데 디스크는 옛 설정이 된다. 그래서 여기서는 디스크 기록 + 저장소 다시 읽기까지만 하고,
     ;   화면 새로 고침과 OnApplied 는 창이 이 결과를 받아서 한다.
-    Publish(files, stage, source, operation, justCreated := "") {
-        ; ★★ **덮어쓸 파일을 전부 스냅샷에 알려 준다.**
-        ;
-        ;    전에는 스냅샷을 인자 없이 불렀다. 그러면 CopyLiveSet 은
-        ;    표 네 장과 `bodies\` 와 **지금 표가 참조하는** 본문만 뜬다. 복원이
-        ;    덮어쓰는 본문 중 표가 참조하지 않는 것(아직 안 쓰는 새 본문, 뿌리에 떠
-        ;    있는 옛 본문)은 **되돌릴 자리 없이 사라진다.**
-        ;
-        ;    Repository.CopyLiveSet 의 주석이 이미 그 규칙을 적고 있었다 - "부르는
-        ;    쪽이 이 파일을 지금 덮어쓸 참이라고 알려 주는 경로. 표에 적혀 있든 없든
-        ;    반드시 뜬다." 발행 쪽이 그것을 지키지 않고 있었다. 검토에서 잡았다.
+    Publish(files, stage, source, operation, plan) {
         pub := this._NewPublisher()
         snaps := this.Snapshots()
+        guard := { Before: plan.Before, OperationId: plan.OperationId
+            , ValidateStage: (dir, staged) => this._ValidateStage(plan, dir, staged)
+            , VerifySource: () => this._VerifySource(plan) }
         res := pub.Publish(this._dataDir, files, stage
-            , () => snaps.Live(files, justCreated), source, operation)
+            , () => snaps.Live(files), source, operation, guard)
         if !res.Ok
             return { Ok: false, Problem: res.Problem }
 
@@ -307,7 +447,10 @@ class SettingsChanges {
         problem := ""
         ses := ""
         try {
-            this._repo.Load()
+            if res.HasProp("Stamp")
+                this._repo.LoadVerified(res.Stamp)
+            else
+                this._repo.Load()
             ses := this._repo.OpenDraft()
         } catch as err {
             activated := false
@@ -397,22 +540,19 @@ class SettingsChanges {
     ;   createMissing: 창이 [예] 를 받았다 = 빠진 본문 HTML 을 빈 파일로 만들어도 된다.
     ;   { Ok: false, Problem }
     ;   { Ok: true, Parts, Path, Fingerprint, ToCreate: [만들 빈 본문 파일의 절대 경로...], Diff, Same, Warnings }
-    ;   Same: 표가 지금과 같다 (그래도 승인된 빈 본문 파일은 만든다 - 발행은 하지 않는다).
-    ;     받는 사람은 이미 승인된 그대로이고 빈 파일을 만들지는 따로 물었으므로, 창은 차이 확인을 또 묻지 않는다.
-    ;
-    ; ★★ **검사가 터지는 것은 "문제 없음" 이 아니다.**
-    ;
-    ;    전에는 `try refusal := ...` 로 감싸 놓았다. 그러면 검사 자체가 던질 때
-    ;    (예: `enabled` 칸에 `banana` 가 들어 있어 ParseBool 이 던진다) 예외가
-    ;    삼켜지고 refusal 이 "" 로 남아 **그대로 발행된다.** 쓸 수 없는 설정이
-    ;    디스크에 들어가고, 그다음 앱이 못 뜬다. 검토에서 잡았다.
-    ;    검사는 **닫히는 쪽으로** 실패해야 한다.
-    ; ★ CandidateCheck 가 **스냅샷 되돌리기와 같은 검사**다. 검사가 두 군데
-    ;   있으면 어긋난다.
+    ;   Same: 표가 지금과 같다. 빈 본문을 추가하면 전달이 가능해질 수 있어 차이를 확인하고 발행한다.
     ; ★ 새 본문 파일은 **받아들이신 뒤에**(적용 때) 만든다 - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
     ;   [아니오] 면 아래 검사가 전과 같은 문구로 거절한다. 되돌리기(스냅샷)는 이 길이 아니다.
     PlanImport(cand, createMissing) {
         ui := this._lang
+        try {
+            this._repo.AssertLoaded()
+            before := this._repo.LoadedStamp
+            op := SettingsPublisher().LastOperation(this._dataDir)
+        } catch as err {
+            return { Ok: false, Problem: ui.ErrText(err) }
+        }
+        absent := []
         toCreate := []
         if createMissing {
             for m in cand.Missing {
@@ -426,8 +566,12 @@ class SettingsChanges {
                 arrived := false
                 for p in places
                     arrived := arrived || CsvStore.IsRegularFile(p)
-                if (places.Length > 1 && !arrived)
+                if (places.Length > 1 && !arrived) {
+                    if FileExist(places[2])
+                        return { Ok: false, Problem: ui.Tr("settings.bodyIsFolder", places[2]) }
                     toCreate.Push(places[2])
+                    absent.Push(places*)
+                }
             }
         }
 
@@ -438,10 +582,14 @@ class SettingsChanges {
             willExist := []
             for p in toCreate {
                 rel := LTrim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), "\")
+                before[rel] := "absent"
                 willExist.Push(rel)
                 newFiles[rel] := ""             ; 빈 파일로 생긴다
             }
-            refusal := CandidateCheck.Refusal(this._dataDir, cand.Parts, willExist, ui, this._LiveParts())
+            check := CandidateCheck.Check(this._dataDir, cand.Parts, willExist, ui, this._LiveParts())
+            refusal := check.Refusal
+            warnings := cand.Parts.Warnings.Clone()
+            warnings.Push(check.Warnings*)
             if (refusal = "")
                 refusal := CandidateCheck.NewHiddenAddressProblem(cand.Parts, ui, this._LiveParts())
         } catch as err {
@@ -483,89 +631,30 @@ class SettingsChanges {
             , ToCreate: toCreate, Diff: diff, Same: same
             , BodyProblems: SettingsChanges._BodyProblemKey(badAfter)
             , FilesDiffer: about.Overwritten, FilesAhead: about.Ahead, Retry: retry
-            , Warnings: cand.Parts.Warnings }
+            , Before: before, OperationId: op, Absent: absent, EmptyFiles: willExist
+            , Warnings: warnings }
     }
 
-    ; 승인된 계획을 적용한다: 빈 본문 파일을 만들고, 표가 달라졌으면 발행한다.
-    ;   { Ok: false, Problem }                         빈 본문 파일을 만들지 못했다 (만든 것은 지웠다)
-    ;   { Ok: true, Published: false, Created: n }     표는 그대로다 - 승인된 빈 본문 파일 n 개만 만들었다
-    ;   { Ok: <발행이 됐는가>, Published: true, Publish: <Publish 의 결과>, Created: n }
-    ;       발행이 실패하면 만든 빈 파일을 지웠다 (pending 이 남았으면 두었다)
-    ;
-    ; ★ 순서: 빈 파일 만들기 -> 발행. 하나라도 못 만들면 표를 들여놓지 않는다 (파일 없는 본문을 가리키는
-    ;   표가 되므로).
-    ; ★ made 를 발행에 넘긴다: 직전 설정 백업은 **빈 파일이 생기기 전의 모습**이어야 한다.
-    ;   백업에 빈 파일이 들어 있으면, 나중에 그 백업으로 되돌릴 때 그 사이 사용자가 채운
-    ;   본문을 빈 파일로 덮어쓴다.
+    ; 표가 같아도 본문을 추가하면 네 표와 본문을 한 번에 발행한다.
     ApplyImport(plan) {
-        made := []
-        failure := this._CreateEmptyBodies(plan.ToCreate, made)
-        if (failure = "")
-            failure := this._BodiesChangedSince(plan)
-        if (failure != "") {
-            this._RemoveCreatedBodies(made)
-            return { Ok: false, Problem: failure }
-        }
-        if plan.Same {
-            this.NoteWorkbookRead(plan.Path, plan.Fingerprint)
-            return { Ok: true, Published: false, Created: made.Length }
-        }
-
-        src := Map()
-        src["kind"] := "workbook"
-        src["path"] := SettingsPublisher.Relative(this._dataDir, plan.Path)
-        src["sha256"] := plan.Fingerprint
-        res := ""
         try {
-            res := this.PublishParts(plan.Parts, src, "workbook-import", made)
+            this._VerifySource(plan, true)
         } catch as err {
-            this._CleanupAfterFailedImport(made)
-            throw err
+            return { Ok: false, Problem: this._lang.ErrText(err) }
         }
-        ; 발행이 실패하면 방금 만든 빈 파일을 남기지 않는다 (표는 그대로인데 파일만 남는다).
-        if !res.Ok
-            this._CleanupAfterFailedImport(made)
-        return { Ok: res.Ok, Published: true, Publish: res, Created: made.Length }
-    }
-
-    ; ★ 발행이 실패했어도 **표가 이미 바뀌었을 수 있다.** 적용 기록을 못 쓰는 따위로 끝나면
-    ;   하던 일(pending)이 남고, 다음 시작에 표를 다시 적용한다 - 그때 표는 방금 만든 파일을
-    ;   가리킨다. 그러니 pending 이 남아 있으면 파일을 지우지 않는다.
-    _CleanupAfterFailedImport(made) {
-        if this.HasPending()
-            return
-        this._RemoveCreatedBodies(made)
-    }
-
-    ; 빈 본문 파일을 만든다. 만든 것만 created 에 담는다. 하나라도 못 만들면 사람에게 말할 글을 돌려준다
-    ; (다 만들었으면 "").
-    ;
-    ; ★ **만들기는 덮어쓰지 않는다.** 임시 파일에 쓴 뒤 덮어쓰기 없는 이동으로 놓는다
-    ;   (CsvStore.CreateTextIfAbsent). 사이에 사용자나 동기화가 만든 파일이 있으면 그
-    ;   파일을 그대로 두고 건너뛴다 - 우리가 만든 것이 아니므로 created 에도 넣지 않는다.
-    _CreateEmptyBodies(paths, created) {
-        ui := this._lang
-        empty := HtmlTidy.EmptyDocument()
-        for p in paths {
-            if CsvStore.IsRegularFile(p)
-                continue
-            if (FileExist(p) != "")
-                return ui.Tr("settings.bodyIsFolder", p)
-            try {
-                if this._CreateNewBody(p, empty)
-                    created.Push(p)
-            } catch as err {
-                return ui.Tr("settings.bodyCreateFailed", ui.ErrText(err))
-            }
-            ; ★ 만들지 못했으면(그 사이 같은 이름이 생겼다) 그것이 **파일**인지 다시 본다. 폴더가 생겼으면
-            ;   본문 파일이 없는 채로 표를 들여놓게 된다 - 멈춘다.
-            if !CsvStore.IsRegularFile(p)
-                return ui.Tr("settings.bodyIsFolder", p)
+        if (plan.Same && !plan.EmptyFiles.Length) {
+            if !this.NoteWorkbookRead(plan.Path, plan.Fingerprint, plan)
+                return { Ok: false, Problem: this._lang.Tr("settings.changedMeanwhile") }
+            return { Ok: true, Published: false, Created: 0 }
         }
-        return ""
+        src := Map("kind", "workbook", "path", SettingsPublisher.Relative(this._dataDir, plan.Path)
+            , "sha256", plan.Fingerprint)
+        res := this.PublishParts(plan.Parts, src, "workbook-import", plan)
+        if res.Ok
+            SettingsChanges.ClearMemory()
+        return { Ok: res.Ok, Published: true, Publish: res, Created: res.Ok ? plan.EmptyFiles.Length : 0 }
     }
 
-    ; 쓸 수 없는 본문의 모음을 한 글로 (계획 때와 적용 직전을 견준다).
     static _BodyProblemKey(problems) {
         out := ""
         for p in problems
@@ -573,39 +662,6 @@ class SettingsChanges {
         return out
     }
 
-    ; 빈 파일까지 만든 지금, **전달할 때 실제로 읽을 본문**이 승인하신 계획과 같은가. 같으면 "".
-    ; ★ 그 사이 들어온 파일이 읽을 수 없는 것이면(만들려던 자리든, 먼저 보는 다른 자리든) 승인하신 글은 "이제
-    ;   전달됩니다" 인데 전달은 실패한다 - 표를 들여놓기 전에 멈춘다 (16 · 17라운드). 확인이 터져도 멈춘다.
-    _BodiesChangedSince(plan) {
-        try {
-            now := CandidateCheck.BodyFileProblems(this._dataDir, plan.Parts.Bodies)
-            if (SettingsChanges._BodyProblemKey(now) == plan.BodyProblems)
-                return ""
-        } catch as err {
-            return this._lang.Tr("settings.checkCrashed", this._lang.ErrText(err))
-        }
-        return this._lang.Tr("settings.changedMeanwhile")
-    }
-
-    ; 이 읽어오기가 만든 파일을 지운다. **우리가 쓴 빈 문서 그대로일 때만** 지운다 -
-    ; 그 사이 사용자가 채웠다면 그 글을 건드리지 않는다.
-    _RemoveCreatedBodies(created) {
-        empty := StrReplace(HtmlTidy.EmptyDocument(), "`r`n", "`n")
-        for p in created {
-            try {
-                if (CsvStore.IsRegularFile(p)
-                    && StrReplace(CsvStore.ReadText(p), "`r`n", "`n") == empty)
-                    FileDelete(p)
-            }
-        }
-    }
-
-    ; ==========================================================================
-    ; 본문 HTML
-    ; ==========================================================================
-
-    ; 본문 파일을 읽는다 (보여 주려고). 읽지 못하면(인코딩 등) 이유(화면 언어)를 Problem 에 담는다.
-    ;   { Exists, Text, Problem }
     ReadBody(full) {
         exists := CsvStore.IsRegularFile(full)
         text := ""
@@ -663,7 +719,18 @@ class SettingsChanges {
     WriteBody(full, text, allowUnbacked := false) {
         if this.HasPending()
             return { Ok: false, Blocked: true }
+        base := RTrim(this._dataDir, "\/") . "\"
+        rel := SubStr(full, StrLen(base) + 1)
+        if (SubStr(full, 1, StrLen(base)) != base || !BodyTemplate.IsSafeRelative(rel))
+            return { Ok: false, Problem: this._lang.Tr("dom.catUnsafePath", full) }
         try {
+            lock := SettingsPublisher.Lock(this._dataDir)
+            if this.HasPending()
+                return { Ok: false, Blocked: true }
+            ; 다시 읽지 않은 외부 변경도 확인하고, 백업부터 저장까지 연결 표를 고정한다.
+            try held := this._repo.HoldBodyTable()
+            catch
+                return { Ok: false, Moved: true, Problem: this._lang.Tr("data.changedFile", BodyTemplate.TableName) }
             dir := ""
             SplitPath(full, , &dir)
             if (dir != "" && !DirExist(dir))

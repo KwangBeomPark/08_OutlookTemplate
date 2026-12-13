@@ -46,6 +46,37 @@ class Repository {
     ; 공개 조회 (반환 배열·객체는 전부 사본)
     ; --------------------------------------------------------------------------
     Current => this._current
+    _loadedStamp := Map()
+    LoadedStamp => this._loadedStamp.Clone()
+    MenuFormat := 0
+
+    ; 설치된 바이트가 승인한 준비물과 다르면 이전 저장소를 유지한다.
+    LoadVerified(expected) {
+        this._expected := expected
+        try
+            return this.Load()
+        finally
+            this._expected := ""
+    }
+
+    _expected := ""
+
+    AssertLoaded() {
+        if (this._loadedStamp.Count != 4)
+            throw I18n.Err("data.reloadRequired")
+        for name, sha in this._loadedStamp {
+            if (SettingsPublisher.FileStamp(this._Path(name)) != sha)
+                throw I18n.Err("data.changedFile", name)
+        }
+    }
+
+    HoldBodyTable() {
+        path := this._Path(BodyTemplate.TableName)
+        held := FileOpen(path, "r-wd")
+        if (!held || FileHasher.Sha256(path) != this._loadedStamp[BodyTemplate.TableName])
+            throw I18n.Err("data.changedFile", BodyTemplate.TableName)
+        return held
+    }
     Warnings => this._warnings.Clone()
 
     ; --------------------------------------------------------------------------
@@ -111,7 +142,7 @@ class Repository {
     ; 지금 읽어 둔 설정 전체를 사본으로 돌려준다 (비활성 행 포함).
     Parts() {
         return {
-            Levels: this._levels.Clone(),
+            Stamp: this.LoadedStamp, Levels: this._levels.Clone(),
             Menus: this._menuRows.Clone(),
             Groups: this._recipients.Clone(),
             Bodies: this._bodies.Clone()
@@ -420,6 +451,8 @@ class Repository {
 
     ; 후보 상태를 한꺼번에 반영한다. 반드시 후보가 완성된 뒤에만 부른다.
     _Commit(st) {
+        this._loadedStamp := st.Stamp
+        this.MenuFormat := st.MenuFormat
         this._current := st.Catalog
         this._levels := st.Levels
         this._menuRows := st.MenuRows
@@ -432,7 +465,38 @@ class Repository {
     ; 내부: 새 형식 (.tsv)
     ; ==========================================================================
 
+    ; 네 파일을 모두 열어 둔 동안 쓰기와 교체를 막아, 파싱한 바이트와 지문을 일치시킨다.
     _ReadNew() {
+        held := []
+        try {
+            for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate] {
+                file := FileOpen(this._Path(cls.TableName), "r-wd")
+                if !file
+                    throw I18n.Err("data.repMissingRequired", cls.TableName)
+                held.Push(file)
+            }
+            st := this._ReadTables()
+            st.Stamp := Map()
+            for cls in [ApprovalLevel, MenuRow, RecipientEntry, BodyTemplate] {
+                name := cls.TableName
+                sha := FileHasher.Sha256(this._Path(name))
+                if IsObject(this._expected) && (!this._expected.Has(name) || this._expected[name] != sha)
+                    throw I18n.Err("data.changedFile", name)
+                st.Stamp[name] := sha
+            }
+            if (st.MenuFormat = 1) {
+                rec := SettingsPublisher().ReadApplied(this._dataDir)
+                if (IsObject(rec) && rec.Has("menus.format") && rec["menus.format"] = "2")
+                    throw I18n.Err("data.menuColumnsLost")
+            }
+            return st
+        } finally {
+            for file in held
+                file.Close()
+        }
+    }
+
+    _ReadTables() {
         warnings := []
         menuHeaders := ""
         levels := this._ReadModels(ApprovalLevel, "menuLevel_current.tsv", true, warnings)
@@ -451,7 +515,7 @@ class Repository {
         cat := Catalog(levels, menuRows, recipients, bodies)
 
         return {
-            Catalog: cat, Levels: levels, MenuRows: menuRows,
+            Catalog: cat, Levels: levels, MenuRows: menuRows, MenuFormat: mig.Format,
             Recipients: recipients, Bodies: bodies,
             Warnings: warnings
         }

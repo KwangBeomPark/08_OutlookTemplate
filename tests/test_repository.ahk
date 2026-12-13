@@ -38,6 +38,8 @@
 #Include ..\src\domain\Catalog.ahk
 #Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
+#Include ..\src\infra\FileHasher.ahk
+#Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\Repository.ahk
 
 T.Init("Repository")

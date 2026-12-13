@@ -19,6 +19,18 @@ class StringsData {
 
     ; --- 설정 발행 (SettingsPublisher) ---
     static Part1 := [
+        ["data.reloadRequired", "설정 적용이 완료되지 않았습니다. 적용이 끝난 뒤 트레이에서 [설정 다시 읽기]를 눌러 주세요."
+            , "Settings have not finished loading. When the update finishes, reload settings from the tray."
+            , "Po zakończeniu aktualizacji ponownie wczytaj ustawienia z menu zasobnika."],
+        ["data.changedFile", "파일이 바뀌어 적용을 중단했습니다. 다시 읽어 확인해 주세요. {1}"
+            , "A file changed. Reload and review it before applying. {1}"
+            , "Plik został zmieniony. Wczytaj go ponownie i sprawdź przed zastosowaniem. {1}"],
+        ["data.menuColumnsLost", "저장한 메뉴 표에서 to_emails와 cc_emails가 사라졌습니다. 두 열과 주소를 복원해 주세요."
+            , "The saved menu table lost to_emails and cc_emails. Restore both columns and their addresses."
+            , "Brakuje kolumn to_emails i cc_emails. Przywróć obie kolumny wraz z adresami."],
+        ["data.writeBusy", "다른 작업이 설정을 저장 중입니다. 잠시 후 다시 시도해 주세요."
+            , "Another operation is saving settings. Try again shortly."
+            , "Trwa zapisywanie ustawień. Spróbuj ponownie za chwilę."],
         ["data.recEmpty"
             , "기록이 비어 있습니다: {1}"
             , "The record is empty: {1}"

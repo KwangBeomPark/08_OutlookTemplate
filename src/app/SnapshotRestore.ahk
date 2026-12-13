@@ -118,7 +118,8 @@ class SnapshotRestore {
             ; ★ 이름 규칙의 "이미 있는 설정" 으로 **백업 자신**을 넘긴다. 주소 모양 · 보이지 않는 글자가 든 그룹 이름은
             ;   새로 만들 때만 막는다 - 백업에 든 이름은 그때 쓰던 것이다. 지금 설정을 넘기면, 그 이름을 바로잡은
             ;   뒤로는 그 전의 백업을 하나도 되돌릴 수 없다 (2묶음 솔 10라운드). 되돌린 뒤 검증이 경고한다.
-            refusal := CandidateCheck.Refusal(base, got.Parts, html.Files, useLang, got.Parts)
+            check := CandidateCheck.Check(base, got.Parts, html.Files, useLang, got.Parts)
+            refusal := check.Refusal
         } catch as err {
             return { Ok: false, Problem: useLang.Tr("wb.snapCheckFailed", useLang.ErrText(err)) }
         }
@@ -154,7 +155,7 @@ class SnapshotRestore {
         return { Ok: true, Files: files, Tables: tables, Html: html
             , HasChanges: (filesChange || runningDiffers)
             , FilesDiffer: false, FilesAhead: false, Retry: false     ; 부르는 쪽(SettingsChanges.PlanRestore)이 정한다
-            , SnapshotDir: snap, Parts: got.Parts, Recipients: recipients }
+            , SnapshotDir: snap, Parts: got.Parts, Recipients: recipients, Warnings: check.Warnings }
     }
 
     ; 스냅샷의 네 표를 읽어 모델로 만든다. 못 읽으면 { Ok: false, Problem }.
@@ -324,6 +325,10 @@ class SnapshotRestore {
             text .= "`n`n" . useLang.Tr("wb.filesAhead")
         if (plan.HasProp("Retry") && plan.Retry)
             text .= "`n`n" . useLang.Tr("wb.retryStart")
+        if plan.HasProp("Warnings") {
+            for w in plan.Warnings
+                text .= "`n★ " . w
+        }
         if !plan.HasChanges
             text .= "`n`n" . useLang.Tr("wb.sumNoChange")
         return text

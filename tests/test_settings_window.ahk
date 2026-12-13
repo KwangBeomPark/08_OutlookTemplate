@@ -1626,7 +1626,9 @@ class FakeWorkbook {
         this.P := parts
     }
     ReadCandidate(path, useLang := "") {
-        return { Ok: true, Parts: this.P, Fingerprint: "test" }
+        if !FileExist(path)
+            CsvStore.WriteTextAtomic(path, "fixture")
+        return { Ok: true, Parts: this.P, Fingerprint: FileHasher.Sha256(path) }
     }
 }
 
@@ -1977,7 +1979,7 @@ T.Case("★ 창을 열 때와 새로 고칠 때 통합문서의 읽어오지 않
 ImportWithFakePublish(dir, publishResult, &publishCalls, notes := "", onPublish := "") {
     publishCalls := 0
     pub := FakePublisher(publishResult ? FakePublished() : FakeRefused(), onPublish)
-    mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [], pub)
+    mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [], publishResult ? "" : pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
     mw._ImportFromExcel()
@@ -2044,9 +2046,8 @@ T.Case("★ 만들 때 그사이 생긴 파일은 덮어쓰지 않는다", "MGR-
 CaseUnchangedTablesStillCreateApprovedFiles() {
     dir := NewDataDir()
     notes := []
-    pub := FakePublisher(FakePublished())
     asked := { N: 0 }
-    mw := OpenWindowWith(dir, "", (body, title) => (asked.N++, true), notes, pub)
+    mw := OpenWindowWith(dir, "", (body, title) => (asked.N++, true), notes)
     bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
     full := mw._BodyFullPath(bod.FileName)
     FileDelete(full)
@@ -2055,8 +2056,8 @@ CaseUnchangedTablesStillCreateApprovedFiles() {
     fake := FakeWorkbook(cand)
     mw._workbook := fake
     mw._ImportFromExcel()
-    T.Equal(asked.N, 1, "표가 같은데 차이 확인까지 물었습니다")
-    T.Equal(pub.Calls, 0, "★ 표가 같은데 발행했습니다")
+    T.Equal(asked.N, 2, "전달 가능 상태 변경을 묻지 않았습니다")
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 1, "★ 백업이 없습니다")
     T.True(FileExist(full) != "", "★ 승인한 빈 본문 파일을 만들지 않았습니다")
     T.True(notes.Length > 0 && InStr(notes[notes.Length], "빈 본문 파일 1개를 만들었습니다. 본문 탭에서 채워 주세요") > 0
         , "만든 개수를 알리지 않았습니다: " . (notes.Length ? notes[notes.Length] : "(알림 없음)"))
@@ -2069,7 +2070,7 @@ CaseUnchangedTablesStillCreateApprovedFiles() {
     T.Contains(mw._lvBody.GetText(row, 4), "비어 있음", "★ 만든 뒤 목록이 새로 고쳐지지 않았습니다")
     T.Contains(mw._status.Value, "비어 있는 본문", "★ 만든 뒤 상태 줄이 새로 고쳐지지 않았습니다")
 }
-T.Case("★ 표가 같아도 승인한 빈 본문 파일은 만든다 (발행은 안 한다)", "MGR-43", CaseUnchangedTablesStillCreateApprovedFiles)
+T.Case("★ 표가 같아도 승인한 빈 본문 파일은 만든다 (백업과 발행 포함)", "MGR-43", CaseUnchangedTablesStillCreateApprovedFiles)
 
 CaseDirectoryNamedLikeBodyIsNotABodyFile() {
     dir := NewDataDir()
@@ -2118,10 +2119,10 @@ CaseFailedPublishWithPendingKeepsCreatedFiles() {
     ImportWithFakePublish(dir, false, &calls, [], () => CsvStore.WriteTextAtomic(
         SettingsPublisher.PendingPathFor(dir), "operationId`tx`n"))
     T.Equal(calls, 1, "발행을 시도하지 않았습니다")
-    T.True(FileExist(dir . "\bodies\body9.html") != "", "★ pending 이 남았는데 만든 파일을 지웠습니다")
-    T.True(FileExist(dir . "\bodies\sub\eight.html") != "", "★ pending 이 남았는데 만든 파일을 지웠습니다")
+    T.True(FileExist(dir . "\bodies\body9.html") = "", "★ 준비 전에 실제 폴더에 본문을 만들었습니다")
+    T.True(FileExist(dir . "\bodies\sub\eight.html") = "", "★ 준비 전에 실제 폴더에 본문을 만들었습니다")
 }
-T.Case("★ 발행이 pending 을 남기고 실패하면 만든 빈 파일을 둔다", "MGR-46", CaseFailedPublishWithPendingKeepsCreatedFiles)
+T.Case("★ 발행 전 실제 폴더에 빈 파일을 만들지 않는다", "MGR-46", CaseFailedPublishWithPendingKeepsCreatedFiles)
 
 ; 읽어오기 직전 백업에는 방금 만든 빈 본문이 들어 있지 않다.
 CaseImportBackupExcludesJustCreatedFiles() {
@@ -2189,7 +2190,7 @@ class FakePublisher {
         this.OnPublish := onPublish
         this.Calls := 0
     }
-    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "") {
+    Publish(dataDir, tableNames, stage, snapshot, source := "", operation := "", plan := "") {
         this.Calls++
         if IsObject(this.OnPublish)
             this.OnPublish.Call()
@@ -2521,7 +2522,7 @@ CaseBodyWriteWithoutSnapshotNeedsExplicitApproval() {
         bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
         full := mw._BodyFullPath(bod.FileName)
         before := FileRead(full, "UTF-8")
-        FileDelete(dir . "\" . BodyTemplate.TableName)      ; 표 한 장이 없으면 한 벌을 뜰 수 없다
+        FileDelete(dir . "\" . ApprovalLevel.TableName)      ; 표 한 장이 없으면 한 벌을 뜰 수 없다
         mw._ImportBodyFromClipboard()
         T.Equal(asked.Length, 2, "확인 창 다음에 되돌릴 자리 없음을 따로 묻지 않았습니다")
         if yes
@@ -3675,6 +3676,11 @@ CaseImportTextTellsAboutTheFiles() {
             cand.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
             mw._repo.WriteParts(cand, dir)
         }
+        if (how != "same") {
+            ImportLateGroup(mw)
+            T.Equal(asked.Length, 0, "다시 읽기 전에 승인을 물었습니다")
+            mw._repo.Reload()
+        }
         ImportLateGroup(mw)
         T.Equal(asked.Length, 1)
         T.Equal(InStr(asked[1], "서로 다릅니다") > 0, how = "hand", "★ 덮이는 파일 이야기가 틀립니다 (" . how . ")")
@@ -4348,5 +4354,22 @@ CaseClipboardImportKeepsTheRowItStartedWith() {
     }
 }
 T.Case("★ 클립보드 가져오기는 시작할 때 고른 줄에 쓴다", "MGR-27", CaseClipboardImportKeepsTheRowItStartedWith)
+
+
+CaseChangedWorkbookRequiresFreshApproval() {
+    dir := NewDataDir()
+    before := TablesText(dir)
+    asked := { Count: 0 }
+    notes := []
+    confirm := (text, title) => (++asked.Count = 1
+        ? (CsvStore.WriteTextAtomic(WorkbookService.PathFor(dir), "changed"), true) : false)
+    mw := OpenWindowRaw(dir, notes, confirm)
+    ImportLateGroup(mw)
+    T.Equal(asked.Count, 2)
+    T.Equal(TablesText(dir), before)
+    T.Equal(AppPaths.SnapshotSets(dir).Length, 0)
+    T.Contains(notes[1], "엑셀 파일이 바뀌어")
+}
+T.Case("엑셀이 바뀌면 새 확인을 받고 취소하면 저장하지 않는다", "MGR-51", CaseChangedWorkbookRequiresFreshApproval)
 
 ExitApp T.Summary()
