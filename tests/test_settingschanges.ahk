@@ -1128,10 +1128,16 @@ CaseFilesAlreadyThereAreNotOverwritten() {
     old := repo.Parts()
     cand := LateCandidate(repo)
     cand.Warnings := []
+    ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old })
+    got := { Ok: true, Parts: cand, Path: "", Fingerprint: "", Missing: [] }
     repo.WriteParts(cand, dir)
-    plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old })
-        .PlanImport({ Ok: true, Parts: cand, Path: "", Fingerprint: "", Missing: [] }, false)
-    T.True(plan.Ok && !plan.Same)
+    stale := ch.PlanImport(got, false)
+    T.False(stale.Ok, "다시 읽지 않은 설정으로 적용을 계획했습니다")
+    T.Contains(stale.Problem, Trim(Lang("ko").Tr("data.changedFile", "")))
+    T.True(repo.Reload(), "디스크의 설정을 다시 읽지 못했습니다")
+    plan := ch.PlanImport(got, false)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    T.False(plan.Same, "전달 기능이 아직 옛 설정을 사용합니다")
     T.True(plan.FilesAhead, "★ 파일에는 이미 있다는 말이 없습니다")
     T.False(plan.FilesDiffer, "★ 사라지는 것이 없는데 덮인다고 합니다")
 }
