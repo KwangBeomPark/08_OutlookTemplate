@@ -754,10 +754,6 @@ class StringsSettings {
             , "본문 파일을 만들 자리에 같은 이름의 폴더가 있습니다:`n{1}"
             , "A folder with the same name is where the body file should be created:`n{1}"
             , "W miejscu tworzenia pliku treści istnieje folder o tej samej nazwie:`n{1}"],
-        ["settings.bodyCreateFailed"
-            , "본문 파일을 만들지 못했습니다.`n`n{1}"
-            , "The body file could not be created.`n`n{1}"
-            , "Nie udało się utworzyć pliku treści.`n`n{1}"],
 
         ; --- 되돌리기 ---
         ["settings.restoreNone"
