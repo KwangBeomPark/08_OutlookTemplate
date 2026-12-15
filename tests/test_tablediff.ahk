@@ -1138,4 +1138,52 @@ CaseRecipientDiffFailureShowsHidden() {
 }
 T.Case("★ 받는 사람 비교가 실패한 글도 보이지 않는 글자를 표시한다", "DIFF-RD", CaseRecipientDiffFailureShowsHidden)
 
+; ------------------------------------------------------------------------------
+; 처음 전달할 수 있게 된 메뉴 (FirstSendable, docs/design/menu-editor.md §3.11 D20)
+; ------------------------------------------------------------------------------
+FsParts(levels, menus, bodies := "") {
+    return { Levels: levels, Menus: menus, Bodies: IsObject(bodies) ? bodies : [], Groups: [Fx.Rcpt("G", "g@corp.example")] }
+}
+
+CaseFirstSendable() {
+    one := [Fx.Level("1", "L1")]
+    none := FsParts(one, [Fx.Item("1", "M", "a", "Later")])
+    some := FsParts(one, [Fx.Item("1", "M", "a", "Later"), Fx.Item("1", "M", "b", "G"), Fx.Item("1", "M", "c", "G")])
+    hit := TableDiff.FirstSendable(none, some)
+    T.True(IsObject(hit))
+    T.Equal(hit.L2, "b", "전달할 수 있는 줄 가운데 맨 위")
+    T.Equal(hit.Presses, 1)
+    T.False(IsObject(TableDiff.FirstSendable(some, some)), "이미 전달되던 설정")
+    T.False(IsObject(TableDiff.FirstSendable(some, none)), "전달되지 않게 된 설정")
+    T.False(IsObject(TableDiff.FirstSendable(none, none)))
+    T.True(IsObject(TableDiff.FirstSendable(some, some, "", "", "", true)), "★ 기능이 꺼져 있었으면 앞은 0줄입니다")
+    T.False(IsObject(TableDiff.FirstSendable(none, none, "", "", "", true)))
+}
+T.Case("★ 전달되는 줄이 0에서 1 이상이 된 때만 짚는다", "DIFF-FS", CaseFirstSendable)
+
+CaseFirstSendablePresses() {
+    none := FsParts([Fx.Level("1", "L1")], [])
+    after := FsParts([Fx.Level("3", "L3"), Fx.Level("1", "L1", "0"), Fx.Level("2", "L2")]
+        , [Fx.Item("3", "M", "third", "G"), Fx.Item("1", "M", "off", "G"), Fx.Item("2", "M", "second", "G")])
+    hit := TableDiff.FirstSendable(none, after)
+    T.Equal(hit.L2, "second", "누름 횟수가 적은 것부터 봅니다")
+    T.Equal(hit.Presses, 1, "★ 1번이 꺼졌으면 2번 누름은 Z 한 번입니다")
+    after.Menus.Pop()
+    T.Equal(TableDiff.FirstSendable(none, after).Presses, 2)
+    ; 팝업에 나오는 철자로 알린다
+    after.Menus.InsertAt(1, Fx.Act("3", "m", "link", "openurl", "https://example.com/"))
+    T.True(StrCompare(TableDiff.FirstSendable(none, after).L1, "m", true) = 0)
+}
+T.Case("★ 몇 번 누르는지는 켜진 누름 횟수로 센다", "DIFF-FS", CaseFirstSendablePresses)
+
+CaseFirstSendableBodyFiles() {
+    lv := [Fx.Level("1", "L1")]
+    p := FsParts(lv, [Fx.Item("1", "M", "a", "G", "", "B")], [Fx.Body("B", "b", "b.html")])
+    bad := [{ BodyId: "B" }]
+    T.True(IsObject(TableDiff.FirstSendable(p, p, "", bad, "")), "본문 파일이 생겨 전달이 풀린 줄")
+    T.False(IsObject(TableDiff.FirstSendable(p, p, "", "", bad)))
+    T.False(IsObject(TableDiff.FirstSendable(p, p, "", bad, bad)), "★ 본문을 읽을 수 없는 메뉴를 준비됐다고 합니다")
+}
+T.Case("★ 본문 파일이 없는 줄은 전달할 수 있는 줄이 아니다", "DIFF-FS", CaseFirstSendableBodyFiles)
+
 ExitApp T.Summary()

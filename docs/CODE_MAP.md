@@ -40,6 +40,12 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `EditSession.ahk` read-only queries over the four tables for the settings screen (which rows
   sit at a level, where a group or body is used). It changes nothing; the workbook is the only
   editor,
+  `MenuDraft.ahk` the editing copy of the menu, level and body tables: cell edits, adding, moving,
+  copying and renaming rows, what changed since it was made, and which cells are wrong,
+  `MenuTableView.ahk` what each menu-table row shows (texts, unused cells, repeated level 1,
+  changed and wrong cells) and the one column order; colours and widths belong to the window,
+  `FirstSetup.ahk` whether the installed example row is still untouched. These three are the pure
+  part of the in-app menu editor (`docs/design/menu-editor.md`); **no window uses them yet**,
   `HtmlTidy.ahk` body HTML, pure: `Clean` drops only what does nothing in an email (comments,
   `data-` attributes, meta/script tags, CSS variables and app-only style properties) and keeps the
   formatting; `ToText` turns HTML into text with its line breaks (the plain-text alternative and
@@ -48,7 +54,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `Readable` breaks long HTML into lines for display only,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
   content change, lost extra columns, mistakes validation does not block); `RecipientDiff` lists
-  the menus whose real recipients change, person by person,
+  the menus whose real recipients change, person by person, and `FirstSendable` names the menu
+  that can forward first when none could before,
   `RecipientMigration.ahk` moves addresses out of the group cells of an old (two recipient
   columns, up to 1.5.0) menu table and proves the recipients stay the same,
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so

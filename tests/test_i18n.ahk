@@ -243,7 +243,7 @@ CaseKeysMatchUsage() {
     used := Map()
     for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"
         , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk", "app\SettingsChanges.ahk"
-        , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk", "domain\RecipientMigration.ahk"
+        , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\MenuDraft.ahk", "domain\MenuTableView.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk", "domain\RecipientMigration.ahk"
         , "infra\HttpClient.ahk", "infra\ShellRunner.ahk", "infra\FileHasher.ahk", "infra\SignatureVerifier.ahk"
         , "infra\WindowDriver.ahk", "infra\HtmlClipboard.ahk"] {
         for key, _ in KeysUsedIn(ReadSrc(rel))

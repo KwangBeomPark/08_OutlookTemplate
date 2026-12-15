@@ -817,6 +817,41 @@ class TableDiff {
         return out
     }
 
+    ; 전달 줄이 하나도 전달되지 않던 설정이 전달되기 시작했는가 (§3.11 D20 - 쓰는 법을 한 번 알린다).
+    ;   인자는 RecipientDiff 와 같다. 앞에서 0줄(기능이 꺼져 있었으면 0줄로 본다) · 뒤에서 1줄 이상이면 그 가운데
+    ;   맨 위 줄 { Seq, L1, L2, Label, Presses }, 아니면 "".
+    ;   맨 위 = 누름 횟수가 적은 것부터, 그 안에서는 표의 순서.
+    ; ★ Presses 는 seq 값이 아니라 **켜진 누름 횟수 가운데 몇 번째인가**다. 팝업은 켜진 것만 세므로
+    ;   1번이 꺼지고 2 · 3번이 켜졌으면 seq=2 는 Z 한 번이다.
+    static FirstSendable(before, after, useLang := "", badBefore := "", badAfter := "", stoppedBefore := false) {
+        if !stoppedBefore {
+            for one in TableDiff.SendRows(before, badBefore, useLang) {
+                if one.Sendable
+                    return ""
+            }
+        }
+        rows := TableDiff.SendRows(after, badAfter, useLang)
+        for n, lvl in Catalog(TableDiff._Rows(after, "Levels"), [], [], []).Levels {
+            for one in rows {
+                if (one.Sendable && StrCompare(one.Seq, String(lvl.Seq), false) = 0)
+                    return { Seq: one.Seq, L1: TableDiff._ShownLevel1(after, one), L2: one.L2, Label: one.Label, Presses: n }
+            }
+        }
+        return ""
+    }
+
+    ; 그 줄의 1단이 팝업에 나오는 철자 (같은 묶음의 철자가 여럿이면 먼저 나온 것). 찾아 누르라고 알리는 이름이다.
+    static _ShownLevel1(parts, one) {
+        for name in Catalog([], TableDiff._Rows(parts, "Menus"), [], []).Level1Entries(one.Seq) {
+            if (StrCompare(name, one.L1, Catalog.MenuNameSense) = 0)
+                return name
+        }
+        return one.L1
+    }
+
+    ; 실행되는 전달 줄들과 전달할 수 있는지 (표의 순서). 전달 조건은 아래 _SendMap 하나다.
+    static SendRows(parts, badFiles := "", useLang := "") => TableDiff._SendMap(parts, TableDiff._L(useLang), badFiles).Order
+
     ; 실행되는 전달 줄 -> 받는 사람. { Order: [항목], Slots: seq -> 1단 -> 2단 -> 항목 }
     ;   항목 = { Seq, L1, L2, Label, To, Cc, Blocked, BlockedKeys, Waits(주소 없는 그룹이 있다), Sendable }
     ;   Blocked 는 화면 글자, BlockedKeys 는 비교용 (종류 + 값 - 이름이 "없는 본문 B99" 인 그룹과 진짜 없는

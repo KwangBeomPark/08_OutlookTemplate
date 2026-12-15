@@ -56,6 +56,9 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `Catalog.ahk` | 불변 스냅샷(활성 항목만). 받는 사람 칸의 항목 판정(`ClassifyRecipientToken`)과 전개, 주소가 필요한 그룹, 검증, `BuildComposeDraft`, 단계 · 그룹 · 본문 조회 |
 | `ActionRegistry.ahk` | 동작 이름 한 곳. 동작마다 `Validate` · `Prepare` · `Execute`, 수신자 · 본문을 쓰는지 규칙 |
 | `EditSession.ahk` | 설정 네 표를 **읽는** 질의만 한다. 고치는 일은 통합문서가 한다 |
+| `MenuDraft.ahk` | 메뉴 · 누름 횟수 · 본문 표의 **편집 사본**. 칸 고치기, 줄 더하기 · 옮기기 · 복사, 1단 이름 바꾸기, 기준과의 차이, 틀린 칸. 아직 화면에 잇지 않았다 (`docs/design/menu-editor.md`) |
+| `MenuTableView.ahk` | 메뉴 표의 줄마다 무엇을 보일지(글자 · 쓰지 않는 칸 · 반복 1단 · 바뀐 칸 · 틀린 칸)와 칸 순서. 색과 넓이는 화면의 일이다 |
+| `FirstSetup.ahk` | 설치한 예시 줄을 아직 아무도 고치지 않았는지 판정 |
 | `WorkbookSchema.ahk` | 시트 ↔ 표 대응, 열 이름, 드롭다운 목록. 순수 자료 |
 | `RecipientMigration.ahk` | 옛 모양(받는 사람 칸 둘) 메뉴 표의 주소를 주소 칸으로 옮기고, 받는 사람이 같은지 확인한다. `Repository` · `WorkbookService` · `SnapshotRestore` 가 부른다 |
 | `TableDiff.ahk` | 들여놓기 전에 두 설정이 무엇이 다른지, 받는 사람이 누구에서 누구로 달라지는지(`RecipientDiff`) 사용자의 말로 보여준다 |

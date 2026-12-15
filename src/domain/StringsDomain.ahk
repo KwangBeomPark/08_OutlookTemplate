@@ -5,7 +5,7 @@
 ;
 ; 계층: L1 도메인. 순수 자료. 조회는 I18n 이 한다 (I18n.Sources 에 이 클래스가 있다).
 ;
-; - 쓰는 곳: domain\TableDiff · Catalog · ActionRegistry · Models · HtmlTidy · UpdatePlan,
+; - 쓰는 곳: domain\MenuDraft · MenuTableView · TableDiff · Catalog · ActionRegistry · Models · HtmlTidy · UpdatePlan,
 ;   app\UpdateManager, infra\HttpClient · FileHasher · SignatureVerifier · ShellRunner ·
 ;   WindowDriver · HtmlClipboard · StartupManager.
 ; - 키 이름: dom.이름 만 쓴다.
@@ -19,7 +19,7 @@ class StringsDomain {
 
     static _All() {
         out := []
-        for part in [StringsDomain.PartDiff, StringsDomain.PartCatalog, StringsDomain.PartRecipients, StringsDomain.PartInfra] {
+        for part in [StringsDomain.PartDiff, StringsDomain.PartCatalog, StringsDomain.PartRecipients, StringsDomain.PartDraft, StringsDomain.PartInfra] {
             for row in part
                 out.Push(row)
         }
@@ -118,6 +118,38 @@ class StringsDomain {
         ["dom.rdStoppedNote", "★ 지금은 설정 오류로 전달 기능이 꺼져 있어 어느 메뉴도 전달되지 않습니다.", "★ Forwarding is off right now because of a settings error: no menu forwards.", "★ Przekazywanie jest teraz wyłączone z powodu błędu ustawień: żadne menu nie przekazuje."],
         ["dom.rdNone", "(없음)", "(none)", "(brak)"],
         ["dom.rdFailed", "받는 사람 변화를 계산하지 못했습니다: {1}", "Could not work out the recipient changes: {1}", "Nie udało się ustalić zmian odbiorców: {1}"]
+    ]
+
+    ; --- 메뉴 편집 사본 (MenuDraft · MenuTableView): 빨간 칸의 까닭 · 할 수 없는 일의 까닭 ---
+    ;   칸 옆에 바로 보이므로 짧게 쓴다 (어느 줄 · 어느 칸인지는 화면이 앞에 붙인다).
+    static PartDraft := [
+        ["dom.drNoLevel1", "1단 메뉴가 비어 있습니다.", "The level 1 menu is empty.", "Menu poziomu 1 jest puste."],
+        ["dom.drNoLevel2", "2단 메뉴가 비어 있습니다.", "The level 2 menu is empty.", "Menu poziomu 2 jest puste."],
+        ["dom.drNameLong", "메뉴 이름이 너무 깁니다 ({1}자까지, & 는 두 글자로 셉니다).", "The menu name is too long (up to {1} characters, & counts as two).", "Nazwa menu jest za długa (do {1} znaków, & liczy się jako dwa)."],
+        ["dom.drNameSep", "[sep] 은 구분선 표시라서 메뉴 이름으로 쓸 수 없습니다. 구분선은 [구분선 추가] 로 넣으세요.", "[sep] marks a separator and cannot be a menu name. Use [Add separator] instead.", "[sep] oznacza separator i nie może być nazwą menu. Użyj polecenia [Dodaj separator]."],
+        ["dom.drNameSame", "지금 이름과 같습니다.", "This is the current name.", "To jest obecna nazwa."],
+        ["dom.drDupItem", "같은 1단 · 2단 메뉴가 {1}번 줄에 이미 있습니다.", "Row {1} already has the same level 1 and level 2 menu.", "Wiersz {1} ma już to samo menu poziomu 1 i 2."],
+        ["dom.drEmailInGroup", "'{1}' - 주소는 옆의 주소 칸에 적으세요.", "'{1}' - put addresses in the address cell next to this one.", "'{1}' - adresy wpisz w komórce adresów obok."],
+        ["dom.drBadGroup", "'{1}' 은(는) 그룹 이름으로 쓸 수 없습니다.", "'{1}' cannot be used as a group name.", "'{1}' nie może być nazwą grupy."],
+        ["dom.drNotEmail", "'{1}' 은(는) 주소 모양이 아닙니다.", "'{1}' is not an email address.", "'{1}' nie jest adresem e-mail."],
+        ["dom.drNoTo", "받는 사람이 비었습니다 - 그룹이나 주소 중 하나는 있어야 합니다.", "There is no recipient - enter a group or an address.", "Brak odbiorcy - wpisz grupę lub adres."],
+        ["dom.drNoBody", "없는 본문입니다: {1}", "This body does not exist: {1}", "Ta treść nie istnieje: {1}"],
+        ["dom.drHiddenBody", "이 동작이 쓰지 않는 본문 칸에 없는 본문 {1} 이(가) 남아 있습니다. 동작을 전달로 바꿔 본문을 NONE 으로 고른 뒤 되돌리세요.", "The body cell, which this action does not use, still names the missing body {1}. Change the action to Forward, choose NONE as the body, then change it back.", "Komórka treści, której ta akcja nie używa, wciąż wskazuje nieistniejącą treść {1}. Zmień akcję na przekazanie, wybierz NONE jako treść, a potem przywróć akcję."],
+        ["dom.drLockedBody", "이 줄에 없는 본문 {1} 이(가) 남아 있습니다. 화면에서 고칠 수 없는 동작이니 이 줄을 끄거나 지우거나, 엑셀에서 본문 칸을 비우세요.", "This row still names the missing body {1}. This action cannot be edited here: turn the row off, delete it, or clear its body cell in Excel.", "Ten wiersz wciąż wskazuje nieistniejącą treść {1}. Tej akcji nie można tu edytować: wyłącz lub usuń wiersz albo wyczyść komórkę treści w Excelu."],
+        ["dom.drNeedBody", "넣을 본문을 고르세요.", "Choose the body to insert.", "Wybierz treść do wstawienia."],
+        ["dom.drNoUrl", "열 주소가 비어 있습니다.", "The URL to open is empty.", "Adres URL do otwarcia jest pusty."],
+        ["dom.drBadUrl", "열 주소는 http:// 또는 https:// 로 시작해야 합니다.", "The URL must start with http:// or https://.", "Adres URL musi zaczynać się od http:// lub https://."],
+        ["dom.drBadAction", "모르는 동작입니다: {1}", "Unknown action: {1}", "Nieznana akcja: {1}"],
+        ["dom.drRunCommand", "{1} (화면에서 새로 만들 수 없음)", "{1} (cannot be created here)", "{1} (nie można utworzyć tutaj)"],
+        ["dom.drLevelName", "누름 횟수의 이름이 비어 있습니다.", "The level name is empty.", "Nazwa poziomu jest pusta."],
+        ["dom.drLevelOff", "누름 횟수 {1} 이(가) 꺼져 있거나 없어서 켠 줄을 쓸 수 없습니다. 이 줄을 끄거나 지우세요.", "Level {1} is off or missing, so an enabled row cannot be used there. Turn this row off or delete it.", "Poziom {1} jest wyłączony lub nie istnieje, więc nie można tam użyć włączonego wiersza. Wyłącz lub usuń ten wiersz."],
+        ["dom.drAddLevelOff", "마지막 누름 횟수 {1} 이(가) 꺼져 있어서 그다음 번호를 더할 수 없습니다. 먼저 지우거나 엑셀에서 켜세요.", "The last level ({1}) is off, so the next number cannot be added. Delete it first or turn it on in Excel.", "Ostatni poziom ({1}) jest wyłączony, więc nie można dodać następnego numeru. Najpierw go usuń albo włącz w Excelu."],
+        ["dom.drLastLevel", "지우면 켜진 누름 횟수가 하나도 남지 않습니다.", "Deleting it would leave no active level.", "Po usunięciu nie zostanie żaden aktywny poziom."],
+        ["dom.drLastMenu", "지우면 실행할 메뉴가 하나도 남지 않습니다.", "Deleting it would leave no runnable menu.", "Po usunięciu nie zostanie żadne menu do uruchomienia."],
+        ["dom.drBodyId", "본문 ID 로 쓸 수 없습니다: {1}", "This cannot be used as a body ID: {1}", "Nie można użyć jako ID treści: {1}"],
+        ["dom.drBodyDup", "같은 본문 ID 가 이미 있습니다: {1}", "This body ID already exists: {1}", "Taki ID treści już istnieje: {1}"],
+        ["dom.drBodyFile", "본문 파일 이름으로 쓸 수 없습니다: {1}", "This cannot be used as a body file name: {1}", "Nie można użyć jako nazwy pliku treści: {1}"],
+        ["dom.drBodyUsed", "본문 {1} 을(를) 쓰는 메뉴가 {2}줄 있어서 지울 수 없습니다.", "Body {1} cannot be deleted: {2} menu row(s) use it.", "Nie można usunąć treści {1}: używają jej wiersze menu ({2})."]
     ]
 
     ; --- Catalog 검증 · ActionRegistry 검증 ---
