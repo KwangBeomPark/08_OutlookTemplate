@@ -1,19 +1,19 @@
 # Outlook Template — 기본값과 프리셋
 
-## `default_data/`
+## `default_data/` · `default_data_ko/` · `default_data_pl/`
 
-설치 프로그램이 **처음 한 번** 설정 폴더에 깔아 주는 기본값입니다.
+설치 프로그램이 **처음 한 번** 깔아 주는 기본값입니다. 고른 언어(영어 · 한국어 · 폴란드어)의 폴더 하나만 씁니다.
 이미 설정이 있으면 덮어쓰지 않습니다.
 
 ```
-menuLevel_current.tsv    결재 단계
-menus_current.tsv        메뉴 항목
-emailGroup_current.tsv   수신자 그룹 (이메일 주소)
-bodies_current.tsv       본문 서식
-bodies/*.html            본문 HTML
+menuLevel_current.tsv    누름 횟수 이름 하나
+menus_current.tsv        메뉴 한 줄 (전달 › 기본)
+emailGroup_current.tsv   머리글만
+bodies_current.tsv       머리글만
 ```
 
-주소는 전부 `corp.example` 예시입니다. 실제 주소는 들어 있지 않습니다.
+주소는 하나도 없습니다. 처음 켜면 설정 창이 열리고, 그 한 줄에 받는 사람 주소를 넣어 **[적용]** 하면 쓸 수 있습니다.
+메뉴가 많은 예시는 `tests/fixtures/full_example/` 에 있고 시험에만 씁니다.
 
 ## 변형을 만들 때
 

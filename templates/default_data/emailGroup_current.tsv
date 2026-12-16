@@ -1,11 +1,1 @@
 ﻿group_id	email	person_name	note	enabled
-eRole1	approver1@corp.example	Approver 1	1st approver. Cc on MenuGroup2 and MenuGroup3.	1
-eRole2	approver2@corp.example	Approver 2	2nd approver. Cc on MenuGroup3.	1
-eRole3	approver3@corp.example	Approver 3	3rd approver	1
-grpA	team.a.lead@corp.example	Team A lead	Team A	1
-grpA	team.a.member1@corp.example	Team A member	Team A	1
-grpB	team.b.lead@corp.example	Team B lead	Team B	1
-grpC	team.c.lead@corp.example	Team C lead	Team C	1
-grpD	team.d.lead@corp.example	Team D lead	Team D	1
-grpComm1	reviewer1@corp.example	Reviewer 1	Common review	1
-grpComm1	team.dl@corp.example	Team mailing list	Common review	1

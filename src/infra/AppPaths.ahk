@@ -17,8 +17,7 @@ class AppPaths {
     ; 형식은 .tsv 하나다 (1.1.5). 옛 .csv 는 더 이상 표식이 아니다.
     ;
     ; ★★ **네 장을 다 본다.** 한 장만 보면 반쯤 채워진 폴더가 "채워졌다" 로
-    ;    통과하고, Repository 는 네 장을 요구하므로 열리지 않는다. 시드에서
-    ;    빠진 한 장만 채워 주는 쪽이 맞다 (CopyMissingFiles 는 없는 것만 채운다).
+    ;    통과하고, Repository 는 네 장을 요구하므로 열리지 않는다.
     ;    시드 폴더를 고를 때도 같은 기준이어야 한다 - 네 장이 없는 폴더는
     ;    시드로 써도 열리지 않는다.
     ;    (이름은 NewTables 하나가 정답이다. 여기 또 적으면 어긋난다)
@@ -443,15 +442,16 @@ class AppPaths {
 
     ; 설정 폴더를 보장하고 그 경로를 돌려준다.
     ;
-    ; 비어 있을 때만 시드에서 채운다. 매번 채우면 DEC-06 이관 뒤에 시드의 옛 .csv 가
-    ; .tsv 옆에 계속 되살아난다 - 아무도 읽지 않는 파일이 설정 폴더에 쌓이는 것은
-    ; 고장 난 것처럼 보인다.
+    ; 네 표가 **하나도 없을 때만** 시드에서 채운다.
     ;
-    ; 복사가 실패해도 앱을 세우지 않는다. 읽을 수 있는 시드 폴더로 내려가서라도 뜬다.
-    ; 매일 쓰는 도구라 첫 실행이 막히면 하루가 막힌다.
-    static Resolve() {
-        target := this.UserSettingDir()
+    ; ★ 1 ~ 3장만 없으면 채우지 않는다 (1.6.0). 쓰던 설정에서 한 장이 사라진 것인데, 시드로 메우면 사용자의
+    ;   표와 예시 표가 섞인 채 조용히 뜬다 - 수신자 표가 빠졌으면 그룹이 모두 비고, 메뉴 표가 빠졌으면 예시
+    ;   한 줄이 된다. 그대로 돌려주면 Repository 가 빠진 파일 이름을 대고 멈춘다.
+    ; ★ 복사하지 못하면 **던진다** (1.6.0). 전에는 시드 폴더를 설정 폴더로 돌려주어, 설치 폴더의 예시를 고쳐
+    ;   쓰면서 자기 설정인 줄 알았다.
+    static Resolve() => this.Prepare(this.UserSettingDir(), this.FindSeedDir())
 
+    static Prepare(target, seed) {
         ; ★ 표 이름이 바뀌기 전의 설정을 먼저 옮긴다. 이것보다 뒤에 두면 "비어 있다"
         ;   고 판단해 시드를 덮어 깔고, 쓰던 설정이 묻힌다.
         this.MigrateTableNames(target)
@@ -474,24 +474,28 @@ class AppPaths {
             return target
 
         if this.LooksPopulated(target) {
-            this.EnsurePresetScaffold(target, this.FindSeedDir())
-            return target
-        }
-
-        seed := this.FindSeedDir()
-        if (seed != "") {
-            try {
-                this.CopyMissingFiles(seed, target)
-            } catch {
-                return seed
-            }
-        }
-
-        if this.LooksPopulated(target) {
             this.EnsurePresetScaffold(target, seed)
             return target
         }
-        return (seed != "") ? seed : (A_ScriptDir "\data")
+        for name in this.Markers {
+            if FileExist(target . "\" . name)
+                return target
+        }
+        if (seed = "")
+            throw I18n.Err("data.seedMissing", A_ScriptDir . "\data")
+        try {
+            this.CopyMissingFiles(seed, target)
+        } catch as err {
+            ; 방금 만든 표만 도로 지운다 (위에서 네 장이 하나도 없는 것을 봤다). 남겨 두면 다음 실행이 이것을
+            ;   "쓰던 설정에서 일부가 사라졌다" 로 보고 멈춰, 까닭을 풀어도 다시 시작하지 못한다.
+            for name in this.Markers {
+                try FileSetAttrib("-R", target . "\" . name)      ; 읽기 전용인 예시를 베꼈으면 그대로는 지워지지 않는다
+                try FileDelete(target . "\" . name)
+            }
+            throw I18n.Err("data.seedCopyFailed", target, err.Message)
+        }
+        this.EnsurePresetScaffold(target, seed)
+        return target
     }
 
     ; 프리셋 뼈대를 만든다. 없는 것만 만들고, 있는 것은 건드리지 않는다.

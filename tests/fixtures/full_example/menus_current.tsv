@@ -1,0 +1,37 @@
+﻿seq	level1	level2	to_groups	to_emails	cc_groups	cc_emails	body_id	action	target	enabled	note
+1	Lv1 - A	Lv2 - 01	eRole1		grpA;grpComm1	member.a1@corp.example	BODY1	forward		1	
+1	Lv1 - A	Lv2 - 02	eRole1		grpA;grpComm1	member.a2@corp.example	BODY1	forward		1	
+1	Lv1 - A	Lv2 - 03	eRole1	member.a3@corp.example	grpA		BODY1	forward		1	
+1	Lv1 - B	Lv2 - 01	eRole1		grpB;grpComm1	member.b1@corp.example	BODY1	forward		1	
+1	Lv1 - B	Lv2 - 02	eRole1		grpB;grpComm1		BODY1	forward		1	
+1	Lv1 - C	Lv2 - 01	eRole1		grpC;grpComm1		BODY1	forward		1	
+1	Lv1 - C	Lv2 - 02	eRole1		grpC;grpComm1	extra.c@corp.example	BODY1	forward		1	
+1	[sep]									1	
+1	Lv1 - D	Lv2 - 01	eRole1		grpD;grpComm1		BODY1	forward		1	
+1	Lv1 - D	Lv2 - 02	eRole1		grpA;grpB;grpC;grpD		BODY1	forward		1	
+1	[sep]									1	
+1	Tools	Insert Body 1					BODY1	pastesnippet		1	Always BODY1, whichever menu group. Not inherited.
+1	Tools	Insert Body 2					BODY2	pastesnippet		1	Always BODY2, whichever menu group. Not inherited.
+1	Tools	Open the document portal						openurl	https://portal.corp.example	1	
+2	Lv1 - A	Lv2 - 01	eRole2		grpA;grpComm1;eRole1	member.a1@corp.example	BODY2	forward		1	
+2	Lv1 - A	Lv2 - 02	eRole2		grpA;grpComm1;eRole1	member.a2@corp.example	BODY2	forward		1	
+2	Lv1 - A	Lv2 - 03	eRole2	member.a3@corp.example	grpA;eRole1		BODY2	forward		1	
+2	Lv1 - B	Lv2 - 01	eRole2		grpB;grpComm1;eRole1	member.b1@corp.example	BODY2	forward		1	
+2	Lv1 - B	Lv2 - 02	eRole2		grpB;grpComm1;eRole1		BODY2	forward		1	
+2	Lv1 - C	Lv2 - 01	eRole2		grpC;grpComm1;eRole1		BODY2	forward		1	
+2	Lv1 - C	Lv2 - 02	eRole2		grpC;grpComm1;eRole1	extra.c@corp.example	BODY2	forward		1	
+2	[sep]									1	
+2	Lv1 - D	Lv2 - 01	eRole2		grpD;grpComm1;eRole1		BODY2	forward		1	
+2	Lv1 - D	Lv2 - 02	eRole2		grpA;grpB;grpC;grpD;eRole1		BODY2	forward		1	
+2	[sep]									1	
+2	Tools	Insert Body 1					BODY1	pastesnippet		1	Always BODY1, whichever menu group. Not inherited.
+2	Tools	Insert Body 2					BODY2	pastesnippet		1	Always BODY2, whichever menu group. Not inherited.
+2	Tools	Open the document portal						openurl	https://portal.corp.example	1	
+3	Lv1 - A	Lv2 - 01	eRole3		grpA;eRole1;eRole2		NONE	forward		1	
+3	Lv1 - B	Lv2 - 01	eRole3		grpB;eRole1;eRole2		NONE	forward		1	
+3	Lv1 - C	Lv2 - 01	eRole3		grpC;eRole1;eRole2		NONE	forward		1	
+3	Lv1 - D	Lv2 - 01	eRole3		grpD;eRole1;eRole2		NONE	forward		1	
+3	[sep]									1	
+3	Tools	Insert Body 1					BODY1	pastesnippet		1	Always BODY1, whichever menu group. Not inherited.
+3	Tools	Insert Body 2					BODY2	pastesnippet		1	Always BODY2, whichever menu group. Not inherited.
+3	Tools	Open the document portal						openurl	https://portal.corp.example	1	

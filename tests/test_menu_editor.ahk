@@ -1211,6 +1211,131 @@ CaseMissingBodyGoesUnderBodies() {
 }
 T.Case("없는 본문 파일의 자리는 bodies 폴더 안이다", "MED-14", CaseMissingBodyGoesUnderBodies)
 
+; ------------------------------------------------------------------------------
+; 첫 세팅 (docs/design/menu-editor.md §2.8)
+; ------------------------------------------------------------------------------
+
+FirstDir(suffix := "_ko") {
+    dir := T.TempDir() . "\UserSetting"
+    return AppPaths.Prepare(dir, A_ScriptDir . "\..\templates\default_data" . suffix)
+}
+
+CaseFirstSetupOpensTheAddressCell() {
+    for suffix in ["", "_ko", "_pl"] {
+        d := Desk(FirstDir(suffix))
+        T.True(d.W.NeedsFirstSetup, "★ 새로 설치한 설정을 첫 세팅으로 보지 않습니다 " . suffix)
+        T.True(d.W.ShowFirstSetup(false), "주소 칸이 열리지 않았습니다")
+        T.True(d.W.Table.IsEditing)
+        T.Equal(d.W.Table._editing.Name, "to_emails")
+        T.Equal(d.W.Table._editing.Row, 1)
+        T.Contains(d.W._status.Value, "받는 사람 주소를 넣고 [적용]")
+        d.W.Table.CancelEdit()
+        T.False(d.W.HasUnappliedEdits(), "★ 열기만 했는데 고친 것으로 봅니다")
+    }
+}
+T.Case("★ 첫 세팅은 예시 줄의 주소 칸을 열어 준다", "ME-FS", CaseFirstSetupOpensTheAddressCell)
+
+; 실제 시작과 같은 길: 닫힌 창에서 연다. 일하는 중인 창이면 앞으로만 가져온다.
+ClosedWindow(dir) {
+    repo := Repository(dir)
+    repo.Load()
+    win := SettingsWindow({ Repo: repo, DataDir: dir, Clip: "", Shell: "", Notify: (*) => 0 })
+    OpenWindows.Push(win)
+    return win
+}
+CaseFirstSetupFromAClosedWindow() {
+    win := ClosedWindow(FirstDir())
+    T.True(win.ShowFirstSetup(false))
+    T.True(win.IsOpen && win.Table.IsEditing)
+    win.Table.CancelEdit()
+    win._inWork := true
+    T.False(win.ShowFirstSetup(false), "★ 일하는 중인 창의 칸을 엽니다")
+    win.Show(false, SettingsWindow.TabGroups)
+    T.Equal(win._tab.Value, SettingsWindow.TabMenus, "★ 일하는 중인 창의 탭을 바꿉니다")
+    win._inWork := false
+    win.Show(false, SettingsWindow.TabGroups)
+    T.Equal(win._tab.Value, SettingsWindow.TabGroups)
+}
+T.Case("★ 첫 세팅은 닫힌 창에서 열리고, 일하는 창은 건드리지 않는다", "ME-FS", CaseFirstSetupFromAClosedWindow)
+
+; 첫 세팅 문구가 더 급한 말(끝나지 않은 적용)을 가리지 않는다
+CaseFirstSetupStatusYieldsToPending() {
+    win := ClosedWindow(FirstDir())
+    win.ShowFirstSetup(false)
+    T.Contains(win._status.Value, "받는 사람 주소를 넣고")
+    for state, shown in Map("pending", false, "changed", false, "unknown", true) {
+        fake := { WorkbookApplyState: ((s, *) => s).Bind(state) }
+        win.DefineProp("_Changes", { Call: ((f, *) => f).Bind(fake) })
+        win.RefreshStatus()
+        T.Equal(InStr(win._status.Value, "받는 사람 주소를 넣고") > 0, shown, "★ 상태 줄: " . state)
+    }
+    win.DeleteProp("_Changes")
+}
+T.Case("★ 첫 세팅 문구는 끝나지 않은 적용을 가리지 않는다", "ME-FS", CaseFirstSetupStatusYieldsToPending)
+
+; 만들다 실패한 창은 남지 않는다 - 남으면 업데이트가 "설정 창이 열려 있다" 로 영영 막힌다
+Boom(*) {
+    throw Error("boom")
+}
+CaseHalfBuiltWindowIsGone() {
+    win := ClosedWindow(FirstDir())
+    win.DefineProp("RefreshAll", { Call: Boom })
+    T.Throws(() => win.ShowFirstSetup(false), "boom")
+    T.False(win.IsOpen, "★ 반쯤 만든 창이 열린 것으로 남았습니다")
+}
+T.Case("★ 만들다 실패한 설정 창은 남지 않는다", "ME-FS", CaseHalfBuiltWindowIsGone)
+
+; 파일에는 적었는데 새로 읽지 못했다. 안내대로 [설정 다시 읽기] 를 누르면 "버릴까요?" 를 묻지 않아야 한다.
+CaseSavedButNotLoadedDraftIsNotAsked() {
+    d := Desk(NewDir())
+    d.Type(1, "level2", "새 이름")
+    T.True(d.W.HasUnappliedEdits())
+    d.W._ShowPublished({ Ok: true, Activated: false, ActivateProblem: "x", Written: ["menus_current.tsv"], SnapshotName: "" })
+    T.True(d.W.ActivationRequired)
+    T.Contains(d.Last, "설정 다시 읽기")
+    T.True(d.W.ConfirmDiscard())
+    T.Equal(d.Asked.Length, 0, "★ 이미 기록한 편집을 버릴지 물어 다시 읽기를 막습니다")
+    d.Type(1, "level2", "또 고침")
+    T.True(d.W.HasUnappliedEdits(), "★ 그 뒤에 고친 것은 말없이 버립니다")
+}
+T.Case("★ 기록됐지만 얹지 못한 편집은 다시 읽기를 막지 않는다", "ME-FS", CaseSavedButNotLoadedDraftIsNotAsked)
+
+CaseFirstSetupFinishesWithOneAddress() {
+    dir := FirstDir(), d := Desk(dir)
+    d.W.ShowFirstSetup(false)
+    d.W.Table._ed.Value := "kim@corp.internal"
+    d.W._ApplyMenus()                       ; 고치던 칸은 [적용] 이 확정한다
+    T.Equal(d.Asked.Length, 1, "확인은 한 번이어야 합니다")
+    T.Contains(d.Asked[1], "kim@corp.internal", "★ 누구에게 전달되는지 보이지 않습니다")
+    mrow := Fresh(dir).Menus[1]
+    T.Equal(mrow.ToEmails . "|" . mrow.ToGroups, "kim@corp.internal|", "★ 자리 표시 그룹이 남아 전달이 막힙니다: " . d.Last)
+    T.Contains(d.Last, "Win+Shift+Z → 전달 › 기본", "쓰는 법을 알리지 않습니다")
+    T.False(d.W.NeedsFirstSetup, "★ 세팅을 마쳤는데 다음에 또 열립니다")
+    T.False(d.W.ShowFirstSetup(false))
+    T.False(InStr(d.W._status.Value, "받는 사람 주소를 넣고") > 0, "상태 줄이 첫 세팅에 머뭅니다")
+    ; 두 번째 적용부터는 쓰는 법을 되풀이하지 않는다
+    d.Type(1, "level2", "보고")
+    d.W._ApplyMenus()
+    T.Contains(d.Last, "적용했습니다")
+    T.False(InStr(d.Last, "Win+Shift+Z") > 0, "★ 적용할 때마다 쓰는 법이 나옵니다")
+}
+T.Case("★ 주소 하나와 확인 한 번으로 첫 세팅이 끝난다", "ME-FS", CaseFirstSetupFinishesWithOneAddress)
+
+CaseFirstSetupLeavesOthersAlone() {
+    win := ClosedWindow(NewDir())
+    T.False(win.NeedsFirstSetup)
+    T.False(win.ShowFirstSetup(false))
+    T.False(win.IsOpen, "★ 쓰던 사람에게 첫 세팅 창을 엽니다")
+    ; 주소 말고 다른 것만 고쳐 적용하면 아직 첫 세팅이다 - 다 됐다고 하지 않는다
+    d := Desk(FirstDir())
+    d.Type(1, "level2", "보고")
+    d.W._ApplyMenus()
+    T.Contains(d.Last, "적용했습니다")
+    T.False(InStr(d.Last, "준비됐습니다") > 0, "★ 전달할 수 없는데 준비됐다고 합니다")
+    T.True(d.W.NeedsFirstSetup)
+}
+T.Case("★ 쓰던 설정에는 첫 세팅 창을 열지 않는다", "ME-FS", CaseFirstSetupLeavesOthersAlone)
+
 for mw in OpenWindows
     try mw.Destroy()
 ExitApp T.Summary()

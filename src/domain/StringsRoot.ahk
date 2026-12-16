@@ -53,9 +53,9 @@ class StringsRoot {
             , "The settings could not be read, so the forwarding feature did not start.`n`n{1}"
             , "Nie udało się wczytać ustawień, więc funkcja przekazywania nie została uruchomiona.`n`n{1}"],
         ["root.startFolderHint"
-            , "`n`n설정 폴더: {1}`n`n이전 설정으로 되돌리려면 presets\_snapshots 안의 가장 최근 날짜 폴더에서 파일을 이 폴더로 복사해 덮어쓰십시오. 그 방법은 그 폴더의 README.txt 에 적혀 있습니다."
-            , "`n`nSettings folder: {1}`n`nTo go back to the previous settings, copy the files from the most recent dated folder inside presets\_snapshots into this folder, overwriting. The steps are in the README.txt in that folder."
-            , "`n`nFolder ustawień: {1}`n`nAby wrócić do poprzednich ustawień, skopiuj pliki z najnowszego folderu z datą w presets\_snapshots do tego folderu z nadpisaniem. Opis jest w pliku README.txt w tamtym folderze."],
+            , "`n`n설정 폴더: {1}`n`n이전 설정으로 되돌리려면 presets\_snapshots 안의 가장 최근 날짜 폴더에서 파일을 이 폴더로 복사해 덮어쓰십시오. 그 방법은 그 폴더의 README.txt 에 적혀 있습니다.`n`n백업이 없으면 이 폴더의 이름을 바꾸고 프로그램을 다시 켜세요. 예시 한 줄로 새로 시작합니다."
+            , "`n`nSettings folder: {1}`n`nTo go back to the previous settings, copy the files from the most recent dated folder inside presets\_snapshots into this folder, overwriting. The steps are in the README.txt in that folder.`n`nIf there is no backup, rename this folder and start the program again. It starts fresh with one example menu."
+            , "`n`nFolder ustawień: {1}`n`nAby wrócić do poprzednich ustawień, skopiuj pliki z najnowszego folderu z datą w presets\_snapshots do tego folderu z nadpisaniem. Opis jest w pliku README.txt w tamtym folderze.`n`nJeśli nie ma kopii, zmień nazwę tego folderu i uruchom program ponownie. Zacznie od nowa z jednym przykładowym menu."],
         ["root.startAskFix"
             , "`n`n설정 화면을 열어 고치시겠습니까?`n`n(엑셀이나 자동 백업으로 고쳐 적용하면 전달이 바로 시작됩니다. 설정 파일을 직접 고쳤으면 프로그램을 다시 시작하세요)"
             , "`n`nOpen the settings window to fix this?`n`n(Fix it through Excel or an automatic backup and forwarding starts right away. If you edit the settings files yourself, restart the program)"
@@ -128,6 +128,26 @@ class StringsRoot {
             , "설정을 다시 읽지 못해 이전 설정을 그대로 씁니다.`n`n{1}"
             , "The settings could not be reloaded, so the previous settings stay in use.`n`n{1}"
             , "Nie udało się ponownie wczytać ustawień, więc używane są poprzednie.`n`n{1}"],
+        ["root.reloadNotActive"
+            , "설정은 다시 읽었지만 전달 기능에 적용하지 못했습니다. 옛 받는 사람에게 가지 않도록 전달을 멈췄습니다. 프로그램을 다시 켜세요.`n`n{1}"
+            , "The settings were reloaded but could not be put into use. Forwarding is stopped so that nothing goes to the previous recipients. Restart the program.`n`n{1}"
+            , "Ustawienia wczytano ponownie, ale nie udało się ich zastosować. Przekazywanie zostało zatrzymane, aby nic nie trafiło do poprzednich odbiorców. Uruchom program ponownie.`n`n{1}"],
+        ["root.reloadStillStopped"
+            , "설정을 다시 읽지 못했습니다. 전달은 아직 멈춰 있습니다. 아래 문제를 고친 뒤 [설정 다시 읽기] 를 다시 누르세요.`n`n{1}"
+            , "The settings could not be reloaded, and forwarding is still stopped. Fix the problem below, then reload settings again.`n`n{1}"
+            , "Nie udało się ponownie wczytać ustawień, a przekazywanie nadal jest zatrzymane. Usuń poniższy problem i ponownie wczytaj ustawienia.`n`n{1}"],
+        ["root.firstAddress"
+            , "받는 사람 주소가 아직 없습니다. 주소를 넣으면 이 메뉴로 전달할 수 있습니다."
+            , "There is no recipient address yet. Add one and this menu can forward."
+            , "Nie ma jeszcze adresu odbiorcy. Dodaj go, a to menu będzie przekazywać."],
+        ["root.btnFirstAddress"
+            , "받는 사람 주소 입력"
+            , "Add the recipient"
+            , "Dodaj odbiorcę"],
+        ["root.btnOpenGroups"
+            , "수신자 그룹 열기"
+            , "Open recipient groups"
+            , "Otwórz grupy odbiorców"],
         ["root.openDirFailed"
             , "설정 폴더를 열지 못했습니다.`n`n{1}`n`n경로: {2}"
             , "The settings folder could not be opened.`n`n{1}`n`nPath: {2}"

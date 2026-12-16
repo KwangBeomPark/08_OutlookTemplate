@@ -223,6 +223,10 @@ class StringsData {
             , "설정 파일을 찾지 못했습니다.`n`n표 네 장이 다 있어야 합니다. 없는 것:{1}`n`n폴더: {2}`n`n옛 쉼표 형식(.csv)은 더 이상 읽지 않습니다. 탭으로 나눈 .tsv 로 바꿔 주세요.`n`n★ 폴더에 menus.tsv · emailGroup_default.tsv 처럼 **옛 이름**의 표가 보이면, 앱이 이름을 바꾸려다 막힌 것입니다. 엑셀에서 그 파일을 열어 두셨다면 닫고 앱을 다시 실행해 주세요. 그 파일이 지금 쓰시는 설정입니다 - **지우지 마십시오.**"
             , "The settings files were not found.`n`nAll four tables must be present. Missing:{1}`n`nFolder: {2}`n`nThe old comma format (.csv) is no longer read. Convert them to tab-separated .tsv files.`n`n★ If you see tables with **old names** in the folder, such as menus.tsv or emailGroup_default.tsv, the app was blocked while renaming them. If you have that file open in Excel, close it and restart the app. That file is the settings you are using now - **do not delete it.**"
             , "Nie znaleziono plików ustawień.`n`nWymagane są wszystkie cztery tabele. Brakuje:{1}`n`nFolder: {2}`n`nStary format z przecinkami (.csv) nie jest już odczytywany. Zamień je na pliki .tsv rozdzielane tabulatorami.`n`n★ Jeśli w folderze widać tabele ze **starymi nazwami**, np. menus.tsv lub emailGroup_default.tsv, aplikacja została zablokowana podczas zmiany nazw. Jeśli masz ten plik otwarty w Excelu, zamknij go i uruchom aplikację ponownie. Ten plik to ustawienia, których teraz używasz - **nie usuwaj go.**"],
+        ["data.seedCopyFailed"
+            , "설정 폴더에 처음 쓸 파일을 만들지 못했습니다.`n`n폴더: {1}`n`n{2}`n`n이 폴더에 쓸 수 있는지 확인한 뒤 프로그램을 다시 켜세요."
+            , "The first settings files could not be created.`n`nFolder: {1}`n`n{2}`n`nCheck that this folder can be written to, then start the program again."
+            , "Nie udało się utworzyć pierwszych plików ustawień.`n`nFolder: {1}`n`n{2}`n`nSprawdź, czy w tym folderze można zapisywać, i uruchom program ponownie."],
         ["data.repMissingRequired"
             , "필수 파일이 없습니다: {1}"
             , "A required file is missing: {1}"
@@ -256,9 +260,9 @@ class StringsData {
             , "The app uses that name. Please enter a different one."
             , "Ta nazwa jest używana przez aplikację. Wpisz inną."],
         ["data.seedMissing"
-            , "시드 폴더를 찾을 수 없습니다: {1}"
-            , "The seed folder was not found: {1}"
-            , ""]
+            , "처음 쓸 예시 파일이 없습니다. 프로그램을 다시 설치하세요.`n`n{1}"
+            , "The files for a first start are missing. Reinstall the program.`n`n{1}"
+            , "Brakuje plików potrzebnych do pierwszego uruchomienia. Zainstaluj program ponownie.`n`n{1}"]
     ]
 
     ; --- 표 읽기 (CsvStore) · 설정 값 검사 (SettingsStore) ---

@@ -285,6 +285,7 @@ class SettingsWindow {
     _draftOp := ""           ; 사본을 만들 때의 마지막 적용 번호
     _editRev := 0            ; 사본이 바뀔 때마다 는다. _letGo: 버려도 된다고 답을 받은 때의 값 (LetGoStands)
     _letGo := -1
+    _savedRev := -1          ; 파일에는 적었지만 새로 읽지 못한 사본의 _editRev. 버려도 잃는 것이 없다 (HasUnappliedEdits)
     _draftBlock := ""        ; 사본을 만들었지만 고칠 수 없는 까닭 ("" = 고칠 수 있다)
     _problems := []          ; 사본의 틀린 칸들 (MenuDraft.Problems)
     _orderLine := ""         ; 1단 이름을 차례로 이은 한 줄
@@ -368,7 +369,8 @@ class SettingsWindow {
                     WinActivate("ahk_id " . this._gui.Hwnd)
                 }
                 try this.RefreshStatus()
-                this._GoToTab(tabIndex)
+                if !this._inWork                     ; 일하는 중이면 창만 앞으로 가져온다
+                    this._GoToTab(tabIndex)
                 return
             }
         }
@@ -381,17 +383,22 @@ class SettingsWindow {
             return
         }
 
-        this._StartDraft()
-        this._Build()
-        this.RefreshAll()
-        this._GoToTab(tabIndex)
-        ; 엑셀에서 저장하고 돌아오면 (이 창이 다시 활성이 되면) 통합문서 적용 상태를 다시 본다.
-        this._onActivate := ObjBindMethod(this, "_OnActivateMsg")
-        this._tSoon := ObjBindMethod(this, "_RefreshStatusSoon")
-        this._tLater := ObjBindMethod(this, "_RefreshStatusLater")
-        OnMessage(0x0006, this._onActivate)    ; WM_ACTIVATE
-        if display
-            this._gui.Show()
+        try {
+            this._StartDraft()
+            this._Build()
+            this.RefreshAll()
+            this._GoToTab(tabIndex)
+            ; 엑셀에서 저장하고 돌아오면 (이 창이 다시 활성이 되면) 통합문서 적용 상태를 다시 본다.
+            this._onActivate := ObjBindMethod(this, "_OnActivateMsg")
+            this._tSoon := ObjBindMethod(this, "_RefreshStatusSoon")
+            this._tLater := ObjBindMethod(this, "_RefreshStatusLater")
+            OnMessage(0x0006, this._onActivate)    ; WM_ACTIVATE
+            if display
+                this._gui.Show()
+        } catch as err {
+            this.Destroy()           ; 반쯤 만든 창이 남으면 열린 창으로 보여 업데이트와 다시 열기를 막는다
+            throw err
+        }
     }
 
     ; WM_ACTIVATE: 이 창이 활성이 될 때만. 해시는 바로 하지 않고 메시지 처리를 벗어난 뒤에 한다.
@@ -404,6 +411,30 @@ class SettingsWindow {
         SetTimer(this._tSoon, -10)
         SetTimer(this._tLater, -2000)
         this._laterArmed := true
+    }
+
+    ; 첫 세팅(§2.8): 새로 설치한 설정이면 메뉴 탭에서 예시 줄의 주소 칸을 고치는 상태로 연다.
+    ;   그 칸을 열었으면 true. 첫 세팅이 아니면 창을 열지 않는다.
+    NeedsFirstSetup => FirstSetup.Needed(this._repo.Parts())
+    ShowFirstSetup(display := true) {
+        if !this.NeedsFirstSetup
+            return false
+        this.Show(display, SettingsWindow.TabMenus)
+        if (!IsObject(this._table) || !IsObject(this._draft) || this._inWork)
+            return false
+        id := this._draft.SeedRowId()
+        for i, seq in this._seqList {
+            row := id ? this._draft.IndexOf(seq, id) : 0
+            if !row
+                continue
+            this._table.CommitEdit()
+            if (this._ddLevel.Value != i) {
+                this._ddLevel.Value := i
+                this.RefreshMenus()
+            }
+            return this._table.BeginEdit(row, MenuTableView.ColumnIndex("to_emails"))
+        }
+        return false
     }
 
     _RefreshStatusSoon() {
@@ -1314,8 +1345,12 @@ class SettingsWindow {
     RefreshStatus() {
         txt := ""
         try {
-            txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang
-                , this._Changes().WorkbookApplyState())
+            state := this._Changes().WorkbookApplyState()
+            ; 첫 세팅이면 할 일 한 문장만. 끝나지 않은 적용이나 안 읽어온 엑셀이 있으면 그것이 먼저다.
+            if (IsObject(this._draft) && this._draft.SeedRowId() && state != "pending" && state != "changed")
+                txt := this._lang.Tr("settings.firstSetupStatus", this._lang.Tr("settings.btnMenuApply"))
+            else
+                txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang, state)
         } catch as err {
             txt := this._lang.Tr("settings.statusCheckError", this._lang.ErrText(err))
         }
@@ -1358,6 +1393,9 @@ class SettingsWindow {
     _StartDraft() {
         parts := this._repo.Parts()
         this._draft := MenuDraft(parts.Levels, parts.Menus, parts.Bodies, parts.Stamp, MenuDraft.GroupCounts(parts.Groups))
+        seed := FirstSetup.Target(parts)
+        if IsObject(seed)
+            this._draft.MarkSeedRow(this._draft.EnabledRowId(seed.Seq, seed.Level1, seed.Level2))
         this._draftBlock := ""
         this._draftOp := ""
         try {
@@ -1373,7 +1411,7 @@ class SettingsWindow {
             return false
         if IsObject(this._table)
             this._table.CommitEdit()
-        return this._draft.IsDirty()
+        return this._draft.IsDirty() && this._editRev != this._savedRev
     }
 
     ; 편집 사본이 사라지는 일을 하기 전에 묻는다. 해도 되면 true. 사본은 여기서 버리지 않는다 - 그 일이 실패하면 그대로 남는다.
@@ -2823,6 +2861,7 @@ class SettingsWindow {
         ; ★★ 전달 기능에 알리는 것이 먼저고, 화면을 새로 그리는 것과 **따로** 한다. 전에는 화면 그리기가 실패하면
         ;    (적용하는 사이 창이 닫힌 경우) 전달 기능에 알리지 않았다 - 파일은 새 설정인데 메일은 옛 사람에게 갔다.
         this.ActivationRequired := true
+        wasFirst := IsObject(this._draft) && this._draft.SeedRowId()      ; 아래에서 사본을 새로 만들기 전에 본다
         activated := res.Activated
         activateProblem := res.ActivateProblem
         if (activated && IsObject(this._onApplied)) {
@@ -2833,6 +2872,8 @@ class SettingsWindow {
             }
         }
         this.ActivationRequired := !activated
+        if !res.Activated            ; 사본은 이미 파일에 적혔다. [설정 다시 읽기] 가 버릴지 묻지 않게 한다
+            this._savedRev := this._editRev
         viewProblem := ""
         if (res.Activated && this.IsOpen) {
             try {
@@ -2857,11 +2898,25 @@ class SettingsWindow {
                 , this._lang.Tr("settings.btnValidate")))
             return true
         }
+        if (wasFirst && IsObject(this._onApplied))
+            tail .= this._FirstSetupDone()
         ; 알릴 엔진이 없으면(설정 화면만 켠 --manager) "바로 적용됩니다" 는 거짓이다.
         this._Note(IsObject(this._onApplied)
             ? this._lang.Tr("settings.publishApplied", res.Written.Length, tail)
             : this._lang.Tr("settings.publishSaved", res.Written.Length, tail))
         return true
+    }
+
+    ; 첫 세팅이 끝났으면 쓰는 법 한 문장. 아직 전달할 수 있는 메뉴가 없으면 "".
+    _FirstSetupDone() {
+        try {
+            parts := this._repo.Parts()
+            one := TableDiff.FirstSendable("", parts, this._lang, "", CandidateCheck.BodyFileProblems(this._dataDir, parts.Bodies), true)
+            if IsObject(one)
+                return (one.Presses > 1) ? this._lang.Tr("settings.firstSetupDoneN", one.L1, one.L2, one.Presses)
+                    : this._lang.Tr("settings.firstSetupDone", one.L1, one.L2)
+        }
+        return ""
     }
 
     ; 창을 닫는다. ★ 적용하지 않은 메뉴 편집 · 저장하지 않은 이 PC 설정이 있으면 차례로 묻는다.

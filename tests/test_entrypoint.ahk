@@ -656,6 +656,11 @@ CaseUpdateQuestionIsAskedOnce() {
     T.True(iYes > 0 && iSet > iYes, "★ 답을 보지 않고 채널을 켭니다")
     T.False(InStr(body, "CheckNow") > 0, "★ 묻는 자리에서 네트워크로 나갑니다")
 
+    ; 첫 세팅 창을 연 실행에서는 묻지 않는다 - 주소부터 넣는 사람에게 질문을 겹치지 않는다
+    iFirst := InStr(body, "if FirstSetupShown")
+    T.True(iFirst > 0 && iFirst < InStr(body, "AskDialog."), "★ 첫 세팅 창 위에 업데이트 질문이 뜹니다")
+    T.True(InStr(RootSource, "`nFirstSetupShown := OpenFirstSetup()`nOfferUpdateCheck()`n") > 0, "첫 세팅을 먼저 보지 않습니다")
+
     ; 묻는 것은 업데이터가 뜬 뒤, 일정을 걸기 전이다
     iOffer := InStr(RootSource, "`nOfferUpdateCheck()`n")
     iUpdater := InStr(RootSource, "`nStartUpdater()`n")
@@ -1037,5 +1042,36 @@ CaseSelectRequiresCompleteSettings() {
     }
 }
 T.Case("설정 교체 도중이나 복구 전에는 초안을 만들지 않는다", "F-160", CaseSelectRequiresCompleteSettings)
+
+; 1.5.2 까지: 다시 읽기에서 저장소만 새 설정이 되고 전달 기능이 옛것을 쥔 채 실패하면, 화면은 새 사람인데
+;   메일은 옛 사람에게 갔다. 저장소를 읽자마자 막고 UseRepoSettings 가 끝까지 가야 푼다.
+CaseReloadBlocksUntilTheEngineFollows() {
+    body := FuncBody("ReloadEngine")
+    iRead := InStr(body, "Repo.Reload()"), iBlock := InStr(body, "ActivationRequired := true"), iUse := InStr(body, "UseRepoSettings()")
+    T.True(iRead > 0 && iRead < iBlock && iBlock < iUse, "★ 새 설정을 얹기 전에 전달을 막지 않습니다")
+    T.Contains(body, "root.reloadNotActive", "전달을 멈췄다고 말하지 않습니다")
+    iStopped := InStr(body, "if (!wasRead && Engine.Manager.ActivationRequired)")
+    T.True(iStopped > 0 && iStopped < InStr(body, "root.reloadStillStopped") && InStr(body, "root.reloadStillStopped") < InStr(body, "root.reloadFailed")
+        , "★ 전부터 멈춰 있었는데 이전 설정을 쓴다고 합니다")
+    use := FuncBody("UseRepoSettings")
+    T.True(InStr(use, "ActivationRequired := false") > InStr(use, "Engine.Running := running"), "★ 다 얹기 전에 풀었습니다")
+}
+T.Case("★ 다시 읽기가 반만 되면 전달을 막는다", "F-160", CaseReloadBlocksUntilTheEngineFollows)
+
+; 주소가 없는 그룹은 본문을 읽거나 Outlook 창을 보기 전에 가른다 - 어디서 눌러도 고칠 자리로 데려간다.
+CaseWaitingGroupsComeFirst() {
+    body := FuncBody("EngineSelect")
+    iWait := InStr(body, "PendingGroups")
+    T.True(iWait > 0 && iWait < InStr(body, "BodyLoader.Fill("), "★ 본문을 읽은 뒤에야 주소가 없다고 합니다")
+    iShow := InStr(body, "ShowWaitingGroups(")
+    T.True(iShow > InStr(body, "Critical was") && iShow < InStr(body, "spec.Execute("), "★ 주소가 없는데 실행합니다")
+    T.True(RegExMatch(body, "ShowWaitingGroups\(waiting\)\s+return\s") > 0, "★ 안내만 하고 그대로 실행합니다")
+    show := FuncBody("ShowWaitingGroups")
+    T.Contains(show, "if !(first && Engine.Manager.NeedsFirstSetup)", "★ 창을 여는 동안 세팅이 끝났으면 아무것도 열지 않습니다")
+    T.Contains(show, "root.settingsWinOpenFailed", "창을 못 열었는데 말하지 않습니다")
+    for needle in ["ShowFirstSetup()", "SettingsWindow.TabGroups", "root.pendingGroups"]
+        T.Contains(show, needle)
+}
+T.Case("★ 주소 없는 그룹 안내는 고칠 자리를 연다", "F-160", CaseWaitingGroupsComeFirst)
 
 ExitApp T.Summary()

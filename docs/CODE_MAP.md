@@ -189,6 +189,6 @@ loop variable into a local first, and give `T.Throws` a substring whenever you c
 - `scripts/publish.ps1`: Explicit repository checks, verified draft upload and remote digest checks. Existing releases are preserved.
 - `scripts/test_release_safety.ps1`: Failure injection for hashes, source provenance, signed-component metadata and promotion preservation; signatures are mocked.
 - `scripts/Manage-UserData.ps1`: Backup, verification, and non-destructive restore engine.
-- `templates/default_data/`: Neutral packaged seeds. Installed `data/` is preserved when files already exist; active `UserSetting/` is excluded from Git.
+- `templates/default_data/` (plus `_ko`, `_pl`): one-row first-run seeds without addresses; the installer lays down the one for the chosen language. The larger example lives in `tests/fixtures/full_example/`. Installed `data/` is preserved when files already exist; active `UserSetting/` is excluded from Git.
 
 Native signing, installed payload/uninstaller signatures, upgrade cancellation and actual Outlook forwarding are separate manual checks; the scripts never perform them.

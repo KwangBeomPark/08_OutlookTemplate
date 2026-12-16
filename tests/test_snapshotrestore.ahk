@@ -66,10 +66,10 @@ PutText(path, text) {
 ;    "픽스처가 이것을 가리고 있다" 고 짚었고, Plan 이 실제로 표를 읽게 되자 전부
 ;    깨졌다. 그게 맞는 결과였다.
 ;
-;    이제 공장 시드(templates\default_data)를 베껴 쓴다. 진짜 표이고 bodies\ 까지
+;    이제 큰 예시(fixtures\full_example)를 베껴 쓴다. 진짜 표이고 bodies\ 까지
 ;    들어 있어서, 참조 검사와 본문 존재 검사가 실제로 돈다.
 SeedDir() {
-    return A_ScriptDir . "\..\templates\default_data"
+    return A_ScriptDir . "\fixtures\full_example"
 }
 
 CopySeed(dest) {

@@ -89,6 +89,7 @@ global UpdateCheckPeriodMs := 3600000    ; 확인 일정의 주기. 네트워크
 ; (복구 창이 뜨기 전). 그 전에 쓰이는 값이 한국어이고, --self-test 는 이 값 그대로 돈다 -
 ; 사용자 ini 와 무관하다.
 global AppLang := Lang("ko")
+global FirstSetupShown := false     ; 이 실행에서 첫 세팅 창을 열었다 (업데이트 확인은 다음 실행에 묻는다)
 global LastUpdateTrayLabel := UpdatePlan.DefaultTrayLabel(AppLang)   ; 트레이에 지금 그려진 글자
 ; 설정 화면은 Engine.Manager 가 들고 있다. 전역을 따로 두지 않는다.
 
@@ -209,6 +210,7 @@ OfferLegacyTidy()
 StartUpdater()
 StartEngine()
 ApplyAppIcon()
+FirstSetupShown := OpenFirstSetup()
 OfferUpdateCheck()
 ScheduleUpdateChecks()
 
@@ -274,7 +276,13 @@ EnsureDataDir() {
                 AppName, "Iconi")
         }
     }
-    return AppPaths.Resolve()
+    try
+        return AppPaths.Resolve()
+    catch as err {
+        ; 설정 폴더를 만들지 못했다. 설치 폴더의 예시로 대신 돌지 않는다.
+        MsgBox(AppLang.ErrText(err), AppName, "Icon!")
+        ExitApp 1
+    }
 }
 
 ; 화면 언어: settings.ini 의 Language(auto|ko|en|pl)만 먼저 본다. 파일이 없거나 깨졌거나
@@ -376,6 +384,19 @@ StartUpdater() {
     }
 }
 
+; 새로 설치했으면 설정 창을 열어 받는 사람 주소부터 받는다 (docs/design/menu-editor.md §2.8). 열었으면 true.
+OpenFirstSetup() {
+    global Engine
+    try {
+        if (Engine = 0 || !Engine.Manager.NeedsFirstSetup)
+            return false
+        Engine.Manager.ShowFirstSetup()
+        return Engine.Manager.IsOpen
+    } catch {
+        return false          ; 안내 창을 열지 못해도 앱은 돈다
+    }
+}
+
 ; 처음 한 번만 묻는다: "새 버전을 확인할까요?" (1.4.0)
 ;
 ; ★ 기본값은 그대로 Off 다. 묻기 전에는 네트워크로 한 번도 나가지 않는다.
@@ -386,9 +407,11 @@ StartUpdater() {
 ; ★ 소스로 돌릴 때는 묻지 않는다. 설치 파일로 바꿔 끼울 exe 가 없다.
 ; 설치는 여기서도 언제나 사용자가 고른다 - 켜는 것은 **확인**뿐이다.
 OfferUpdateCheck() {
-    global Updater, AppSettings
+    global Updater, AppSettings, FirstSetupShown
     try {
         if (Updater = 0 || AppSettings = 0 || !A_IsCompiled)
+            return
+        if FirstSetupShown           ; 주소부터 넣는 중이다. 세팅을 마친 다음 실행에서 묻는다
             return
         if Updater.IsEnabled
             return
@@ -656,14 +679,40 @@ EngineSelect(level, menuRow) {
             if (current != menuRow)
                 throw I18n.Err("settings.changedMeanwhile")
             prepared := spec.Prepare(menuRow, level, Engine.Catalog)
-            BodyLoader.Fill(prepared, AppDataDir)
+            waiting := ActionRegistry.UsesRecipients(menuRow.ActionName) ? prepared.Draft.PendingGroups : []
+            if !waiting.Length
+                BodyLoader.Fill(prepared, AppDataDir)
         } finally {
             Critical was
+        }
+        if waiting.Length {
+            ShowWaitingGroups(waiting)
+            return
         }
         spec.Execute(prepared, { Composer: Engine.Composer, Shell: Engine.Shell })
     } catch as err {
         ShowActionFailure(err)
     }
+}
+
+; 주소가 아직 없는 그룹 때문에 전달하지 않았다. 고칠 자리를 여는 단추를 함께 보인다.
+ShowWaitingGroups(groups) {
+    global Engine
+    first := Engine.Manager.NeedsFirstSetup
+    names := ""
+    for one in groups
+        names .= (names = "" ? "" : ", ") . one
+    text := first ? AppLang.Tr("root.firstAddress") : AppLang.Tr("root.pendingGroups", names)
+    labels := [first ? AppLang.Tr("root.btnFirstAddress") : AppLang.Tr("root.btnOpenGroups"), AppLang.Tr("settings.btnClose")]
+    if (AskDialog.Show(text, AppName, labels, 1, 2) != 1)
+        return
+    if !(first && Engine.Manager.NeedsFirstSetup) {
+        ShowSettingsWindow(first ? 0 : SettingsWindow.TabGroups)
+        return
+    }
+    try Engine.Manager.ShowFirstSetup()
+    catch as err
+        MsgBox(AppLang.Tr("root.settingsWinOpenFailed", AppLang.ErrText(err)), AppName, "Icon!")
 }
 
 ; 실패를 사람 말로 보여준다. 어느 단계에서 멈췄는지와 초안이 남았을 수 있다는 것은
@@ -816,8 +865,13 @@ ReloadEngine() {
         MsgBox(AppLang.Tr("root.pendingNoReload"), AppName, "Icon!")
         return
     }
+    wasRead := false
     try {
         Engine.Repo.Reload()
+        ; ★ 먼저 막고, 새 설정을 얹은 뒤에 푼다 (UseRepoSettings). 얹다 실패하면 화면은 새 설정인데 전달 기능은
+        ;   옛 설정을 쥐고 있다 - 막지 않으면 메일이 옛 사람에게 간다 (1.5.2 까지).
+        wasRead := true
+        Engine.Manager.ActivationRequired := true
         UseRepoSettings()
         Critical "Off"
         try Engine.Manager.ShowReloaded()
@@ -825,7 +879,13 @@ ReloadEngine() {
         SetTimer(() => ToolTip(), -1800)
     } catch as err {
         Critical "Off"
-        MsgBox(AppLang.Tr("root.reloadFailed", AppLang.ErrText(err)),
+        why := AppLang.ErrText(err)
+        if (!wasRead && Engine.Manager.ActivationRequired) {      ; 전부터 전달이 멈춰 있었다. 이전 설정으로 돈다고 하면 거짓이다
+            MsgBox(AppLang.Tr("root.reloadStillStopped", err.HasProp("Validation") ? err.Validation.Report(AppLang) : why)
+                , AppName, "Icon!")
+            return
+        }
+        MsgBox(wasRead ? AppLang.Tr("root.reloadNotActive", why) : AppLang.Tr("root.reloadFailed", why),
             AppName, "Icon!")
     }
 }

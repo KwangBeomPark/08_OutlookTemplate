@@ -148,7 +148,7 @@ T.Case("두 번 돌려도 같은 결과다", "F-180", CaseCopyCountsOnlyWhatItWr
 CaseCopyRejectsMissingSeed() {
     base := T.TempDir()
     T.Throws(() => AppPaths.CopyMissingFiles(base . "\없는폴더", base . "\dest"),
-        "시드 폴더", "없는 시드 폴더를 조용히 넘어갔습니다")
+        "예시 파일이 없습니다", "없는 시드 폴더를 조용히 넘어갔습니다")
 }
 T.Case("없는 시드 폴더는 던진다", "F-180", CaseCopyRejectsMissingSeed)
 
@@ -355,7 +355,7 @@ CaseResolveFindsOldNamedSettings() {
     ; ★ Resolve 가 이름을 옮긴 뒤에 "비어 있나" 를 봐야 한다. 순서가 반대면
     ;   쓰던 설정을 놔두고 시드를 덮어 깐다.
     src := FileRead(A_ScriptDir . "\..\src\infra\AppPaths.ahk", "UTF-8")
-    pos := InStr(src, "static Resolve() {")
+    pos := InStr(src, "static Prepare(target, seed) {")
     T.True(pos > 0, "Resolve 를 찾지 못했습니다")
     body := SubStr(src, pos, 2600)
     mPos := InStr(body, "MigrateTableNames(")
@@ -682,7 +682,7 @@ T.Case("★ 앱이 만든 폴더와 README 는 고르는 목록에 나오지 않
 
 CaseResolveBuildsScaffoldAfterMigrating() {
     src := FileRead(A_ScriptDir . "\..\src\infra\AppPaths.ahk", "UTF-8")
-    pos := InStr(src, "static Resolve() {")
+    pos := InStr(src, "static Prepare(target, seed) {")
     end := InStr(src, "static EnsurePresetScaffold(", false, pos)
     body := SubStr(src, pos, end - pos)
     T.True(InStr(body, "EnsurePresetScaffold(") > 0, "★ Resolve 가 프리셋 뼈대를 만들지 않습니다")
@@ -897,7 +897,7 @@ CaseResolveRefusesToSeedOverBlockedSettings() {
     ; ★ 소스를 읽어 **순서와 조건**을 못 박는다. Resolve 는 실제 폴더
     ;   (UserSetting)를 보므로 테스트에서 통째로 돌릴 수 없다.
     src := FileRead(A_ScriptDir . "\..\src\infra\AppPaths.ahk", "UTF-8")
-    pos := InStr(src, "static Resolve() {")
+    pos := InStr(src, "static Prepare(target, seed) {")
     T.True(pos > 0, "Resolve 를 찾지 못했습니다")
     body := SubStr(src, pos, 2600)
     gate := InStr(body, "MigrationBlocked(")
@@ -1017,7 +1017,7 @@ T.Case("★ 반쯤 옮겨진 폴더는 채워진 것이 아니다", "APP-13",
 CaseResolveChecksBlockedBeforePopulated() {
     ; ★ 순서가 중요하다. LooksPopulated 를 먼저 보면 반쯤 옮겨진 폴더가 통과한다.
     src := FileRead(A_ScriptDir . "\..\src\infra\AppPaths.ahk", "UTF-8")
-    pos := InStr(src, "static Resolve() {")
+    pos := InStr(src, "static Prepare(target, seed) {")
     T.True(pos > 0, "Resolve 를 찾지 못했습니다")
     body := SubStr(src, pos, 2600)
     blocked := InStr(body, "MigrationBlocked(")
@@ -1129,5 +1129,92 @@ CaseRefusalPointsAtTheRealSnapshotsFolder() {
 }
 T.Case("인코딩 거부 문구가 실제 스냅샷 폴더를 가리킨다", "APP-14",
     CaseRefusalPointsAtTheRealSnapshotsFolder)
+
+; ==============================================================================
+; 설정 폴더 채우기 (Prepare) - 하나도 없을 때만 시드로, 일부만 없으면 손대지 않는다
+; ==============================================================================
+
+SeedDir(suffix := "") => A_ScriptDir . "\..\templates\default_data" . suffix
+
+CasePrepareFillsOnlyAnEmptyFolder() {
+    dir := T.TempDir() . "\UserSetting"
+    T.Equal(AppPaths.Prepare(dir, SeedDir()), dir)
+    for name in AppPaths.Markers
+        T.Equal(CsvStore.ReadText(dir . "\" . name), CsvStore.ReadText(SeedDir() . "\" . name), name)
+    T.True(DirExist(dir . "\presets\menus") != "", "프리셋 뼈대가 없습니다")
+}
+T.Case("★ 빈 설정 폴더는 한 줄 예시로 채운다", "APP-15", CasePrepareFillsOnlyAnEmptyFolder)
+
+CasePrepareNeverPatchesAUsedFolder() {
+    for gone in AppPaths.Markers {
+        dir := T.TempDir() . "\UserSetting"
+        AppPaths.CopyMissingFiles(A_ScriptDir . "\fixtures\full_example", dir)
+        FileDelete(dir . "\" . gone)
+        T.Equal(AppPaths.Prepare(dir, SeedDir()), dir)
+        T.Equal(FileExist(dir . "\" . gone), "", "★ 사라진 " . gone . " 을 예시로 조용히 메웠습니다")
+    }
+}
+T.Case("★ 표가 일부만 사라졌으면 예시로 메우지 않는다", "APP-15", CasePrepareNeverPatchesAUsedFolder)
+
+CasePrepareDoesNotFallBackToTheSeed() {
+    base := T.TempDir()
+    FileAppend("x", base . "\UserSetting")          ; 같은 이름의 파일이 있어 폴더를 만들 수 없다
+    T.Throws(() => AppPaths.Prepare(base . "\UserSetting", SeedDir()), "처음 쓸 파일을 만들지 못했습니다")
+}
+T.Case("★ 설정 폴더를 만들지 못하면 설치 폴더의 예시로 대신 돌지 않는다", "APP-15", CasePrepareDoesNotFallBackToTheSeed)
+
+; 복사하다 멈추면 방금 만든 표를 도로 지운다. 남기면 까닭을 풀고 다시 켜도 "일부가 사라진 설정" 으로 멈춘다.
+CasePrepareRecoversAfterAHalfCopy() {
+    seed := T.TempDir(), dir := T.TempDir() . "\UserSetting"
+    AppPaths.CopyMissingFiles(SeedDir(), seed)
+    FileSetAttrib("+R", seed . "\bodies_current.tsv")           ; 읽기 전용까지 베껴도 지워져야 한다
+    held := FileOpen(seed . "\menus_current.tsv", "r-rwd")       ; 혼자 쥐고 있어 복사할 수 없다
+    T.Throws(() => AppPaths.Prepare(dir, seed), "처음 쓸 파일을 만들지 못했습니다")
+    for name in AppPaths.Markers
+        T.Equal(FileExist(dir . "\" . name), "", "★ 반만 복사한 표가 남아 다시 켜도 멈춥니다: " . name)
+    held.Close()
+    T.Equal(AppPaths.Prepare(dir, seed), dir)
+    for name in AppPaths.Markers
+        T.True(FileExist(dir . "\" . name) != "", "다시 켰는데 채우지 않았습니다: " . name)
+    FileSetAttrib("-R", seed . "\bodies_current.tsv")
+    FileSetAttrib("-R", dir . "\*.tsv", "R")                    ; 시험 폴더를 치울 수 있게
+}
+T.Case("★ 처음 채우다 실패해도 다시 켜면 채운다", "APP-15", CasePrepareRecoversAfterAHalfCopy)
+
+CasePrepareSaysWhenThereIsNoSeed() {
+    T.Throws(() => AppPaths.Prepare(T.TempDir() . "\UserSetting", ""), "다시 설치하세요")
+}
+T.Case("예시 파일이 없으면 그렇다고 말하고 멈춘다", "APP-15", CasePrepareSaysWhenThereIsNoSeed)
+
+; 엑셀이 옛 이름의 표를 열고 있어 옮기지 못한 폴더. 새 이름의 표가 하나도 없어 보여도 시드를 깔지 않는다.
+CasePrepareLeavesABlockedMigrationAlone() {
+    dir := T.TempDir()
+    CsvStore.WriteTextAtomic(dir . "\menus.tsv", "my menus")
+    held := FileOpen(dir . "\menus.tsv", "r-rwd")
+    T.Equal(AppPaths.Prepare(dir, SeedDir()), dir)
+    for name in AppPaths.Markers
+        T.Equal(FileExist(dir . "\" . name), "", "★ 옮기지 못한 설정 위에 예시를 깔았습니다: " . name)
+    held.Close()
+}
+T.Case("★ 이름을 옮기지 못한 설정에는 예시를 깔지 않는다", "APP-15", CasePrepareLeavesABlockedMigrationAlone)
+
+; 세 언어의 예시는 이름만 다르다. 설치 프로그램은 고른 언어의 것 하나만 깐다.
+CaseSeedsMatchAcrossLanguages() {
+    norm := (dir, name, l1, l2) => StrReplace(StrReplace(CsvStore.ReadText(dir . "\" . name), l1, "<1>", true), l2, "<2>", true)
+    iss := FileExist(A_ScriptDir . "\..\installer\setup.iss") ? FileRead(A_ScriptDir . "\..\installer\setup.iss", "UTF-8") : ""
+    for one in [["", "Forward", "Default", "english"], ["_ko", "전달", "기본", "korean"], ["_pl", "Przekaż", "Domyślne", "polish"]] {
+        for name in AppPaths.Markers {
+            T.Equal(norm(SeedDir(one[1]), name, one[2], one[3]), norm(SeedDir(), name, "Forward", "Default"), one[1] . " " . name)
+            T.Contains(CsvStore.ReadText(SeedDir(one[1]) . "\menus_current.tsv"), one[2] . "`t" . one[3] . "`tFirstRecipient")
+        }
+        count := 0
+        loop files SeedDir(one[1]) . "\*.*", "FDR"
+            count++
+        T.Equal(count, 4, "예시 폴더에 표 네 장 말고 다른 것이 있습니다: " . one[1])
+        if (iss != "")
+            T.Contains(iss, 'default_data' . one[1] . '\*"; DestDir: "{app}\data"; Languages: ' . one[4] . '; Flags: onlyifdoesntexist')
+    }
+}
+T.Case("★ 세 언어의 예시는 이름만 다르다", "APP-15", CaseSeedsMatchAcrossLanguages)
 
 ExitApp T.Summary()

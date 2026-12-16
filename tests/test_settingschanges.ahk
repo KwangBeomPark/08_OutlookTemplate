@@ -50,7 +50,7 @@ T.Init("SettingsChanges")
 ; 공장 시드(진짜 표 네 장 + bodies\)를 베낀 설정 폴더
 NewDir() {
     dir := T.TempDir()
-    DirCopy(A_ScriptDir . "\..\templates\default_data", dir, true)
+    DirCopy(A_ScriptDir . "\fixtures\full_example", dir, true)
     return dir
 }
 

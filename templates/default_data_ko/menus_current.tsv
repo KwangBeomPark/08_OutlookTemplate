@@ -1,0 +1,2 @@
+﻿seq	level1	level2	to_groups	to_emails	cc_groups	cc_emails	body_id	action	target	enabled	note
+1	전달	기본	FirstRecipient				NONE	forward		1	

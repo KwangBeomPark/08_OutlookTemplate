@@ -751,13 +751,25 @@ class StringsSettings {
             , "`n`nThe previous settings were saved as one set in presets\_snapshots\{1}."
             , "`n`nPoprzednie ustawienia zapisano jako komplet w presets\_snapshots\{1}."],
         ["settings.publishNotActive"
-            , "파일 {1}개를 기록했습니다. **그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.**`n`n{2}`n`n디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다. 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면 [{4}] 으로 무엇이 잘못됐는지 보세요.{3}"
-            , "Files written: {1}. **But the settings now running could not be replaced.**`n`n{2}`n`nThe new settings are on disk but not in use yet. They apply after you restart the app. If the same error appears then, check what is wrong with [{4}].{3}"
-            , "Zapisane pliki: {1}. **Nie udało się jednak podmienić działających ustawień.**`n`n{2}`n`nNowe ustawienia są na dysku, ale jeszcze nie są używane. Zostaną zastosowane po ponownym uruchomieniu aplikacji. Jeśli wtedy pojawi się ten sam błąd, sprawdź przyczynę przyciskiem [{4}].{3}"],
+            , "파일 {1}개를 기록했습니다. **그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.**`n`n{2}`n`n디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다. 트레이의 [설정 다시 읽기] 를 누르거나 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면 [{4}] 으로 무엇이 잘못됐는지 보세요.{3}"
+            , "Files written: {1}. **But the settings now running could not be replaced.**`n`n{2}`n`nThe new settings are on disk but not in use yet. They apply after you reload settings from the tray or restart the app. If the same error appears then, check what is wrong with [{4}].{3}"
+            , "Zapisane pliki: {1}. **Nie udało się jednak podmienić działających ustawień.**`n`n{2}`n`nNowe ustawienia są na dysku, ale jeszcze nie są używane. Zostaną zastosowane po ponownym wczytaniu ustawień z zasobnika lub uruchomieniu aplikacji. Jeśli wtedy pojawi się ten sam błąd, sprawdź przyczynę przyciskiem [{4}].{3}"],
         ["settings.publishApplied"
             , "적용했습니다. 파일 {1}개를 기록했고 바로 적용됩니다.{2}"
             , "Applied. Files written: {1}. The changes apply immediately.{2}"
             , "Zastosowano. Zapisane pliki: {1}. Zmiany obowiązują od razu.{2}"],
+        ["settings.firstSetupStatus"
+            , "받는 사람 주소를 넣고 [{1}] 을 누르면 첫 전달 메뉴가 준비됩니다."
+            , "Enter the recipient's address and press [{1}]. Your first forward menu is then ready."
+            , "Wpisz adres odbiorcy i naciśnij [{1}]. Pierwsze menu przekazywania będzie gotowe."],
+        ["settings.firstSetupDone"
+            , "`n`n준비됐습니다. 새 Outlook 에서 메일을 고르고 Win+Shift+Z → {1} › {2} 를 누르세요."
+            , "`n`nYou are ready. Select a mail in the new Outlook, then press Win+Shift+Z → {1} › {2}."
+            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku i naciśnij Win+Shift+Z → {1} › {2}."],
+        ["settings.firstSetupDoneN"
+            , "`n`n준비됐습니다. 새 Outlook 에서 메일을 고르고 Win+Shift 를 누른 채 Z 를 {3}번 → {1} › {2} 를 누르세요."
+            , "`n`nYou are ready. Select a mail in the new Outlook, hold Win+Shift and press Z {3} times → {1} › {2}."
+            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku, przytrzymaj Win+Shift i naciśnij Z {3} razy → {1} › {2}."],
         ["settings.publishViewStale"
             , "`n`n이 화면은 새로 그리지 못했습니다. 설정 창을 닫았다가 다시 여십시오: {1}"
             , "`n`nThis window could not be refreshed. Close the settings window and open it again: {1}"

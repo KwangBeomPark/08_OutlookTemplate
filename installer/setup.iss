@@ -74,8 +74,11 @@ Name: "startupicon"; Description: "{cm:StartupTask}"; GroupDescription: "{cm:Sta
 [Files]
 ; Main application executable
 Source: "{#MyAppExeSource}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion; BeforeInstall: EnsureUpgradeReady
-; Default data seeds and assets (Use neutral templates/default_data for safe distribution)
-Source: "..\templates\default_data\*"; DestDir: "{app}\data"; Flags: onlyifdoesntexist recursesubdirs createallsubdirs
+; First-run seed: one example menu in the language picked in the installer. An existing data folder is kept.
+Source: "..\templates\default_data\*"; DestDir: "{app}\data"; Languages: english; Flags: onlyifdoesntexist
+Source: "..\templates\default_data_ko\*"; DestDir: "{app}\data"; Languages: korean; Flags: onlyifdoesntexist
+Source: "..\templates\default_data_pl\*"; DestDir: "{app}\data"; Languages: polish; Flags: onlyifdoesntexist
+; Assets
 Source: "..\assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
