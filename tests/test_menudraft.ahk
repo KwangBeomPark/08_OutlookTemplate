@@ -27,6 +27,7 @@
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\GroupDraft.ahk
 #Include ..\src\domain\MenuDraft.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -35,7 +36,7 @@ T.Init("MenuDraft")
 ; ------------------------------------------------------------------------------
 ; 도우미
 ; ------------------------------------------------------------------------------
-Draft(p) => MenuDraft(p.Levels, p.Menus, p.Bodies, "stamp", MenuDraft.GroupCounts(p.Groups))
+Draft(p) => MenuDraft(p.Levels, p.Menus, p.Bodies, "stamp", p.Groups)
 
 ; 1번: A/a1 A/a2 [sep] B/b1 · Tools/url · Tools/snip,  2번: A/a1 B/b1
 Parts() {
@@ -1343,7 +1344,7 @@ CaseThousandRows() {
 T.Case("줄 1000개에서도 바로 답한다", "MD-11", CaseThousandRows)
 
 CasePure() {
-    for name in ["MenuDraft", "MenuTableView", "FirstSetup"] {
+    for name in ["MenuDraft", "GroupDraft", "MenuTableView", "FirstSetup"] {
         src := FileRead(A_ScriptDir . "\..\src\domain\" . name . ".ahk", "UTF-8")
         for word in ["FileRead", "FileOpen", "FileAppend", "FileExist", "Gui(", "MsgBox", "DllCall", "#Include", "A_Now", "IniRead"] {
             for line in StrSplit(src, "`n", "`r") {

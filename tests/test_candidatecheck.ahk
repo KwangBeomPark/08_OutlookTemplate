@@ -315,4 +315,20 @@ CaseExistingSplitNamesAreStillRefused() {
 }
 T.Case("쓰던 이름이라도 쪼개지는 글자는 거절한다", "CC-03", CaseExistingSplitNamesAreStillRefused)
 
+CaseLostGroup() {
+    make(groups, menus) => { Levels: [Fx.Level("1", "L")], Menus: menus, Groups: groups, Bodies: [] }
+    menus := [Fx.Item("1", "A", "a1", "G1", "G2"), Fx.Item("1", "A", "a2", "G1")]
+    both := [Fx.Rcpt("G1", "a@corp.example"), Fx.Rcpt("G2", "b@corp.example")]
+    live := make(both, menus)
+    T.Equal(CandidateCheck.LostGroupProblem(make(both, menus), 0, live), "")
+    T.Contains(CandidateCheck.LostGroupProblem(make([both[2]], menus), 0, live), "그룹 G1 은(는) 메뉴 2줄이", "★ 받는 사람이 모두 사라지는 것을 받습니다")
+    T.Contains(CandidateCheck.LostGroupProblem(make([Fx.Rcpt("G1", "a@corp.example", "", "0"), both[2]], menus), 0, live), "G1", "모두 꺼도 같습니다")
+    T.Contains(CandidateCheck.LostGroupProblem(make([both[1]], menus), 0, live), "G2", "참조에만 쓰는 그룹도 봅니다")
+    ; 처음부터 주소가 없던 그룹, 쓰는 켜진 메뉴가 없는 그룹은 막지 않는다
+    T.Equal(CandidateCheck.LostGroupProblem(make([both[2]], menus), 0, make([both[2]], menus)), "", "★ 메뉴를 먼저 짜는 흐름을 막습니다")
+    T.Equal(CandidateCheck.LostGroupProblem(make([both[2]], [Fx.Item("1", "A", "a1", "G1", "", "", "0"), Fx.Item("1", "A", "a2", "G2")]), 0, live), "")
+    T.Equal(CandidateCheck.LostGroupProblem(make([both[2]], menus), 0, ""), "", "견줄 설정이 없으면 막지 않습니다")
+}
+T.Case("★ 쓰는 그룹의 주소가 모두 사라지면 까닭을 준다", "CC-08", CaseLostGroup)
+
 ExitApp T.Summary()

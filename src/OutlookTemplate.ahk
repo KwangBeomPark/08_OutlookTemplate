@@ -42,6 +42,7 @@
 #Include domain\EditSession.ahk
 #Include domain\TableDiff.ahk
 #Include domain\FirstSetup.ahk
+#Include domain\GroupDraft.ahk
 #Include domain\MenuDraft.ahk
 #Include domain\MenuTableView.ahk
 #Include domain\HtmlTidy.ahk
@@ -63,6 +64,7 @@
 #Include ui\MenuPresenter.ahk
 #Include ui\ListDraw.ahk
 #Include ui\MenuTable.ahk
+#Include ui\GroupTable.ahk
 #Include ui\PreviewWindow.ahk
 #Include ui\AskDialog.ahk
 #Include ui\MenuDialogs.ahk

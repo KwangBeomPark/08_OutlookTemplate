@@ -31,6 +31,7 @@
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\GroupDraft.ahk
 #Include ..\src\domain\MenuDraft.ahk
 #Include ..\src\domain\MenuTableView.ahk
 #Include ..\src\domain\HtmlTidy.ahk
@@ -61,6 +62,7 @@
 #Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\ListDraw.ahk
 #Include ..\src\ui\MenuTable.ahk
+#Include ..\src\ui\GroupTable.ahk
 #Include ..\src\ui\MenuDialogs.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
@@ -170,56 +172,12 @@ OpenWindow(dir, notes := "", confirm := "") {
 ; ==============================================================================
 
 T.Case("세션이 없으면 던지지 않고 빈 표를 돌려준다", "MGR-04", (*) => (
-    T.Equal(SettingsWindow.BuildGroupTable("").Length, 0),
     T.Equal(SettingsWindow.BuildBodyTable("").Length, 0)
 ))
 
 ; ==============================================================================
-; 2. 그룹 표 · 본문 표
+; 2. 본문 표 (그룹 목록은 MenuDraft.GroupList - test_menudraft)
 ; ==============================================================================
-
-T.Case("그룹 표는 인원수와 쓰임을 함께 보여준다", "MGR-05", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildGroupTable(ses),
-    row := FindGroup(rows, "Common_1"),
-    T.NotEqual(row, ""),
-    T.Equal(row.Count, ses.GroupMembers("Common_1").Length),
-    T.Equal(row.UsedCount, ses.GroupUsage("Common_1").Length),
-    T.True(row.UsedCount > 0, "Common_1 은 메뉴에서 쓰인다")
-))
-
-FindGroup(rows, gid) {
-    for r in rows {
-        if (r.GroupId == gid)
-            return r
-    }
-    return ""
-}
-
-T.Case("쓰이지 않는 그룹의 쓰임은 0 이다 (지워도 안전하다는 뜻)", "MGR-05", (*) => (
-    p := Fx.StandardParts(),
-    p.Groups.Push(Fx.Rcpt("UNUSED_GRP", "nobody@corp.example", "Nobody")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    row := FindGroup(SettingsWindow.BuildGroupTable(ses), "UNUSED_GRP"),
-    T.Equal(row.UsedCount, 0)
-))
-
-T.Case("꺼둔 주소는 인원수에서 활성/전체로 구분된다", "MGR-05", (*) => (
-    p := Fx.StandardParts(),
-    p.Groups.Push(Fx.Rcpt("Common_1", "off.person@corp.example", "Off", "0")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    members := ses.GroupMembers("Common_1"),
-    row := FindGroup(SettingsWindow.BuildGroupTable(ses), "Common_1"),
-    T.Equal(row.Count, members.Length),
-    T.Equal(row.Active, members.Length - 1)
-))
-
-T.Case("그룹 구성원 표의 Index 도 EditSession 안의 위치다", "MGR-06", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMemberTable(ses, "Common_1"),
-    T.True(rows.Length > 0),
-    T.Equal(ses.Groups[rows[1].Index].Email, rows[1].Email)
-))
 
 T.Case("본문 표는 쓰임을 보여준다", "MGR-07", (*) => (
     ses := NewSession(),
@@ -278,13 +236,13 @@ T.Case("상태 줄은 오류가 없으면 문제 없다고만 말한다", "MGR-1
         , "★ 상태 줄이 없는 [저장] 을 가리킵니다")
 ))
 
-T.Case("상태 줄은 오류가 있으면 고치는 곳(이 창 · 엑셀)을 말한다", "MGR-10", (*) => (
+T.Case("상태 줄은 오류가 있으면 고치는 곳(이 창)을 말한다", "MGR-10", (*) => (
     p := Fx.StandardParts(),
     p.Menus.Push(Fx.Item("1", "Typo", "Row", "boss@corp")),
     ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     txt := SettingsWindow.StatusLine(ses.Validate()),
     T.Contains(txt, "오류"),
-    T.Contains(txt, "메뉴는 이 창에서"), T.Contains(txt, "엑셀"),
+    T.Contains(txt, "그룹 주소는 이 창에서"), T.False(InStr(txt, "엑셀") > 0, "★ 앱에서 고칠 수 있는 것을 엑셀로 보냅니다"),
     T.False(InStr(txt, "저장") > 0, "★ 상태 줄이 없는 [저장] 을 가리킵니다")
 ))
 
@@ -1315,8 +1273,8 @@ CaseRefusalStopsBrokenReference() {
     T.True(why != "", "★ 참조가 끊어졌는데 적용을 허락했습니다")
     T.Contains(why, "NoSuchBody", "어느 본문이 없는지 알려주지 않습니다")
     ; ★ 이제 짝이 되는 표를 "presets 폴더에 넣으라" 고 하지 않는다. 고치는 곳이
-    ;   통합문서 하나이므로, 같은 통합문서의 다른 **시트**를 보라고 말해야 한다.
-    T.Contains(why, "시트", "어디를 고쳐야 하는지 안내하지 않습니다")
+    ;   통합문서 하나이고, 이제 앱에서도 고친다. 시트와 탭의 같은 이름으로 말해야 한다.
+    T.Contains(why, "수신자 그룹에", "어디를 고쳐야 하는지 안내하지 않습니다")
 }
 T.Case("★ 참조가 끊어지면 적용하지 않는다", "MGR-26", CaseRefusalStopsBrokenReference)
 
@@ -2607,13 +2565,13 @@ CaseStaticTextsFollowLang() {
     T.Equal(SettingsWindow.StatusLine(ok, 0, pl), "Brak problemów.")
     T.Equal(SettingsWindow.StatusLine(ok, 2, en), "Empty bodies: 2 — fill them in on the Email bodies tab")
     errs := { Errors: ["a", "b"], Warnings: ["c"] }
-    T.Equal(SettingsWindow.StatusLine(errs, 0, en), "Errors: 2 · Warnings: 1 — click [Validate]. Fix menus here, group addresses in Excel.")
+    T.Equal(SettingsWindow.StatusLine(errs, 0, en), "Errors: 2 · Warnings: 1 — click [Validate]. Fix menus and group addresses in this window.")
     T.Equal(SettingsWindow.StatusLine(errs, 1, pl)
-        , "Błędy: 2 · Ostrzeżenia: 1 — kliknij [Sprawdź]. Menu popraw tutaj, adresy grup w Excelu. · Puste treści: 1 — uzupełnij je na karcie Treści e-maili")
+        , "Błędy: 2 · Ostrzeżenia: 1 — kliknij [Sprawdź]. Menu i adresy grup popraw w tym oknie. · Puste treści: 1 — uzupełnij je na karcie Treści e-maili")
     warns := { Errors: [], Warnings: ["c", "d", "e"] }
     T.Equal(SettingsWindow.StatusLine(warns, 0, en), "Warnings: 3 — it still works. Click [Validate] to check.")
     ; ko 는 전과 같은 글이다
-    T.Equal(SettingsWindow.StatusLine(errs, 0), "오류 2개 · 경고 1개 — [검증] 을 눌러 보세요. 메뉴는 이 창에서, 그룹 주소는 엑셀에서 고칩니다.")
+    T.Equal(SettingsWindow.StatusLine(errs, 0), "오류 2개 · 경고 1개 — [검증] 을 눌러 보세요. 메뉴와 그룹 주소는 이 창에서 고칩니다.")
     T.Equal(SettingsWindow.StatusLine(warns, 0), "경고 3개 — 동작은 합니다. [검증] 으로 확인해 보세요.")
 
     lvl := { Seq: 2, Name: "Fast", IsEnabled: false }
@@ -2805,8 +2763,9 @@ CaseFixedWidthLabelsFitEveryLanguage() {
         ; 두 줄까지 허용하는 안내: 높이가 자리 안에 들어가는가 (자리 = 다음 컨트롤까지)
         ;   프리셋 안내 y88 -> 머리줄 y118 (30px), 메뉴 · 그룹 · 본문 탭 하단 안내는 아래에 컨트롤이 없다
         for c in [["settings.presetHint", SettingsWindow.Right - SettingsWindow.ColAction - 160, 30, ""]
-            , ["settings.menuHint", SettingsWindow.Wide, 44, tr.Tr("settings.btnMenuApply")]] {
-            hh := MeasureTextHeight(tr.Tr(c[1], c[4]), "s8", c[2])
+            , ["settings.menuHint", SettingsWindow.Wide, 44, tr.Tr("settings.btnMenuApply")]
+            , ["settings.groupsFooter", SettingsWindow.Wide, 44, tr.Tr("settings.colUsed")]] {
+            hh := MeasureTextHeight(tr.Tr(c[1], c[4], tr.Tr("settings.btnMenuApply")), "s8", c[2])
             if (hh > c[3])
                 tooWide.Push(code . ": " . c[1] . " 높이 " . hh . "px > " . c[3] . "px")
         }
@@ -2818,7 +2777,7 @@ CaseFixedWidthLabelsFitEveryLanguage() {
         ; ListView 머리글: 진짜 컨트롤의 열 폭(LVM_GETCOLUMNWIDTH)을 읽어 가장 좁은 열까지 본다.
         mw := OpenLangWindow(code)
         try {
-            for pair in [[mw._lvGroup, "group", 3], [mw._lvMember, "member", 4], [mw._lvBody, "body", 6]] {
+            for pair in [[mw._lvGroup, "group", 3], [mw._lvBody, "body", 6]] {
                 lvc := pair[1]
                 loop pair[3] {
                     hdr := lvc.GetText(0, A_Index)
@@ -2827,9 +2786,11 @@ CaseFixedWidthLabelsFitEveryLanguage() {
                         tooWide.Push(code . ": " . pair[2] . " 목록 머리글 [" . hdr . "] " . (MeasureTextWidth(hdr) + 16) . "px > 열 " . colW . "px")
                 }
             }
-            for name, look in MenuTable.Look {
-                if (MeasureTextWidth(tr.Tr(look.Key), "s9 bold") + 12 > look.W)
-                    tooWide.Push(code . ": 메뉴 표 제목 [" . tr.Tr(look.Key) . "] > 열 " . look.W . "px")
+            for looks in [MenuTable.Look, GroupTable.Look] {
+                for name, look in looks {
+                    if (MeasureTextWidth(tr.Tr(look.Key), "s9 bold") + 12 > look.W)
+                        tooWide.Push(code . ": 표 제목 [" . tr.Tr(look.Key) . "] > 열 " . look.W . "px")
+                }
             }
             ; 본문 목록 '파일' 칸 (4번째 열)의 글: 없음 · 비어 있음 · 크기
             colW := SendMessage(0x101D, 3, 0, mw._lvBody.Hwnd)

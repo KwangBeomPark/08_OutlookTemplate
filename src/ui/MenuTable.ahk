@@ -4,7 +4,8 @@
 ; src/ui/MenuTable.ahk - [메뉴 구성] 탭의 표 (L3)
 ; 설계: docs/design/menu-editor.md §2.1 (모양 · 누르는 법) · §4.4
 ;
-; 메뉴 표 하나를 위한 컨트롤이다. 범용 표로 키우지 않는다.
+; 메뉴 표를 위한 컨트롤이다. [수신자 그룹] 탭의 주소 표(GroupTable)가 물려받아 칸의 모양과 줄만 바꿔 끼운다
+;   ("바꿔 끼우는 것" 아래의 몇 줄). 칸을 열고 · 확정하고 · 칠하는 법은 여기 하나다. 범용 표로 더 키우지 않는다.
 ;   - 무엇을 보일지는 MenuTableView, 무엇이 되는지는 MenuDraft 가 정한다. 여기는 그 답을 칠하고, 누른 것을 넘긴다
 ;   - 동작 이름 · 주소 모양 같은 규칙을 여기서 판단하지 않는다
 ;
@@ -51,6 +52,14 @@ class MenuTable {
     ; 컨트롤 색 (RGB)
     static FrameColor := "A0A0A0", HeadLineColor := "707070", LineColor := "C8C8C8"
 
+    ; ------------------------------------------------------------------ 바꿔 끼우는 것 (GroupTable)
+    Columns => MenuTableView.Columns
+    Look => MenuTable.Look
+    LineAfter => MenuTable.LineAfter
+    NewRowCol => "level2"               ; 새 줄에서 먼저 여는 칸. 사용 칸에서 Enter 를 눌러도 이 칸이 열린다
+    _ReadRows() => MenuTableView.Rows(this._draft, this._seq, this._lang)
+    _CanAdd() => this._draft.HasLevel(this._seq)        ; 표에 없는 누름 횟수에는 더할 수 없다 - 창도 단추를 꺼 둔다
+
     _draft := "", _seq := "", _view := [], _lang := "", _on := ""
     _gui := "", _lv := "", _ed := "", _dd := ""
     _heads := [], _headLines := []
@@ -59,9 +68,9 @@ class MenuTable {
     _pressed := ""           ; 마지막으로 누른 자리 { X, Y } (목록 안의 좌표)
     _keys := ""
 
-    static TotalWidth() {
+    static TotalWidth(looks := "") {
         total := 2 + MenuTable.ScrollWidth
-        for name, look in MenuTable.Look
+        for name, look in (IsObject(looks) ? looks : MenuTable.Look)
             total += look.W
         return total
     }
@@ -72,7 +81,7 @@ class MenuTable {
     ; ★ 자리(x, y, h)는 논리 크기다. 부르는 쪽이 탭을 고른 뒤(UseTab) 만든다.
     __New(g, x, y, h, useLang, on) {
         this._gui := g, this._lang := useLang, this._on := on
-        fw := MenuTable.TotalWidth(), hh := MenuTable.HeadHeight
+        fw := MenuTable.TotalWidth(this.Look), hh := MenuTable.HeadHeight
         listH := h - hh - 3
         ; 테두리는 네 변의 선이다 - 큰 사각형으로 칠하면 목록을 덮는다
         this._Fill(x, y, fw, 1, MenuTable.FrameColor)
@@ -83,19 +92,19 @@ class MenuTable {
         this._Fill(x + 1, y + 1 + hh, fw - 2, 1, MenuTable.HeadLineColor)
         ; WS_CLIPSIBLINGS(0x4000000): 위에 띄우는 입력 칸을 목록이 덮어 그리지 않게. -E0x200: 목록 자체의 테두리 없음.
         names := []
-        for name in MenuTableView.Columns
+        for name in this.Columns
             names.Push(this.ColumnTitle(A_Index))
         this._lv := g.Add("ListView", "x" . (x + 1) . " y" . (y + 2 + hh) . " w" . (fw - 2) . " h" . listH
             . " NoSort -Hdr -E0x200 +0x4000000 LV0x10000", names)
         g.SetFont("s9 bold c303030")
-        for i, name in MenuTableView.Columns {
-            look := MenuTable.Look[name]
+        for i, name in this.Columns {
+            look := this.Look[name]
             centered := look.HasProp("Center")
             this._lv.ModifyCol(i, look.W . (centered ? " Center" : ""))
             this._heads.Push(g.Add("Text", "x" . x . " y" . y . " w10 h10 BackgroundTrans 0x200" . (centered ? " Center" : ""), names[i]))
         }
         g.SetFont("s9 norm c000000")
-        for name in MenuTable.LineAfter
+        for name in this.LineAfter
             this._headLines.Push(this._Fill(x, y, 1, hh, MenuTable.LineColor))
         this._SetRowHeight()
         this._lv.OnNotify(-12, (ctrl, lp) => this._OnDraw(ctrl, lp))        ; NM_CUSTOMDRAW
@@ -139,7 +148,14 @@ class MenuTable {
     RowCount => this._view.Length
     IsEditing => IsObject(this._editing)
     Seq => this._seq
-    ColumnTitle(col) => this._lang.Tr(MenuTable.Look[MenuTableView.Columns[col]].Key)
+    ColumnTitle(col) => this._lang.Tr(this.Look[this.Columns[col]].Key)
+    ColumnIndex(name) {
+        for i, one in this.Columns {
+            if (one = name)
+                return i
+        }
+        return 0
+    }
     Control => this._lv
 
     ; 고치는 중인 칸의 글자가 사본과 다른가 (아직 확정하지 않은 입력이 있다)
@@ -165,7 +181,7 @@ class MenuTable {
     Refresh(selectRow := 0) {
         if !IsObject(this._draft)
             return
-        fresh := MenuTableView.Rows(this._draft, this._seq, this._lang)
+        fresh := this._ReadRows()
         if (fresh.Length != this._view.Length || selectRow > 0) {
             this._Fill_(selectRow > 0 ? selectRow : this.FocusedRow())
             return
@@ -185,7 +201,7 @@ class MenuTable {
         ctl := this._lv
         top := SendMessage(0x1027, 0, 0, ctl)                 ; LVM_GETTOPINDEX
         this._view := []                                      ; 채우는 동안 옛 줄로 칠하지 않는다
-        fresh := MenuTableView.Rows(this._draft, this._seq, this._lang)
+        fresh := this._ReadRows()
         ctl.Opt("-Redraw")
         try {
             ctl.Delete()
@@ -247,23 +263,23 @@ class MenuTable {
 
     ; ------------------------------------------------------------------ 줄 단위
 
-    ; 고른 줄 아래에 넣고 곧바로 2단 칸을 연다.
+    ; 고른 줄 아래에 넣고 곧바로 첫 칸(NewRowCol)을 연다.
     AddRow() {
         this.CommitEdit()
         if !this._MayEdit()
             return
-        if !this._draft.HasLevel(this._seq)           ; 표에 없는 누름 횟수다 - 창도 단추를 꺼 둔다
+        if !this._CanAdd()
             return
         row := this._draft.AddRow(this._seq, this.FocusedRow())
         this._Changed(row)
-        this.BeginEdit(row, MenuTableView.ColumnIndex("level2"))
+        this.BeginEdit(row, this.ColumnIndex(this.NewRowCol))
     }
 
     AddSeparator() {
         this.CommitEdit()
         if !this._MayEdit()
             return
-        if !this._draft.HasLevel(this._seq)
+        if !this._CanAdd()
             return
         this._Changed(this._draft.AddSeparator(this._seq, this.FocusedRow()))
     }
@@ -296,7 +312,7 @@ class MenuTable {
         this.CommitEdit()
         if (row < 1 || row > this._view.Length || !this._MayEdit())
             return
-        col := MenuTableView.ColumnIndex("enabled")
+        col := this.ColumnIndex("enabled")
         this._lastCol := col
         if !this._draft.CellSpec(this._seq, row, "enabled").Editable {
             this._Refused(this._WhyNot(row, col))
@@ -313,7 +329,7 @@ class MenuTable {
         this.CommitEdit()
         if (row < 1 || row > this._view.Length || !this._MayEdit())
             return false
-        name := MenuTableView.Columns[col]
+        name := this.Columns[col]
         isOrder := (name = "order")
         spec := isOrder ? { Editable: true, Input: "text", Choices: [] } : this._draft.CellSpec(this._seq, row, name)
         this._lastCol := col
@@ -442,15 +458,15 @@ class MenuTable {
         ; 순서 칸에서 줄을 옮겼으면 옮겨 간 줄에서 잇는다
         row := (e.Name = "order") ? this.FocusedRow() : e.Row
         col := e.Col
-        loop this._view.Length * MenuTableView.Columns.Length {
+        loop this._view.Length * this.Columns.Length {
             col += dir
-            if (col > MenuTableView.Columns.Length)
+            if (col > this.Columns.Length)
                 row += 1, col := 1
             if (col < 1)
-                row -= 1, col := MenuTableView.Columns.Length
+                row -= 1, col := this.Columns.Length
             if (row < 1 || row > this._view.Length)
                 return
-            name := MenuTableView.Columns[col]
+            name := this.Columns[col]
             if (name = "order")
                 continue
             spec := this._draft.CellSpec(this._seq, row, name)
@@ -473,7 +489,7 @@ class MenuTable {
         if !this._HitTest(&row, &col)
             return
         this._lastCol := col
-        if (MenuTableView.Columns[col] = "enabled")
+        if (this.Columns[col] = "enabled")
             this.ToggleRow(row)
         else
             this._Focused(row)
@@ -483,7 +499,7 @@ class MenuTable {
         if !this._HitTest(&row, &col)
             return
         ; 빠르게 두 번 누르면 첫 번째는 Click, 두 번째는 DoubleClick 으로 온다 - 사용 칸은 둘 다 바꾼다
-        if (MenuTableView.Columns[col] = "enabled")
+        if (this.Columns[col] = "enabled")
             this.ToggleRow(row)
         else
             this.BeginEdit(row, col)
@@ -518,11 +534,11 @@ class MenuTable {
         row := this.FocusedRow()
         switch vk {
             case 0x0D, 0x71:                                                  ; Enter · F2
-                toggles := (MenuTableView.Columns[this._lastCol] = "enabled")
-                this.BeginEdit(row, toggles ? MenuTableView.ColumnIndex("level2") : this._lastCol)
+                toggles := (this.Columns[this._lastCol] = "enabled")
+                this.BeginEdit(row, toggles ? this.ColumnIndex(this.NewRowCol) : this._lastCol)
             case 0x20: this.ToggleRow(row)                                    ; Space
             case 0x25, 0x27:                                                  ; ← · → : 지금 칸을 옆으로
-                this._lastCol := Max(1, Min(this._lastCol + (vk = 0x25 ? -1 : 1), MenuTableView.Columns.Length))
+                this._lastCol := Max(1, Min(this._lastCol + (vk = 0x25 ? -1 : 1), this.Columns.Length))
                 this._Focused(row)
             case 0x2E: this.DeleteSelected()                                  ; Delete
             default: return
@@ -591,8 +607,8 @@ class MenuTable {
         if one.GroupTop
             line(left, top, right, top)
         if !one.IsSeparator {
-            for name in MenuTable.LineAfter {
-                x := this._ColumnRight(MenuTableView.ColumnIndex(name)) + left - 1
+            for name in this.LineAfter {
+                x := this._ColumnRight(this.ColumnIndex(name)) + left - 1
                 line(x, top, x, bottom)
             }
         }
@@ -646,8 +662,8 @@ class MenuTable {
         place(ctl, px, w) => DllCall("SetWindowPos", "Ptr", ctl.Hwnd, "Ptr", 0, "Int", px, "Int", top, "Int", w, "Int", hh, "UInt", 0x14)
         for i, ctl in this._heads
             place(ctl, x + this._ColumnRight(i - 1) + pad, this._ColumnRight(i) - this._ColumnRight(i - 1) - 2 * pad)
-        for i, name in MenuTable.LineAfter
-            place(this._headLines[i], x + this._ColumnRight(MenuTableView.ColumnIndex(name)) - 1, 1)
+        for i, name in this.LineAfter
+            place(this._headLines[i], x + this._ColumnRight(this.ColumnIndex(name)) - 1, 1)
     }
 
     ; 칸의 자리 (부모 창 기준, 실제 픽셀)
@@ -675,6 +691,6 @@ class MenuTable {
         SendMessage(0x1039, 0, hit.Ptr, this._lv)             ; LVM_SUBITEMHITTEST
         row := NumGet(hit, 12, "Int") + 1
         col := NumGet(hit, 16, "Int") + 1
-        return row >= 1 && row <= this._view.Length && col >= 1 && col <= MenuTableView.Columns.Length
+        return row >= 1 && row <= this._view.Length && col >= 1 && col <= this.Columns.Length
     }
 }

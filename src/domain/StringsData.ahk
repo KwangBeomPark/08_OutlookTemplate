@@ -160,9 +160,9 @@ class StringsData {
             , "The check of the settings was interrupted. Nothing was installed.`n`n{1}`n`nThis happens when a value does not fit its column - for example text other than 0/1 in the enabled column."
             , "Sprawdzanie ustawień zostało przerwane. Nic nie zostało zastosowane.`n`n{1}`n`nTak się dzieje, gdy wartość nie pasuje do kolumny - na przykład tekst inny niż 0/1 w kolumnie enabled."],
         ["data.candRefs"
-            , "표끼리 참조가 맞지 않아 들여놓지 않았습니다.`n`n{1}`n----`n메뉴가 가리키는 그룹과 본문이 다른 시트에 있어야 합니다."
-            , "Nothing was installed because the tables do not reference each other correctly.`n`n{1}`n----`nThe groups and bodies that a menu points to must exist on the other sheets."
-            , "Nic nie zostało zastosowane, bo tabele nie odwołują się do siebie poprawnie.`n`n{1}`n----`nGrupy i treści, na które wskazuje menu, muszą istnieć w pozostałych arkuszach."],
+            , "표끼리 참조가 맞지 않아 들여놓지 않았습니다.`n`n{1}`n----`n메뉴가 가리키는 그룹은 수신자 그룹에, 본문은 이메일 본문에 있어야 합니다."
+            , "Nothing was installed because the tables do not reference each other correctly.`n`n{1}`n----`nThe groups a menu points to must exist in the recipient groups, and its bodies in the email bodies."
+            , "Nic nie zostało zastosowane, bo tabele nie odwołują się do siebie poprawnie.`n`n{1}`n----`nGrupy wskazane w menu muszą istnieć w grupach odbiorców, a treści w treściach e-maili."],
         ["data.candNoBody"
             , "본문 HTML 파일이 없어 들여놓지 않았습니다.`n`n"
             , "Nothing was installed because body HTML files are missing.`n`n"
@@ -172,9 +172,9 @@ class StringsData {
             , "`n----`nDo one of the following.`n    1. Put that HTML file into the bodies folder inside the settings folder.`n    2. Change file_name on the bodies sheet to the name of an HTML file you have.`n`nIf you install now, the body will not be found when you press the shortcut and it will fail.`n`n★ To add a new body: first keep that row at enabled 0 and import, create the text with [Edit HTML] in the settings window, then set it to 1 in the workbook and import again."
             , "`n----`nWykonaj jedną z tych czynności.`n    1. Umieść ten plik HTML w folderze bodies w folderze ustawień.`n    2. Zmień file_name w arkuszu bodies na nazwę posiadanego pliku HTML.`n`nJeśli zastosujesz teraz, po naciśnięciu skrótu treść nie zostanie znaleziona i operacja się nie powiedzie.`n`n★ Aby dodać nową treść: najpierw zostaw ten wiersz z enabled 0 i zaimportuj, utwórz tekst przez [Edit HTML] w oknie ustawień, potem zmień na 1 w skoroszycie i zaimportuj ponownie."],
         ["data.candGroupBad"
-            , "emailGroup 시트의 그룹 ID 를 쓸 수 없습니다: {1}`n`n{2}"
-            , "The group ID on the emailGroup sheet cannot be used: {1}`n`n{2}"
-            , "Identyfikatora grupy z arkusza emailGroup nie można użyć: {1}`n`n{2}"],
+            , "수신자 그룹(emailGroup)의 그룹 ID 를 쓸 수 없습니다: {1}`n`n{2}"
+            , "This group ID in the recipient groups (emailGroup) cannot be used: {1}`n`n{2}"
+            , "Tego identyfikatora grupy z grup odbiorców (emailGroup) nie można użyć: {1}`n`n{2}"],
         ["data.candBodyBad"
             , "bodies 시트의 본문 ID 를 쓸 수 없습니다: {1}`n`n{2}"
             , "The body ID on the bodies sheet cannot be used: {1}`n`n{2}"
@@ -195,6 +195,10 @@ class StringsData {
             , "그룹 ID 에 줄바꿈이나 눈에 보이지 않는 글자가 들어 있습니다. 그 칸을 지우고 이름을 다시 적으세요."
             , "The group ID contains a line break or an invisible character. Clear the cell and type the name again."
             , "Identyfikator grupy zawiera podział wiersza lub niewidoczny znak. Wyczyść komórkę i wpisz nazwę ponownie."],
+        ["data.candLostGroup"
+            , "그룹 {1} 은(는) 메뉴 {2}줄이 쓰는데 주소가 모두 사라집니다. 주소를 넣거나, 그 메뉴를 끄거나 지우세요."
+            , "Group {1} is used by {2} menu row(s) but would have no addresses left. Add an address, or turn off or delete those menus."
+            , "Grupy {1} używają wiersze menu ({2}), a nie zostałby w niej żaden adres. Dodaj adres albo wyłącz lub usuń te menu."],
         ["data.candAddrHidden"
             , "{1}주소에 눈에 보이지 않는 글자([U+200B] 같은 꼴로 표시)가 들어 있습니다: {2}`n`n그 칸을 지우고 주소를 다시 적으세요."
             , "{1}An address contains an invisible character (shown as a code such as [U+200B]): {2}`n`nClear the cell and type the address again."

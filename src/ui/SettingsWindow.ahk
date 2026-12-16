@@ -2,11 +2,11 @@
 
 ; ==============================================================================
 ; src/ui/SettingsWindow.ahk  (L3 UI)
-; 설정 화면: 메뉴 표와 누름 횟수를 고치고(1.6), 통합문서를 열고 읽어 들이고,
+; 설정 화면: 메뉴 표 · 누름 횟수 · 그룹의 주소를 고치고(1.6), 통합문서를 열고 읽어 들이고,
 ; 스냅샷에서 되돌린다. 본문 HTML 과 이 PC 설정도 여기서 고친다 (SPEC.md §6)
 ;
-; ★ 표의 원본은 *_current.tsv 네 장이다. 메뉴 편집은 **편집 사본**(MenuDraft)에만 쌓이고 [적용] 을 눌러야
-;   기록된다. 받는 사람 그룹의 주소는 통합문서에서만 고친다 (docs/design/menu-editor.md §1).
+; ★ 표의 원본은 *_current.tsv 네 장이다. 메뉴와 그룹의 편집은 **편집 사본**(MenuDraft)에만 쌓이고 [적용] 을 눌러야
+;   네 표가 한 번에 기록된다 (docs/design/menu-editor.md §1).
 ; ★ 적용하지 않은 편집이 있으면 사본이 사라지는 **모든** 길(닫기 · 다시 읽기 · 종료 · 다시 시작 · 읽어오기 ·
 ;   되돌리기)에서 먼저 묻는다 - ConfirmDiscard 하나를 지난다.
 ;
@@ -82,47 +82,6 @@ class SettingsWindow {
     ; ==========================================================================
     ; 순수 함수 (GUI 없음, 디스크 없음, 입력을 바꾸지 않음)
     ; ==========================================================================
-
-    ; 그룹 목록. 인원수와 "메뉴에서 몇 곳이 쓰는가" 를 함께 보여준다.
-    ; 쓰임이 0 인 그룹은 지워도 안전하다는 뜻이고, 1 이상이면 이름 바꾸기가
-    ; menus_current.tsv 를 함께 고친다는 뜻이다.
-    ; Pending: 켜진 주소가 없어서 그 그룹을 쓰는 메뉴가 전달되지 않는다 (Catalog.PendingGroups - 검증 경고와 같은 목록).
-    ;   그룹 표에 아직 한 줄도 없는 이름도 함께 나온다 - 메뉴에 새로 적은 그룹이 그렇다.
-    static BuildGroupTable(ses) {
-        out := []
-        if (!IsObject(ses))
-            return out
-        waiting := Map()
-        waiting.CaseSense := "Off"
-        for one in ses.Snapshot().PendingGroups()
-            waiting[one.GroupId] := one.Uses
-        for gid in ses.GroupIdList() {
-            members := ses.GroupMembers(gid)
-            active := 0
-            for e in members {
-                if (e.Row.IsEnabled)
-                    active++
-            }
-            out.Push({ GroupId: gid, Count: members.Length, Active: active,
-                UsedCount: ses.GroupUsage(gid).Length, Pending: waiting.Has(Trim(gid)) })
-            if waiting.Has(Trim(gid))
-                waiting.Delete(Trim(gid))
-        }
-        for gid in waiting
-            out.Push({ GroupId: gid, Count: 0, Active: 0, UsedCount: ses.GroupUsage(gid).Length, Pending: true })
-        return out
-    }
-
-    static BuildMemberTable(ses, groupId) {
-        out := []
-        if (!IsObject(ses))
-            return out
-        for e in ses.GroupMembers(groupId) {
-            out.Push({ Index: e.Index, Email: e.Row.Email, Name: e.Row.PersonName,
-                Note: e.Row.Note, Enabled: e.Row.IsEnabled })
-        }
-        return out
-    }
 
     ; 줄 번호를 0 으로 채운 글자로: 1 -> "01", 전체가 120 줄이면 1 -> "001".
     ; ★ 목록 머리글을 누르면 글자로 정렬된다. "1, 10, 2" 가 되지 않게 자릿수를 맞춘다.
@@ -294,17 +253,21 @@ class SettingsWindow {
     _menuHint := ""
     _levelBtns := {}         ; 누름 횟수 · 1단 이름 단추들
     _btnApply := "", _btnDiscard := ""
-    _tabMarked := false      ; 탭 제목에 * 를 붙였다
+    _dirty := false          ; 적용할 것이 있다 (마지막으로 셌을 때)
+    _tabMarks := Map()       ; 제목에 * 를 붙인 탭 번호
     _groupNote := ""         ; [수신자 그룹] 탭 맨 위의 줄 (주소가 필요한 그룹 수)
+    _members := ""           ; GroupTable (고른 그룹의 주소 표)
+    _groupProblems := []     ; 주소 표의 틀린 칸들 (GroupDraft.Problems)
+    _groupLook := ""         ; 그룹 이름 -> { Wrong, Changed } (목록 줄의 색)
+    _fillingGroups := false  ; 그룹 목록을 채우는 중 - 그동안의 고르기 알림은 사람이 고른 것이 아니다
+    _menusStale := false     ; 그룹이 바뀌어 메뉴 표의 빨간 칸이 달라졌을 수 있다 (메뉴 탭을 열 때 다시 그린다)
+    _grpBtns := {}, _grpCounts := "", _grpError := "", _grpHint := ""
     _prompt := ""            ; 시험이 글자 묻는 창 대신 답을 주는 함수 ((title, fields) -> 글자들 또는 "")
     _askRename := ""         ; 시험이 1단 이름 창 대신 답을 주는 함수 ((draft, seq, current) -> { Old, New, All } 또는 "")
     _lvGroup := ""
-    _lvMember := ""
     _lvBody := ""
     _status := ""
 
-    ; 화면 줄 -> EditSession 안의 위치.
-    _memberIdx := []
     _bodyIdx := []           ; 본문 목록의 줄마다 { Index: EditSession 의 자리 (적용 전 새 본문이면 0), Body }
     _groupIds := []
     _bodyPreview := ""
@@ -427,7 +390,7 @@ class SettingsWindow {
             row := id ? this._draft.IndexOf(seq, id) : 0
             if !row
                 continue
-            this._table.CommitEdit()
+            this._CommitEdits()
             if (this._ddLevel.Value != i) {
                 this._ddLevel.Value := i
                 this.RefreshMenus()
@@ -456,23 +419,43 @@ class SettingsWindow {
         this._OnTabShown()
     }
 
-    ; 탭이 바뀌었다: 고치던 칸을 확정하고, 본문 탭이면 쓰임(편집 사본으로 센다)을 다시 그린다
+    ; 탭이 바뀌었다: 고치던 칸을 확정하고, 다른 탭의 편집에 따라 달라지는 것(쓰임 · 주소 필요 · 빨간 칸)을 다시 그린다
     _OnTabShown() {
         if (!IsObject(this._table) || !IsObject(this._draft))
             return
-        this._table.CommitEdit()
-        if (this._tab.Value = SettingsWindow.TabBodies)
-            this.RefreshBodies()
+        this._CommitEdits()
+        switch this._tab.Value {
+            case SettingsWindow.TabMenus:
+                if this._menusStale
+                    this._table.Refresh()
+                this._menusStale := false
+            case SettingsWindow.TabGroups: this._SyncGroups()
+            case SettingsWindow.TabBodies: this.RefreshBodies()
+        }
     }
+
+    ; 두 표(메뉴 · 주소) 가운데 고치는 중인 칸을 확정한다
+    _CommitEdits() {
+        for tbl in [this._table, this._members] {
+            if IsObject(tbl)
+                tbl.CommitEdit()
+        }
+    }
+    _IsEditing => (IsObject(this._table) && this._table.IsEditing) || (IsObject(this._members) && this._members.IsEditing)
 
     ; 묻지 않고 닫는다 (테스트와 비상 종료용). 저장하지 않은 변경은 버린다.
     Destroy() {
-        if IsObject(this._table)
-            this._table.Destroy()
+        for tbl in [this._table, this._members] {
+            if IsObject(tbl)
+                tbl.Destroy()
+        }
         this._table := ""
+        this._members := ""
         this._draft := ""
         this._problems := []
-        this._tabMarked := false
+        this._groupProblems := []
+        this._dirty := false
+        this._tabMarks := Map()
         if IsObject(this._onActivate) {
             try OnMessage(0x0006, this._onActivate, 0)
             this._onActivate := ""
@@ -499,7 +482,8 @@ class SettingsWindow {
     Table => this._table
     MenuNoteText => (this._menuNote = "") ? "" : Trim(this._menuNote.Value . "`n" . this._menuError.Value, "`n")
     GroupRowCount => this._groupIds.Length
-    MemberRowCount => this._memberIdx.Length
+    MemberRowCount => IsObject(this._members) ? this._members.RowCount : 0
+    Members => this._members
     BodyRowCount => this._bodyIdx.Length
     StatusText => (this._status = "") ? "" : this._status.Value
     ; 창이 떠 있는가. 닫으면 Destroy 하므로 _gui 가 비어 있으면 닫힌 것이다.
@@ -605,7 +589,7 @@ class SettingsWindow {
     _BuildTabGroups(g) {
         this._tab.UseTab(2)
 
-        memberX := 480
+        memberX := SettingsWindow.Right - MenuTable.TotalWidth(GroupTable.Look)
         g.SetFont("s9 cA05000")
         this._groupNote := g.Add("Text", "x22 y44 w" . SettingsWindow.Wide . " h34", "")
         g.SetFont("s9 bold c000000")
@@ -613,18 +597,35 @@ class SettingsWindow {
         g.Add("Text", "x" . memberX . " y82 w" . (SettingsWindow.Right - memberX) . " h20", this._lang.Tr("settings.grpMembers"))
         g.SetFont("s9 norm")
 
-        this._lvGroup := g.Add("ListView", "x22 y104 w440 h430 Grid -Multi ReadOnly",
+        this._lvGroup := g.Add("ListView", "x22 y104 w440 h442 Grid -Multi ReadOnly",
             [this._lang.Tr("settings.colGroupId"), this._lang.Tr("settings.colCount")
             , this._lang.Tr("settings.colUsed"), ""])
-        this._lvGroup.OnEvent("ItemSelect", (*) => this.RefreshMembers())
+        for i, opts in [190, 60, "60 Integer", 108]
+            this._lvGroup.ModifyCol(i, opts)
+        this._lvGroup.OnEvent("ItemSelect", (*) => this._OnGroupPicked())
+        this._lvGroup.OnNotify(-12, (ctrl, lp) => this._OnDrawGroup(ctrl, lp))        ; NM_CUSTOMDRAW
 
-        this._lvMember := g.Add("ListView", "x" . memberX . " y104 w" . (SettingsWindow.Right - memberX) . " h430 Grid -Multi ReadOnly",
-            [this._lang.Tr("settings.colEmail"), this._lang.Tr("settings.colName")
-            , this._lang.Tr("settings.colNote"), this._lang.Tr("settings.colState")])
+        this._members := GroupTable(g, memberX, 104, 442, this._lang, {
+            Changed: () => this._OnGroupsEdited(),
+            Focused: (row, col) => this._OnAddressFocused(row, col),
+            Refused: (text) => this._ShowGroupNote(text),
+            Allowed: () => this._MayEditMenus() })
 
-        ; en · pl 은 줄이 더 길어 3~4줄이 될 수 있다 - 아래에 다른 컨트롤이 없으므로 높이를 넉넉히 둔다.
+        ; [편집 취소] · [적용] 은 메뉴 탭의 것과 같은 일이다 - 메뉴와 그룹이 한 번에 적용된다
+        y := 552
+        this._grpBtns := {
+            Group: this._Btn(g, "x22 y" . y . " w110 h28", this._lang.Tr("settings.btnGroupAdd"), (*) => this._AddGroup()),
+            Address: this._Btn(g, "x" . memberX . " y" . y . " w110 h28", this._lang.Tr("settings.btnAddressAdd"), (*) => this._members.AddRow()),
+            Delete: this._Btn(g, "x" . (memberX + 114) . " y" . y . " w90 h28", this._lang.Tr("settings.btnRowDelete"), (*) => this._members.DeleteSelected()),
+            Discard: this._Btn(g, "x" . (SettingsWindow.Right - 250) . " y" . y . " w122 h28", this._lang.Tr("settings.btnMenuCancel"), (*) => this._DiscardEdits()),
+            Apply: this._Btn(g, "x" . (SettingsWindow.Right - 122) . " y" . y . " w122 h28", this._lang.Tr("settings.btnMenuApply"), (*) => this._ApplyMenus()) }
+        this._grpCounts := g.Add("Text", "x" . (memberX + 212) . " y" . (y - 2) . " w" . (SettingsWindow.Right - 258 - memberX - 212) . " h34 +0x80 c505050", "")
+
         g.SetFont("s8 c707070")
-        g.Add("Text", "x22 y544 w" . SettingsWindow.Wide . " h60", this._lang.Tr("settings.groupsFooter", this._lang.Tr("settings.colUsed")))
+        this._grpHint := g.Add("Text", "x22 y592 w" . SettingsWindow.Wide . " h44",
+            this._lang.Tr("settings.groupsFooter", this._lang.Tr("settings.colUsed"), this._lang.Tr("settings.btnMenuApply")))
+        g.SetFont("s9 cA00000")
+        this._grpError := g.Add("Text", "x22 y588 w" . SettingsWindow.Wide . " h48 +0x80 Hidden", "")
         g.SetFont("s9 c000000")
     }
 
@@ -1191,56 +1192,116 @@ class SettingsWindow {
         this._RefreshMenuState()
     }
 
+    ; 편집 사본을 새로 만들었다 - 목록도 주소 표도 처음부터 그린다
     RefreshGroups() {
-        keep := this._SelectedGroupId()
-        rows := SettingsWindow.BuildGroupTable(this._ses)
-        this._groupIds := []
-        waiting := 0
-        this._lvGroup.Opt("-Redraw")
-        this._lvGroup.Delete()
-        for r in rows {
-            this._groupIds.Push(r.GroupId)
-            cnt := (r.Active = r.Count) ? r.Count : (r.Active . "/" . r.Count)
-            this._lvGroup.Add("", r.GroupId, cnt, r.UsedCount, r.Pending ? this._lang.Tr("settings.grpNeedsAddress") : "")
-            waiting += r.Pending ? 1 : 0
-        }
-        this._groupNote.Value := waiting
-            ? this._lang.Tr("settings.grpNeedsCount", waiting, this._lang.Tr("settings.btnEditExcel")) : ""
-        this._lvGroup.ModifyCol(1, 190)
-        this._lvGroup.ModifyCol(2, 60)
-        this._lvGroup.ModifyCol(3, "60 Integer")
-        this._lvGroup.ModifyCol(4, 108)
-        this._lvGroup.Opt("+Redraw")
-
-        pick := 0
-        for i, gid in this._groupIds {
-            if (StrCompare(gid, keep, false) = 0)
-                pick := i
-        }
-        if (pick = 0 && this._groupIds.Length > 0)
-            pick := 1
-        if (pick > 0)
-            this._lvGroup.Modify(pick, "Select Focus")
-        this.RefreshMembers()
+        if (!IsObject(this._members) || !IsObject(this._draft))
+            return
+        this._FillGroupList()
+        this._ShowMembers()
     }
 
-    RefreshMembers() {
+    ; 사본이 조금 바뀌었다 - 목록을 맞추고, 고른 그룹이 달라졌을 때만 주소 표를 바꾼다
+    _SyncGroups() {
+        this._FillGroupList()
+        if (StrCompare(this._SelectedGroupId(), this._members.Seq, false) != 0)
+            this._ShowMembers()
+    }
+
+    _ShowMembers() {
         gid := this._SelectedGroupId()
-        rows := SettingsWindow.BuildMemberTable(this._ses, gid)
-        this._memberIdx := []
-        this._lvMember.Opt("-Redraw")
-        this._lvMember.Delete()
-        onMark := this._lang.Tr("settings.markOn")
-        offMark := this._lang.Tr("settings.markOff")
-        for r in rows {
-            this._memberIdx.Push(r.Index)
-            this._lvMember.Add("", r.Email, r.Name, r.Note, r.Enabled ? onMark : offMark)
+        this._members.SetDraft(this._draft.Groups, gid)
+        this._grpBtns.Address.Enabled := (gid != "")
+        this._grpBtns.Delete.Enabled := (gid != "")
+    }
+
+    _FillGroupList() {
+        keep := this._SelectedGroupId()
+        rows := this._draft.GroupList()
+        look := Map()
+        look.CaseSense := "Off"
+        waiting := 0, firstWaiting := 0
+        for i, r in rows {
+            look[r.GroupId] := { Wrong: false, Changed: this._draft.Groups.GroupChanged(r.GroupId) }
+            waiting += r.Pending ? 1 : 0
+            firstWaiting := firstWaiting ? firstWaiting : r.Pending ? i : 0
         }
-        this._lvMember.ModifyCol(1, 280)
-        this._lvMember.ModifyCol(2, 150)
-        this._lvMember.ModifyCol(3, 220)
-        this._lvMember.ModifyCol(4, 55)
-        this._lvMember.Opt("+Redraw")
+        for p in this._groupProblems {
+            if look.Has(p.Group)
+                look[p.Group].Wrong := true
+        }
+        this._groupLook := look
+        this._groupNote.Value := waiting ? this._lang.Tr("settings.grpNeedsCount", waiting, this._lang.Tr("settings.btnAddressAdd")) : ""
+
+        ; 이름들이 그대로면 있는 줄에 적는다 - 머리글로 정렬한 순서와 굴린 자리를 지킨다
+        lv := this._lvGroup
+        at := Map()
+        at.CaseSense := "Off"
+        loop lv.GetCount()
+            at[lv.GetText(A_Index, 1)] := A_Index
+        same := (at.Count = rows.Length)
+        for r in rows
+            same := same && at.Has(r.GroupId)
+        this._fillingGroups := true
+        lv.Opt("-Redraw")
+        try {
+            if !same
+                lv.Delete()
+            this._groupIds := []
+            for r in rows {
+                this._groupIds.Push(r.GroupId)
+                cells := [r.GroupId, (r.Active = r.Count) ? r.Count : (r.Active . "/" . r.Count), r.UsedCount
+                    , r.Pending ? this._lang.Tr("settings.grpNeedsAddress") : ""]
+                same ? lv.Modify(at[r.GroupId], "", cells*) : lv.Add("", cells*)
+            }
+            if !same {
+                ; 고르던 그룹이 없으면 주소가 필요한 첫 그룹을 보인다 - 막힌 전달을 풀러 온 사람이 찾지 않게
+                if (!this._PickGroup(keep) && rows.Length)
+                    lv.Modify(firstWaiting ? firstWaiting : 1, "Select Focus Vis")
+            }
+        } finally {
+            lv.Opt("+Redraw")
+            this._fillingGroups := false
+        }
+    }
+
+    ; 목록에서 그 그룹을 고른다. 없으면 false.
+    _PickGroup(gid) {
+        loop (gid = "") ? 0 : this._lvGroup.GetCount() {
+            if (StrCompare(this._lvGroup.GetText(A_Index, 1), gid, false) = 0) {
+                this._lvGroup.Modify(A_Index, "Select Focus Vis")
+                return true
+            }
+        }
+        return false
+    }
+
+    _OnGroupPicked() {
+        if (this._fillingGroups || !IsObject(this._members) || !IsObject(this._draft))
+            return
+        if (StrCompare(this._SelectedGroupId(), this._members.Seq, false) = 0)
+            return
+        this._members.CommitEdit()
+        this._ShowMembers()
+    }
+
+    ; 바뀐 그룹은 노랑, 틀린 칸이 있는 그룹은 빨강 (고른 줄은 Windows 가 칠한다)
+    _OnDrawGroup(ctrl, lp) {
+        stage := ListDraw.Stage(lp)
+        if (stage = ListDraw.PrePaint)
+            return ListDraw.WantItems
+        if (stage != ListDraw.ItemPrePaint || !IsObject(this._groupLook))
+            return 0
+        row := ListDraw.Item(lp)
+        if (row < 1 || row > ctrl.GetCount())       ; 목록을 비우는 도중의 늦은 알림
+            return 0
+        look := this._groupLook.Get(ctrl.GetText(row, 1), "")
+        if !IsObject(look)
+            return 0
+        if look.Wrong
+            ListDraw.SetColors(lp, MenuTable.WrongInk, MenuTable.WrongPaper)
+        else if look.Changed
+            ListDraw.SetColors(lp, MenuTable.Ink, MenuTable.EditedPaper)
+        return ListDraw.NewFont
     }
 
     RefreshBodies() {
@@ -1385,14 +1446,14 @@ class SettingsWindow {
     }
 
     ; ==========================================================================
-    ; 메뉴 편집 사본
+    ; 편집 사본 (메뉴 · 그룹)
     ; ==========================================================================
 
     ; 지금 설정으로 편집 사본을 새로 만든다. _ses 를 새로 여는 자리마다 부른다 - 전에 쌓인 편집은 사라진다
     ;   (사라져도 되는지는 부르기 **전에** ConfirmDiscard 로 묻는다).
     _StartDraft() {
         parts := this._repo.Parts()
-        this._draft := MenuDraft(parts.Levels, parts.Menus, parts.Bodies, parts.Stamp, MenuDraft.GroupCounts(parts.Groups))
+        this._draft := MenuDraft(parts.Levels, parts.Menus, parts.Bodies, parts.Stamp, parts.Groups)
         seed := FirstSetup.Target(parts)
         if IsObject(seed)
             this._draft.MarkSeedRow(this._draft.EnabledRowId(seed.Seq, seed.Level1, seed.Level2))
@@ -1405,12 +1466,11 @@ class SettingsWindow {
         }
     }
 
-    ; 적용하지 않은 메뉴 편집이 있는가. 고치던 칸이 있으면 먼저 확정하고 본다.
+    ; 적용하지 않은 메뉴 · 그룹 편집이 있는가. 고치던 칸이 있으면 먼저 확정하고 본다.
     HasUnappliedEdits() {
         if (!this.IsOpen || !IsObject(this._draft))
             return false
-        if IsObject(this._table)
-            this._table.CommitEdit()
+        this._CommitEdits()
         return this._draft.IsDirty() && this._editRev != this._savedRev
     }
 
@@ -1431,7 +1491,7 @@ class SettingsWindow {
     }
 
     ; ConfirmDiscard 가 된다고 한 **뒤에** 또 고친 것이 없는가. 트레이의 [다시 읽기] 가 끊기지 않는 구간에 들어가 다시 본다.
-    LetGoStands => !this.IsOpen || (this._letGo = this._editRev && !(IsObject(this._table) && this._table.IsEditing))
+    LetGoStands => !this.IsOpen || (this._letGo = this._editRev && !this._IsEditing)
 
     ; 하는 일이 있으면 알리고 true. 트레이의 [다시 읽기] 가 본다.
     IsBusy => this._inWork
@@ -1450,9 +1510,11 @@ class SettingsWindow {
 
     ; 고치던 칸이 있으면 Esc 는 그 칸만 취소한다. 보통은 표가 먼저 받는다 (MenuTable._OnKey).
     _OnEscape() {
-        if (IsObject(this._table) && this._table.IsEditing) {
-            this._table.CancelEdit()
-            return true
+        for tbl in [this._table, this._members] {
+            if (IsObject(tbl) && tbl.IsEditing) {
+                tbl.CancelEdit()
+                return true
+            }
         }
         return this._OnClose()
     }
@@ -1460,7 +1522,8 @@ class SettingsWindow {
     _MayEditMenus() {
         if (this._draftBlock != "") {
             this._ShowMenuNote(this._draftBlock)
-            if (this._tab.Value != SettingsWindow.TabMenus)     ; 그 줄은 메뉴 탭에만 있다
+            this._ShowGroupNote(this._draftBlock)
+            if (this._tab.Value = SettingsWindow.TabBodies)     ; 그 줄은 메뉴 · 그룹 탭에만 있다
                 this._Note(this._draftBlock)
             return false
         }
@@ -1476,6 +1539,12 @@ class SettingsWindow {
 
     _OnMenuEdited() => this._RefreshMenuState()
 
+    _OnGroupsEdited() {
+        this._menusStale := true
+        this._RefreshMenuState()
+        this._SyncGroups()
+    }
+
     ; 사본이 바뀐 뒤: 1단 순서 줄 · 표 아래 줄 · 단추 · 탭 제목
     _RefreshMenuState() {
         seq := this._SelectedSeq()
@@ -1483,45 +1552,72 @@ class SettingsWindow {
         for name in this._draft.Level1Order(seq)
             names .= (names = "" ? "" : " › ") . name
         this._orderLine.Value := this._lang.Tr("settings.menuOrder", names = "" ? "-" : names)
-        this._problems := this._draft.Problems(this._lang)
-        dirty := this._draft.IsDirty()
-        this._UpdateMenuButtons(dirty)
+        this._FindProblems()
+        menus := this._draft.MenusDirty(), groups := this._draft.Groups.IsChanged()
+        this._dirty := menus || groups
+        this._UpdateMenuButtons()
         has := this._draft.HasLevel(seq)
         for name in ["Rename", "Delete", "Row", "RowMenu"]      ; 표에 없는 누름 횟수에는 줄을 더할 수 없다
             this._levelBtns.%name%.Enabled := has
         this._editRev++
-        this._MarkTab(dirty)
+        this._MarkTab(SettingsWindow.TabMenus, this._lang.Tr("settings.tabMenus"), menus)
+        this._MarkTab(SettingsWindow.TabGroups, this._lang.Tr("settings.tabGroups"), groups)
         this._ShowMenuNote()
+        this._ShowGroupNote()
+    }
+
+    _FindProblems() {
+        this._problems := this._draft.Problems(this._lang)
+        this._groupProblems := this._draft.Groups.Problems(this._lang)
     }
 
     ; 바꾼 것이 있을 때만 누를 수 있다. ★ 칸을 **고치는 중에도** 켠다 - 꺼진 단추를 누르면 초점이 옮겨 가지 않아,
     ;   첫 칸을 고치고 바로 [적용] 을 누른 사람에게 아무 일도 일어나지 않는다.
-    _UpdateMenuButtons(dirty) {
-        on := dirty || this._table.IsEditing
-        this._btnApply.Enabled := on
-        this._btnDiscard.Enabled := on
+    _UpdateMenuButtons() {
+        on := this._dirty || this._IsEditing
+        for btn in [this._btnApply, this._btnDiscard, this._grpBtns.Apply, this._grpBtns.Discard]
+            btn.Enabled := on
     }
 
     ; 표 아래 두 줄. 윗줄은 변경 건수, 아랫줄은 special(할 수 없는 까닭 · 고른 칸의 까닭) 또는 첫 번째 틀린 칸.
+    ;   틀린 칸은 보고 있는 탭의 것을 먼저, 없으면 다른 탭의 것을 말한다 - [적용] 을 막는 것은 둘 다다.
     _ShowMenuNote(special := "") {
-        if !IsObject(this._menuNote)
+        this._PutNote(this._menuNote, this._menuError, this._menuHint, this._ChangeCounts(), special, [this._problems, this._groupProblems])
+    }
+    _ShowGroupNote(special := "") {
+        this._PutNote(this._grpCounts, this._grpError, this._grpHint, this._GroupCounts(), special, [this._groupProblems, this._problems])
+    }
+    _PutNote(note, errorLine, hint, counts, special, lists) {
+        if !IsObject(note)
             return
         second := special
-        if (second = "" && this._problems.Length)
-            second := this._lang.Tr("settings.menuErrors", this._WrongCells(), this._ProblemText(this._problems[1]))
-        this._menuNote.Value := this._ChangeCounts()
+        for list in lists {
+            if (second = "" && list.Length)
+                second := this._lang.Tr("settings.menuErrors", this._WrongCells(), this._ProblemText(list[1]))
+        }
+        note.Value := counts
         ; ★ 까닭은 길어서(폴란드어 한 문장이 1,270픽셀) 단추 사이 칸에는 잘린다 - 도움말 자리에 창 폭 그대로 보인다
-        this._menuError.Value := second
-        this._menuError.Visible := (second != "")
-        this._menuHint.Visible := (second = "")
+        errorLine.Value := second
+        errorLine.Visible := (second != "")
+        hint.Visible := (second = "")
     }
 
     _ChangeCounts() {
         n := this._draft.Changes()
         if !(n.Cells + n.Added + n.Removed + n.Moved + n.Levels + n.Bodies)
-            return ""
+            return n.Groups ? this._lang.Tr("settings.grpCounts", n.Groups) : ""
         return this._lang.Tr("settings.menuCounts", n.Cells, n.Added, n.Removed, n.Moved)
             . ((n.Levels + n.Bodies) ? this._lang.Tr("settings.menuCountsMore", n.Levels, n.Bodies) : "")
+            . (n.Groups ? this._lang.Tr("settings.menuCountsGroups", n.Groups) : "")
+    }
+
+    ; 그룹 탭의 좁은 자리에는 짧게 쓴다: 주소 몇 줄, 그리고 메뉴 쪽에도 적용 안 한 것이 있는가
+    _GroupCounts() {
+        n := this._draft.Groups.ChangedCount()
+        menus := this._tabMarks.Has(SettingsWindow.TabMenus)
+        if !n
+            return menus ? this._lang.Tr("settings.grpMenusOnly") : ""
+        return this._lang.Tr("settings.grpCounts", n) . (menus ? this._lang.Tr("settings.grpCountsMenus") : "")
     }
 
     ; 틀린 **칸**의 수. 한 칸에 까닭이 둘일 수 있다 (그룹 칸에 주소만 적으면: 주소는 옆 칸에 · 받는 사람이 없음).
@@ -1529,17 +1625,21 @@ class SettingsWindow {
         seen := Map()
         for p in this._problems
             seen[p.Seq . "|" . p.Index . "|" . p.Col] := true
-        return seen.Count
+        return seen.Count + this._groupProblems.Length       ; 주소 표는 한 칸에 까닭이 하나다
     }
 
-    _ProblemText(p) => this._lang.Tr("settings.menuErrorAt", p.Seq, MenuDraft.RowNo(p.Index, this._draft.RowCount(p.Seq))
-        , this._table.ColumnTitle(MenuTableView.ColumnIndex(p.Col)), p.Message)
+    _ProblemText(p) {
+        if p.HasProp("Group")
+            return this._lang.Tr("settings.grpErrorAt", ModelUtil.ShowHidden(p.Group), p.Index, this._members.ColumnTitle(this._members.ColumnIndex(p.Col)), p.Message)
+        return this._lang.Tr("settings.menuErrorAt", p.Seq, MenuDraft.RowNo(p.Index, this._draft.RowCount(p.Seq))
+            , this._table.ColumnTitle(MenuTableView.ColumnIndex(p.Col)), p.Message)
+    }
 
     ; 틀린 칸을 고르면 그 칸의 까닭을 보인다
     _OnCellFocused(row, col) {
         if (!IsObject(this._draft) || !IsObject(this._menuNote) || !IsObject(this._table))
             return
-        this._UpdateMenuButtons(this._tabMarked)
+        this._UpdateMenuButtons()
         for p in this._problems {
             if (p.Index = row && String(p.Seq) == String(this._SelectedSeq()) && MenuTableView.ColumnIndex(p.Col) = col) {
                 this._ShowMenuNote(p.Message)
@@ -1549,18 +1649,31 @@ class SettingsWindow {
         this._ShowMenuNote()
     }
 
-    ; 고친 것이 있으면 탭 제목에 * (TCM_SETITEMW)
-    _MarkTab(dirty) {
-        if (dirty = this._tabMarked)
+    _OnAddressFocused(row, col) {
+        if (!IsObject(this._draft) || !IsObject(this._grpCounts) || !IsObject(this._members))
             return
-        this._tabMarked := dirty
-        text := this._lang.Tr("settings.tabMenus")
+        this._UpdateMenuButtons()
+        for p in this._groupProblems {
+            if (p.Index = row && StrCompare(p.Group, this._members.Seq, false) = 0 && this._members.ColumnIndex(p.Col) = col) {
+                this._ShowGroupNote(p.Message)
+                return
+            }
+        }
+        this._ShowGroupNote()
+    }
+
+    ; 고친 것이 있는 탭의 제목에 * (TCM_SETITEMW)
+    _MarkTab(index, text, dirty) {
+        if (dirty = this._tabMarks.Has(index))
+            return
         if dirty
-            text := RTrim(text) . " * "
+            this._tabMarks[index] := true, text := RTrim(text) . " * "
+        else
+            this._tabMarks.Delete(index)
         item := Buffer(A_PtrSize = 8 ? 40 : 28, 0)
         NumPut("UInt", 1, item, 0)                                   ; TCIF_TEXT
         NumPut("Ptr", StrPtr(text), item, A_PtrSize = 8 ? 16 : 12)
-        SendMessage(0x133D, 0, item.Ptr, this._tab)
+        SendMessage(0x133D, index - 1, item.Ptr, this._tab)
     }
 
     _ShowAddMenu() {
@@ -1605,6 +1718,24 @@ class SettingsWindow {
                 throw err
             this._Note(this._lang.ErrText(err))
         }
+    }
+
+    ; 새 그룹의 이름을 묻고, 그 그룹의 첫 주소 칸을 연다
+    _AddGroup() {
+        made := ""
+        this._EditDraft(() => made := this._DoAddGroup())
+        if (made != "" && IsObject(this._members))
+            this._members.BeginEdit(1, this._members.ColumnIndex("email"))
+    }
+    _DoAddGroup() {
+        got := this._AskTexts(this._lang.Tr("settings.btnGroupAdd"), [{ Label: this._lang.Tr("settings.groupNamePrompt"), Value: "" }])
+        if !IsObject(got)
+            return ""
+        made := this._draft.Groups.AddGroup(got[1])
+        this._OnGroupsEdited()
+        this._PickGroup(made)
+        this._ShowMembers()
+        return made
     }
 
     _RenameLevel() => this._EditDraft(() => this._DoRenameLevel())
@@ -1744,27 +1875,23 @@ class SettingsWindow {
             this._Note(this._lang.Tr("settings.applyNothing"))
             return
         }
-        this._problems := this._draft.Problems(this._lang)
-        if this._problems.Length {
+        this._FindProblems()
+        wrong := []                      ; 보고 있는 탭의 것부터
+        onGroups := (this._tab.Value = SettingsWindow.TabGroups)
+        for list in (onGroups ? [this._groupProblems, this._problems] : [this._problems, this._groupProblems]) {
+            for p in list
+                wrong.Push(p)
+        }
+        if wrong.Length {
             list := ""
-            for i, p in this._problems {
+            for i, p in wrong {
                 if (i > 10) {
                     list .= "…"
                     break
                 }
                 list .= this._ProblemText(p) . "`n"
             }
-            this._GoToTab(SettingsWindow.TabMenus)
-            first := this._problems[1]
-            ; 목록에 없는 번호(0 · 글자)의 줄은 보여 줄 수 없다 - 엉뚱한 줄을 가리키지 않고 보던 자리에 둔다
-            for s in this._seqList {
-                if (String(s) !== String(first.Seq))
-                    continue
-                if (String(this._SelectedSeq()) !== String(s))
-                    this._PickSeq(s)
-                this._table.FocusCell(first.Index, MenuTableView.ColumnIndex(first.Col))
-                break
-            }
+            this._GoToProblem(wrong[1])
             this._Note(this._lang.Tr("settings.applyErrors", this._WrongCells(), list))
             return
         }
@@ -1776,6 +1903,27 @@ class SettingsWindow {
             return
         res := this._WhileApplying(() => this._ApplyApprovedMenus(shown, plan))
         this._ShowPublished(IsObject(res) ? res : { Ok: false, Problem: this._lang.Tr("settings.changedMeanwhile") })
+    }
+
+    ; 틀린 칸이 있는 탭을 열고 그 칸을 짚는다
+    _GoToProblem(p) {
+        if p.HasProp("Group") {
+            this._GoToTab(SettingsWindow.TabGroups)
+            this._PickGroup(p.Group)
+            this._ShowMembers()
+            this._members.FocusCell(p.Index, this._members.ColumnIndex(p.Col))
+            return
+        }
+        this._GoToTab(SettingsWindow.TabMenus)
+        ; 목록에 없는 번호(0 · 글자)의 줄은 보여 줄 수 없다 - 엉뚱한 줄을 가리키지 않고 보던 자리에 둔다
+        for s in this._seqList {
+            if (String(s) !== String(p.Seq))
+                continue
+            if (String(this._SelectedSeq()) !== String(s))
+                this._PickSeq(s)
+            this._table.FocusCell(p.Index, MenuTableView.ColumnIndex(p.Col))
+            break
+        }
     }
 
     ; 계획을 세운다. 새 본문의 파일 사정이 달라졌으면 다시 묻는다. 적용할 수 없으면 까닭을 말하고 "".
@@ -2471,8 +2619,7 @@ class SettingsWindow {
             this.ShowBusy()
             return
         }
-        if IsObject(this._table)         ; 고치던 칸은 일을 시작하기 전에 확정한다 - 하는 도중에 사본이 바뀌지 않게
-            this._table.CommitEdit()
+        this._CommitEdits()              ; 고치던 칸은 일을 시작하기 전에 확정한다 - 하는 도중에 사본이 바뀌지 않게
         this._inWork := true
         this._closeWanted := false
         this._reloadWanted := false

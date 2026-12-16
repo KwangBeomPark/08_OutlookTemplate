@@ -57,9 +57,9 @@ class StringsRoot {
             , "`n`nSettings folder: {1}`n`nTo go back to the previous settings, copy the files from the most recent dated folder inside presets\_snapshots into this folder, overwriting. The steps are in the README.txt in that folder.`n`nIf there is no backup, rename this folder and start the program again. It starts fresh with one example menu."
             , "`n`nFolder ustawień: {1}`n`nAby wrócić do poprzednich ustawień, skopiuj pliki z najnowszego folderu z datą w presets\_snapshots do tego folderu z nadpisaniem. Opis jest w pliku README.txt w tamtym folderze.`n`nJeśli nie ma kopii, zmień nazwę tego folderu i uruchom program ponownie. Zacznie od nowa z jednym przykładowym menu."],
         ["root.startAskFix"
-            , "`n`n설정 화면을 열어 고치시겠습니까?`n`n(엑셀이나 자동 백업으로 고쳐 적용하면 전달이 바로 시작됩니다. 설정 파일을 직접 고쳤으면 프로그램을 다시 시작하세요)"
-            , "`n`nOpen the settings window to fix this?`n`n(Fix it through Excel or an automatic backup and forwarding starts right away. If you edit the settings files yourself, restart the program)"
-            , "`n`nOtworzyć okno ustawień, aby to naprawić?`n`n(Po poprawieniu przez Excel lub automatyczną kopię przekazywanie zacznie działać od razu. Jeśli edytujesz pliki ustawień samodzielnie, uruchom program ponownie)"],
+            , "`n`n설정 화면을 열어 고치시겠습니까?`n`n(설정 창에서 고쳐 적용하거나 자동 백업으로 되돌리면 전달이 바로 시작됩니다. 설정 파일을 직접 고쳤으면 프로그램을 다시 시작하세요)"
+            , "`n`nOpen the settings window to fix this?`n`n(Fix it in the settings window and apply, or restore an automatic backup, and forwarding starts right away. If you edit the settings files yourself, restart the program)"
+            , "`n`nOtworzyć okno ustawień, aby to naprawić?`n`n(Po poprawieniu i zastosowaniu w oknie ustawień lub przywróceniu automatycznej kopii przekazywanie zacznie działać od razu. Jeśli edytujesz pliki ustawień samodzielnie, uruchom program ponownie)"],
         ["root.settingsWinFailed"
             , "설정 화면도 열지 못했습니다.`n`n{1}`n`n설정 폴더를 직접 여세요: {2}"
             , "The settings window could not be opened either.`n`n{1}`n`nOpen the settings folder yourself: {2}"
@@ -211,9 +211,9 @@ class StringsRoot {
             , "There are recipient tokens that cannot be resolved: {1}"
             , "Są tokeny odbiorców, których nie można rozpoznać: {1}"],
         ["root.pendingGroups"
-            , "주소가 아직 없는 그룹: {1} - 수신자 그룹(emailGroup)에 주소를 넣으세요"
-            , "Groups with no address yet: {1} - add their addresses to the recipient groups (emailGroup)"
-            , "Grupy bez adresu: {1} - dodaj ich adresy w grupach odbiorców (emailGroup)"],
+            , "주소가 아직 없는 그룹: {1} - 설정 창의 [수신자 그룹] 탭에서 주소를 넣으세요"
+            , "Groups with no address yet: {1} - add their addresses on the Recipient groups tab of the settings window"
+            , "Grupy bez adresu: {1} - dodaj ich adresy na karcie Grupy odbiorców w oknie ustawień"],
         ["root.fieldBody"
             , "본문"
             , "Body"

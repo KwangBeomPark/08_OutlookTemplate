@@ -692,8 +692,8 @@ class SettingsChanges {
     ;   { Ok: false, Problem }                      적용할 수 없다
     ;   { Ok: false, BodyId, BodyPlan, Problem }    새 본문의 파일 사정이 정할 때와 다르다 - 창이 다시 묻는다
     ;   { Ok: true, ... }                           PlanImport 와 같은 모양 (Path · Fingerprint 는 없다)
-    ; ★ 그룹 표는 지문을 확인한 **저장소의 것**이다. 전달 기능이 쥔 것을 쓰면, 그룹을 고쳐 기록한 뒤 얹기만 실패했을 때
-    ;   메뉴 적용이 고친 그룹을 옛것으로 되돌린다 (설계 §3.2).
+    ; ★ 그룹 표도 사본의 것이다. 사본은 저장소를 읽어 만들었고 아래에서 그 지문과 적용 번호를 다시 본다 - 그 사이 그룹이
+    ;   바뀌었으면 여기서 멈추므로 새 그룹을 옛것으로 되돌리지 않는다 (설계 §3.2).
     PlanMenuEdit(draft, baseOperation) {
         ui := this._lang
         toCreate := []
@@ -705,7 +705,11 @@ class SettingsChanges {
             if (op !== baseOperation || !SettingsChanges._SameStamp(before, draft.BaseStamp))
                 return { Ok: false, Problem: ui.Tr("settings.applyStale") }
             parts := draft.ToParts()
-            parts.Groups := this._repo.Parts().Groups
+            ; ★ 견주는 쪽은 사본을 만든 **저장소의 것**이다 - 전달 기능이 옛것을 쥐고 있으면(기록 뒤 다시 읽기 실패) 이 편집이
+            ;   지우지 않은 그룹 때문에 거절하거나, 지운 것을 놓친다.
+            lost := CandidateCheck.LostGroupProblem(parts, ui, this._repo.Parts())
+            if (lost != "")
+                return { Ok: false, Problem: ui.Tr("settings.applyRefused", lost) }
             for bod in parts.Bodies {
                 chosen := draft.BodyPlan(bod.BodyId)
                 if !IsObject(chosen)

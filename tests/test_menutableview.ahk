@@ -21,6 +21,7 @@
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\GroupDraft.ahk
 #Include ..\src\domain\MenuDraft.ahk
 #Include ..\src\domain\MenuTableView.ahk
 #Include fixtures\CatalogFixture.ahk
@@ -40,7 +41,7 @@ Make() {
         , Fx.Item("2", "Z", "z", "G1")]
     rows[6].ToGroups := "G1"                                ; URL 열기 줄에 남은 받는 사람 - 보이지 않아야 한다
     groups := [Fx.Rcpt("G1", "g1@corp.example"), Fx.Rcpt("G2", "g2@corp.example")]
-    return MenuDraft([Fx.Level("1", "L1"), Fx.Level("2", "L2")], rows, [Fx.Body("BODY1", "One", "b.html")], "", MenuDraft.GroupCounts(groups))
+    return MenuDraft([Fx.Level("1", "L1"), Fx.Level("2", "L2")], rows, [Fx.Body("BODY1", "One", "b.html")], "", groups)
 }
 
 View(d, seq := "1", code := "ko") => MenuTableView.Rows(d, seq, Lang(code))

@@ -147,9 +147,9 @@ class StringsSettings {
             , "State"
             , "Stan"],
         ["settings.groupsFooter"
-            , "'{1}' 은 메뉴에서 이 그룹을 쓰는 줄의 수입니다. 0 이면 지워도 안전하고, 1 이상이면 그룹 이름을 바꿀 때 메뉴 쪽 참조도 함께 바꿔 주셔야 합니다.`n담당자가 바뀌면 메뉴를 고치지 말고 통합문서의 emailGroup 시트에서 주소만 바꾸세요. 그 그룹을 쓰는 모든 줄이 한 번에 따라옵니다."
-            , "'{1}' is the number of menu lines that use this group. At 0 it is safe to delete; at 1 or more, renaming the group also means changing its references in the menu.`nWhen the person in charge changes, do not edit the menu: just change the addresses on the emailGroup sheet of the workbook. Every line that uses that group follows at once."
-            , "'{1}' to liczba wierszy menu używających tej grupy. Przy 0 można ją bezpiecznie usunąć; przy 1 lub więcej zmiana nazwy grupy wymaga też zmiany odwołań w menu.`nGdy zmieni się osoba odpowiedzialna, nie edytuj menu - zmień tylko adresy w arkuszu emailGroup skoroszytu. Wszystkie wiersze używające tej grupy zmienią się naraz."]
+            , "담당자가 바뀌면 메뉴는 그대로 두고 여기서 주소만 바꾸세요. 그 그룹을 쓰는 메뉴가 모두 따라옵니다. 칸을 두 번 누르거나 Enter 로 고칩니다.`n'{1}' 은 그 그룹을 쓰는 메뉴 줄 수입니다. 고친 것은 [{2}] 을 눌러야 쓰입니다 (메뉴에서 고친 것도 함께 적용됩니다)."
+            , "When the person in charge changes, leave the menu alone and change only the address here: every menu that uses the group follows. Double-click a cell or press Enter to edit it.`n'{1}' is the number of menu rows that use the group. Edits take effect only after you click [{2}] (your menu edits are applied with them)."
+            , "Gdy zmieni się osoba odpowiedzialna, nie zmieniaj menu - zmień tylko adres tutaj, a wszystkie menu z tą grupą zmienią się same. Kliknij komórkę dwukrotnie lub naciśnij Enter, aby ją edytować.`n'{1}' to liczba wierszy menu z tą grupą. Zmiany działają dopiero po kliknięciu [{2}] (razem ze zmianami w menu)."]
     ]
 
     static Part2 := [
@@ -335,9 +335,9 @@ class StringsSettings {
             , "No problems."
             , "Brak problemów."],
         ["settings.statusErrors"
-            , "오류 {1}개 · 경고 {2}개 — [{3}] 을 눌러 보세요. 메뉴는 이 창에서, 그룹 주소는 엑셀에서 고칩니다.{4}"
-            , "Errors: {1} · Warnings: {2} — click [{3}]. Fix menus here, group addresses in Excel.{4}"
-            , "Błędy: {1} · Ostrzeżenia: {2} — kliknij [{3}]. Menu popraw tutaj, adresy grup w Excelu.{4}"],
+            , "오류 {1}개 · 경고 {2}개 — [{3}] 을 눌러 보세요. 메뉴와 그룹 주소는 이 창에서 고칩니다.{4}"
+            , "Errors: {1} · Warnings: {2} — click [{3}]. Fix menus and group addresses in this window.{4}"
+            , "Błędy: {1} · Ostrzeżenia: {2} — kliknij [{3}]. Menu i adresy grup popraw w tym oknie.{4}"],
         ["settings.statusWarnings"
             , "경고 {1}개 — 동작은 합니다. [{2}] 으로 확인해 보세요.{3}"
             , "Warnings: {1} — it still works. Click [{2}] to check.{3}"
@@ -912,6 +912,7 @@ class StringsSettings {
             , "Not applied yet: cells {1} · new rows {2} · deleted rows {3} · moved rows {4}"
             , "Niezastosowane: komórki {1} · nowe wiersze {2} · usunięte {3} · przeniesione {4}"],
         ["settings.menuCountsMore", " · 누름 횟수 {1} · 본문 {2}", " · levels {1} · bodies {2}", " · poziomy {1} · treści {2}"],
+        ["settings.menuCountsGroups", " · 그룹 주소 {1}", " · group addresses {1}", " · adresy w grupach {1}"],
         ["settings.menuErrors", "틀린 칸 {1}개 - {2}", "Wrong cells: {1} - {2}", "Błędne komórki: {1} - {2}"],
         ["settings.menuErrorAt", "{1}번 누름 {2}번 줄 '{3}': {4}", "Presses {1}, row {2}, '{3}': {4}", "Naciśnięcia {1}, wiersz {2}, '{3}': {4}"],
         ["settings.cellUnused", "이 줄의 동작은 '{1}' 칸을 쓰지 않습니다.", "This row's action does not use the '{1}' cell.", "Akcja tego wiersza nie używa komórki '{1}'."],
@@ -943,20 +944,27 @@ class StringsSettings {
         ; --- 적용 · 버리기 ---
         ["settings.applyNothing", "적용할 변경이 없습니다.", "There is nothing to apply.", "Nie ma nic do zastosowania."],
         ["settings.applyErrors", "틀린 칸이 {1}개 있어 적용할 수 없습니다.`n`n{2}", "Cannot apply: wrong cells: {1}.`n`n{2}", "Nie można zastosować: błędne komórki: {1}.`n`n{2}"],
-        ["settings.applyHead", "메뉴 편집을 적용하면 이렇게 바뀝니다.`n`n", "Applying your menu edits changes the following.`n`n", "Zastosowanie zmian w menu spowoduje następujące zmiany.`n`n"],
+        ["settings.applyHead", "고친 것을 적용하면 이렇게 바뀝니다.`n`n", "Applying your edits changes the following.`n`n", "Zastosowanie zmian spowoduje następujące zmiany.`n`n"],
         ["settings.applyFiles", "새로 만드는 빈 본문 파일: {1}`n", "New empty body files: {1}`n", "Nowe puste pliki treści: {1}`n"],
         ["settings.applyRefused", "이대로는 쓸 수 없는 설정이라 적용하지 않았습니다. 편집하던 것은 그대로 있습니다.`n`n{1}", "These settings cannot be used, so nothing was applied. Your edits are still here.`n`n{1}", "Tych ustawień nie można użyć, więc nic nie zastosowano. Twoje zmiany pozostały.`n`n{1}"],
         ["settings.applyStale", "편집을 시작한 뒤에 설정 파일이 바뀌어 적용할 수 없습니다. 아무것도 바꾸지 않았습니다.`n`n트레이 메뉴에서 설정을 다시 읽은 뒤 다시 고쳐 주세요.", "The settings files changed after you started editing, so the edits cannot be applied. Nothing was changed.`n`nReload the settings from the tray menu and edit again.", "Pliki ustawień zmieniły się po rozpoczęciu edycji, więc nie można zastosować zmian. Niczego nie zmieniono.`n`nWczytaj ustawienia ponownie z menu w zasobniku i edytuj jeszcze raz."],
         ["settings.applyBodyMoved", "새 본문 {1} 의 HTML 파일 사정이 그 사이 바뀌었습니다. 다시 확인해 주세요.", "The HTML file for the new body {1} changed in the meantime. Please check it again.", "Plik HTML nowej treści {1} zmienił się w międzyczasie. Sprawdź go ponownie."],
-        ["settings.discardAsk", "적용하지 않은 메뉴 편집이 있습니다. 계속하면 사라집니다.`n{1}`n`n버리고 계속할까요?", "You have menu edits that are not applied. They will be lost if you continue.`n{1}`n`nDiscard them and continue?", "Masz niezastosowane zmiany w menu. Jeśli będziesz kontynuować, zostaną utracone.`n{1}`n`nOdrzucić je i kontynuować?"],
-        ["settings.discardOnRestart", "`n`n★ 적용하지 않은 메뉴 편집이 있습니다. 다시 시작하면 사라집니다.", "`n`n★ You have menu edits that are not applied. They will be lost when the app restarts.", "`n`n★ Masz niezastosowane zmiany w menu. Zostaną utracone po ponownym uruchomieniu."],
+        ["settings.discardAsk", "적용하지 않은 편집이 있습니다. 계속하면 사라집니다.`n{1}`n`n버리고 계속할까요?", "You have edits that are not applied. They will be lost if you continue.`n{1}`n`nDiscard them and continue?", "Masz niezastosowane zmiany. Jeśli będziesz kontynuować, zostaną utracone.`n{1}`n`nOdrzucić je i kontynuować?"],
+        ["settings.discardOnRestart", "`n`n★ 적용하지 않은 편집이 있습니다. 다시 시작하면 사라집니다.", "`n`n★ You have edits that are not applied. They will be lost when the app restarts.", "`n`n★ Masz niezastosowane zmiany. Zostaną utracone po ponownym uruchomieniu."],
         ["settings.statusWbEdited"
-            , "메뉴를 이 창에서 고쳐 적용했습니다. 통합문서에는 고치기 전 내용이 남아 있으니, 읽어오면 되돌아갑니다."
-            , "The menu was edited and applied in this window. The workbook still holds the older content - importing it would undo those edits."
-            , "Menu edytowano i zastosowano w tym oknie. Skoroszyt zawiera starszą treść - import cofnie te zmiany."],
+            , "설정을 이 창에서 고쳐 적용했습니다. 통합문서에는 고치기 전 내용이 남아 있으니, 읽어오면 되돌아갑니다."
+            , "The settings were edited and applied in this window. The workbook still holds the older content - importing it would undo those edits."
+            , "Ustawienia edytowano i zastosowano w tym oknie. Skoroszyt zawiera starszą treść - import cofnie te zmiany."],
         ; --- 수신자 그룹 탭 ---
+        ["settings.btnGroupAdd", "그룹 추가", "Add group", "Dodaj grupę"],
+        ["settings.btnAddressAdd", "주소 추가", "Add address", "Dodaj adres"],
+        ["settings.groupNamePrompt", "그룹 이름 (메뉴의 그룹 칸에 적을 이름):", "Group name (the name you type in the menu's group cells):", "Nazwa grupy (wpisywana w komórkach grup w menu):"],
+        ["settings.grpCounts", "적용 안 한 변경: 그룹 주소 {1}", "Not applied yet: addresses {1}", "Niezastosowane: adresy {1}"],
+        ["settings.grpCountsMenus", " · 메뉴 편집도 있음", " · menu edits too", " · także zmiany w menu"],
+        ["settings.grpMenusOnly", "적용 안 한 메뉴 편집이 있음", "Menu edits not applied yet", "Niezastosowane zmiany w menu"],
+        ["settings.grpErrorAt", "그룹 {1} 의 {2}번째 줄 '{3}': {4}", "Group {1}, row {2}, '{3}': {4}", "Grupa {1}, wiersz {2}, '{3}': {4}"],
         ["settings.grpNeedsAddress", "(주소 필요)", "(needs address)", "(brak adresu)"],
-        ["settings.grpNeedsCount", "주소가 필요한 그룹 {1}개 - [{2}] 로 emailGroup 시트에 주소를 넣으세요. 넣을 때까지 그 그룹을 쓰는 메뉴는 전달되지 않습니다.", "Groups that need addresses: {1} - add them on the emailGroup sheet with [{2}]. Until then, menus that use these groups do not forward.", "Grupy wymagające adresów: {1} - dodaj je w arkuszu emailGroup przyciskiem [{2}]. Do tego czasu menu z tymi grupami nie przekazują wiadomości."]
+        ["settings.grpNeedsCount", "주소가 필요한 그룹 {1}개 - 왼쪽에서 그룹을 고르고 [{2}] 를 누르세요. 넣을 때까지 그 그룹을 쓰는 메뉴는 전달되지 않습니다.", "Groups that need addresses: {1} - pick the group on the left and click [{2}]. Until then, menus that use these groups do not forward.", "Grupy wymagające adresów: {1} - wybierz grupę po lewej i kliknij [{2}]. Do tego czasu menu z tymi grupami nie przekazują wiadomości."]
     ]
 
     ; 한 줄(선언)이 너무 길면 AutoHotkey 가 받지 않는다 ("Declaration too long").

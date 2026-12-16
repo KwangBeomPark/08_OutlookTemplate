@@ -19,6 +19,7 @@
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\GroupDraft.ahk
 #Include ..\src\domain\MenuDraft.ahk
 #Include ..\src\domain\MenuTableView.ahk
 #Include ..\src\domain\HtmlTidy.ahk
@@ -46,6 +47,7 @@
 #Include ..\src\ui\AskDialog.ahk
 #Include ..\src\ui\ListDraw.ahk
 #Include ..\src\ui\MenuTable.ahk
+#Include ..\src\ui\GroupTable.ahk
 #Include ..\src\ui\MenuDialogs.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
@@ -54,6 +56,17 @@ T.Init("MenuEditor")
 
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
 global OpenWindows := []
+; 시험 하나가 끝날 때마다 그 시험의 창을 닫는다. 창 하나가 컨트롤 130여 개라, 모아 두면 한 프로세스의 창 10,000개 한도에 닿는다.
+Case_(title, id, fn) => T.Case(title, id, () => WithWindows(fn))
+WithWindows(fn) {
+    try
+        fn()
+    finally {
+        for mw in OpenWindows
+            try mw.Destroy()
+        OpenWindows.Length := 0
+    }
+}
 
 ; 예시 자료(사내용 도메인으로 바꾼 것)와 본문 파일이 있는 임시 설정 폴더
 NewDir() {
@@ -131,7 +144,7 @@ CaseEditApplyWritesTheTable() {
     d.Type(1, "level2", "새 이름")
     T.Equal(Tables(dir), before, "★ [적용] 전에 파일이 바뀌었습니다")
     T.True(d.W._btnApply.Enabled)
-    T.True(d.W._tabMarked, "탭 제목에 * 가 없습니다")
+    T.True(d.W._tabMarks.Has(1), "탭 제목에 * 가 없습니다")
     T.Contains(d.W.MenuNoteText, "고친 칸 1")
     d.W._ApplyMenus()
     T.Equal(d.Asked.Length, 1, "차이를 보여 주고 묻지 않았습니다")
@@ -140,14 +153,14 @@ CaseEditApplyWritesTheTable() {
     T.Contains(d.Last, "적용했습니다")
     T.Equal(d.Applied, 1, "★ 전달 기능에 알리지 않았습니다")
     T.False(d.W.Draft.IsDirty(), "적용한 뒤에도 바꾼 것이 남아 있습니다")
-    T.False(d.W._tabMarked), T.Equal(d.W.MenuNoteText, "")
+    T.False(d.W._tabMarks.Has(1)), T.Equal(d.W.MenuNoteText, "")
     T.True(AppPaths.SnapshotSets(dir).Length >= 1, "적용하기 직전의 자동 백업이 없습니다")
     ; 이어서 한 번 더: 새 사본이 새 기준 위에 있다
     d.Type(2, "level2", "둘째")
     d.W._ApplyMenus()
     T.Equal(Fresh(dir).Menus[2].Level2, "둘째", "★ 두 번째 적용이 되지 않습니다: " . d.Last)
 }
-T.Case("★ 칸을 고치고 [적용] 하면 표에 기록되고 전달 기능에 알린다", "MED-01", CaseEditApplyWritesTheTable)
+Case_("★ 칸을 고치고 [적용] 하면 표에 기록되고 전달 기능에 알린다", "MED-01", CaseEditApplyWritesTheTable)
 
 CaseOpenCellIsCommittedBeforeApply() {
     dir := NewDir(), d := Desk(dir)
@@ -158,7 +171,7 @@ CaseOpenCellIsCommittedBeforeApply() {
     d.W._ApplyMenus()
     T.Equal(Fresh(dir).Menus[1].Level2, "열린 칸", "★ 확정하지 않은 칸이 적용에서 빠졌습니다")
 }
-T.Case("★ 열려 있던 칸은 확정하고 적용한다", "MED-01", CaseOpenCellIsCommittedBeforeApply)
+Case_("★ 열려 있던 칸은 확정하고 적용한다", "MED-01", CaseOpenCellIsCommittedBeforeApply)
 
 CaseDecliningApplyKeepsTheDraft() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -168,7 +181,7 @@ CaseDecliningApplyKeepsTheDraft() {
     T.Equal(Tables(dir), before, "★ [아니요] 인데 기록했습니다")
     T.Equal(d.Cell(1, "level2"), "새 이름", "★ [아니요] 를 눌렀더니 고친 것이 사라졌습니다")
 }
-T.Case("★ 확인 창에서 [아니요] 면 파일도 편집도 그대로다", "MED-01", CaseDecliningApplyKeepsTheDraft)
+Case_("★ 확인 창에서 [아니요] 면 파일도 편집도 그대로다", "MED-01", CaseDecliningApplyKeepsTheDraft)
 
 CaseWrongCellBlocksApply() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -186,7 +199,7 @@ CaseWrongCellBlocksApply() {
     T.Equal(d.W.Table.FocusedRow(), 3, "틀린 줄로 가지 않았습니다")
     T.Contains(d.W.MenuNoteText, "주소는 옆의")
 }
-T.Case("★ 틀린 칸이 있으면 적용하지 않고 그 칸으로 간다", "MED-02", CaseWrongCellBlocksApply)
+Case_("★ 틀린 칸이 있으면 적용하지 않고 그 칸으로 간다", "MED-02", CaseWrongCellBlocksApply)
 
 CaseStaleDraftIsRefused() {
     dir := NewDir(), d := Desk(dir)
@@ -200,7 +213,7 @@ CaseStaleDraftIsRefused() {
     T.Contains(d.Last, "편집을 시작한 뒤에")
     T.Equal(d.Cell(1, "level2"), "늦은 편집", "거절했는데 편집이 사라졌습니다")
 }
-T.Case("★ 편집하는 사이 설정이 바뀌었으면 적용하지 않는다", "MED-02", CaseStaleDraftIsRefused)
+Case_("★ 편집하는 사이 설정이 바뀌었으면 적용하지 않는다", "MED-02", CaseStaleDraftIsRefused)
 
 CaseChangedBetweenShowAndYes() {
     dir := NewDir(), d := Desk(dir), other := Desk(dir)
@@ -212,7 +225,7 @@ CaseChangedBetweenShowAndYes() {
     T.NotEqual(parts.Menus[1].Level2, "늦은 편집", "★★ 보여 준 것과 다른 설정 위에 적용했습니다")
     T.False(InStr(d.Last, "적용했습니다") > 0, "적용하지 않았는데 했다고 말합니다: " . d.Last)
 }
-T.Case("★ 확인 창을 보는 사이 설정이 바뀌었으면 적용하지 않는다", "MED-02", CaseChangedBetweenShowAndYes)
+Case_("★ 확인 창을 보는 사이 설정이 바뀌었으면 적용하지 않는다", "MED-02", CaseChangedBetweenShowAndYes)
 
 CaseBodyHtmlSaveKeepsDraftUsable() {
     dir := NewDir(), d := Desk(dir)
@@ -224,7 +237,7 @@ CaseBodyHtmlSaveKeepsDraftUsable() {
     d.W._ApplyMenus()
     T.Equal(Fresh(dir).Menus[1].Level2, "먼저 고침", "★ 본문 HTML 을 저장한 뒤 메뉴를 적용할 수 없습니다: " . d.Last)
 }
-T.Case("★ 본문 HTML 을 저장해도 메뉴 편집은 남고 적용된다", "MED-02", CaseBodyHtmlSaveKeepsDraftUsable)
+Case_("★ 본문 HTML 을 저장해도 메뉴 편집은 남고 적용된다", "MED-02", CaseBodyHtmlSaveKeepsDraftUsable)
 
 CasePendingBlocksApply() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -235,7 +248,7 @@ CasePendingBlocksApply() {
     T.Equal(d.Asked.Length, 0)
     T.Contains(d.Last, "다시 켜")
 }
-T.Case("끝나지 않은 적용이 있으면 메뉴도 적용하지 않는다", "MED-02", CasePendingBlocksApply)
+Case_("끝나지 않은 적용이 있으면 메뉴도 적용하지 않는다", "MED-02", CasePendingBlocksApply)
 
 ; ------------------------------------------------------------------------------
 ; 2. 적용하지 않은 편집이 사라지는 길은 모두 묻는다
@@ -253,7 +266,7 @@ CaseDiscardButton() {
     T.Equal(d.Cell(1, "level2"), old)
     T.False(d.W._btnApply.Enabled)
 }
-T.Case("★ [편집 취소] 는 묻고 버린다", "MED-03", CaseDiscardButton)
+Case_("★ [편집 취소] 는 묻고 버린다", "MED-03", CaseDiscardButton)
 
 CaseCloseAsksFirst() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -273,7 +286,7 @@ CaseCloseAsksFirst() {
     T.Equal(e.Asked.Length, 0, "고친 것이 없는데 물었습니다")
     T.False(e.W.IsOpen)
 }
-T.Case("★ 적용하지 않은 편집이 있으면 닫기 전에 묻는다", "MED-03", CaseCloseAsksFirst)
+Case_("★ 적용하지 않은 편집이 있으면 닫기 전에 묻는다", "MED-03", CaseCloseAsksFirst)
 
 CaseImportAndRestoreAskFirst() {
     dir := NewDir(), d := Desk(dir, { Workbook: RefusingWorkbook() })
@@ -281,10 +294,10 @@ CaseImportAndRestoreAskFirst() {
     d.Answer := false
     d.W._ImportFromExcel()
     T.Equal(d.Asked.Length, 1, "읽어오기 전에 묻지 않았습니다")
-    T.Contains(d.Asked[1], "적용하지 않은 메뉴 편집")
+    T.Contains(d.Asked[1], "적용하지 않은 편집")
     d.W._RestoreSnapshot()
     T.Equal(d.Asked.Length, 2, "되돌리기 전에 묻지 않았습니다")
-    T.Contains(d.Asked[2], "적용하지 않은 메뉴 편집")
+    T.Contains(d.Asked[2], "적용하지 않은 편집")
     T.Equal(d.Cell(1, "level2"), "남아야 함")
 }
 class RefusingWorkbook {
@@ -292,7 +305,7 @@ class RefusingWorkbook {
         throw Error("★ [아니요] 인데 통합문서를 읽었습니다")
     }
 }
-T.Case("★ 읽어오기 · 되돌리기도 적용하지 않은 편집이 있으면 먼저 묻는다", "MED-03", CaseImportAndRestoreAskFirst)
+Case_("★ 읽어오기 · 되돌리기도 적용하지 않은 편집이 있으면 먼저 묻는다", "MED-03", CaseImportAndRestoreAskFirst)
 
 CaseConfirmDiscardIsBusyWhileAsking() {
     d := Desk(NewDir()), seen := ""
@@ -305,7 +318,7 @@ CaseConfirmDiscardIsBusyWhileAsking() {
     T.True(seen, "★ 묻는 동안 다시 읽기를 또 받습니다")
     T.False(d.W.IsBusy)
 }
-T.Case("★ 열린 칸도 적용하지 않은 편집으로 본다 (트레이 다시 읽기 · 종료)", "MED-03", CaseConfirmDiscardIsBusyWhileAsking)
+Case_("★ 열린 칸도 적용하지 않은 편집으로 본다 (트레이 다시 읽기 · 종료)", "MED-03", CaseConfirmDiscardIsBusyWhileAsking)
 
 CaseNoEditingWhileBusy() {
     d := Desk(NewDir())
@@ -313,7 +326,7 @@ CaseNoEditingWhileBusy() {
     d.W._Exclusive(() => (opened := d.W.Table.BeginEdit(1, 3)))
     T.False(opened, "★ 다른 일을 하는 도중에 칸이 열렸습니다")
 }
-T.Case("다른 일을 하는 동안에는 칸이 열리지 않는다", "MED-03", CaseNoEditingWhileBusy)
+Case_("다른 일을 하는 동안에는 칸이 열리지 않는다", "MED-03", CaseNoEditingWhileBusy)
 
 ; ------------------------------------------------------------------------------
 ; 3. 누름 횟수 · 1단 이름
@@ -348,7 +361,7 @@ CaseLevels() {
     d.W._ApplyMenus()
     T.Equal(Fresh(dir).Levels[1].Name, "바꾼 이름", d.Last)
 }
-T.Case("누름 횟수: 이름 바꾸기 · 추가 · 마지막만 삭제", "MED-04", CaseLevels)
+Case_("누름 횟수: 이름 바꾸기 · 추가 · 마지막만 삭제", "MED-04", CaseLevels)
 
 CaseRenameLevel1() {
     dir := NewDir(), d := Desk(dir)
@@ -369,7 +382,7 @@ CaseRenameLevel1() {
     T.Contains(merge.Note, "합쳐집니다")
     T.False(MenuDialogs.RenameView(dr, "1", "새 1단", "[sep]", false, ko).CanApply, "★ 구분선 표시를 이름으로 받습니다")
 }
-T.Case("1단 이름 바꾸기: 묶음이 함께 바뀌고 합쳐짐을 미리 말한다", "MED-04", CaseRenameLevel1)
+Case_("1단 이름 바꾸기: 묶음이 함께 바뀌고 합쳐짐을 미리 말한다", "MED-04", CaseRenameLevel1)
 
 ; ------------------------------------------------------------------------------
 ; 4. 본문 추가 · 삭제
@@ -396,7 +409,7 @@ CaseAddBody() {
     T.Equal(d.W.BodyRowCount, n + 1, "★ 같은 ID 의 본문이 둘이 됩니다")
     T.NotEqual(d.Last, "")
 }
-T.Case("★ 본문 추가: 파일은 [적용] 때 만들고 그 전에는 HTML 을 고치지 못한다", "MED-05", CaseAddBody)
+Case_("★ 본문 추가: 파일은 [적용] 때 만들고 그 전에는 HTML 을 고치지 못한다", "MED-05", CaseAddBody)
 
 CaseAddBodyWithExistingFile() {
     dir := NewDir(), d := Desk(dir), n := d.W.BodyRowCount
@@ -423,7 +436,7 @@ CaseAddBodyWithExistingFile() {
     T.Equal(Fresh(dir).Bodies.Length, n + 1, d.Last)
     T.Contains(CsvStore.ReadText(file), "길게 바뀐 글", "★ 있던 파일을 빈 파일로 덮었습니다")
 }
-T.Case("★ 같은 이름의 HTML 이 있으면 쓸지 묻고 덮지 않는다", "MED-05", CaseAddBodyWithExistingFile)
+Case_("★ 같은 이름의 HTML 이 있으면 쓸지 묻고 덮지 않는다", "MED-05", CaseAddBodyWithExistingFile)
 
 CaseDeleteBody() {
     dir := NewDir(), d := Desk(dir), n := d.W.BodyRowCount
@@ -436,7 +449,7 @@ CaseDeleteBody() {
     T.Equal(d.W.BodyRowCount, n)
     T.False(d.W.Draft.IsDirty(), "더했다 지우면 바뀐 것이 없어야 합니다")
 }
-T.Case("본문 삭제: 쓰는 본문은 거절하고, 더했던 것은 되돌린다", "MED-05", CaseDeleteBody)
+Case_("본문 삭제: 쓰는 본문은 거절하고, 더했던 것은 되돌린다", "MED-05", CaseDeleteBody)
 
 ; ------------------------------------------------------------------------------
 ; 5. 통합문서의 상태 (앱에서 고친 뒤)
@@ -463,7 +476,7 @@ CaseWorkbookStateAfterAppEdit() {
     d.W._ApplyMenus()
     T.Equal(ch.WorkbookApplyState(), "edited")
 }
-T.Case("★ 앱에서 고친 뒤 통합문서는 옛 내용이고, 확인하면 풀린다", "MED-06", CaseWorkbookStateAfterAppEdit)
+Case_("★ 앱에서 고친 뒤 통합문서는 옛 내용이고, 확인하면 풀린다", "MED-06", CaseWorkbookStateAfterAppEdit)
 
 ; ------------------------------------------------------------------------------
 ; 6. 표 컨트롤 (키 · 색 · 자리)
@@ -495,7 +508,7 @@ CaseKeys() {
     tbl._OnKey(0x27, 0, 0x100, lv)
     T.Equal(tbl._lastCol, 2)
 }
-T.Case("★ 표의 키: Enter · Esc · Alt+화살표 · Space · Delete · 좌우", "MED-07", CaseKeys)
+Case_("★ 표의 키: Enter · Esc · Alt+화살표 · Space · Delete · 좌우", "MED-07", CaseKeys)
 
 CaseClickUsesThePressedSpot() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -508,7 +521,7 @@ CaseClickUsesThePressedSpot() {
     T.Equal(d.Cell(3, "enabled"), "0", "★ 누른 자리가 아니라 지금 마우스 자리를 봅니다")
     T.Equal(d.Cell(2, "enabled"), "1")
 }
-T.Case("★ 누른 순간의 자리로 칸을 찾는다 (마우스가 이미 떠났어도)", "MED-07", CaseClickUsesThePressedSpot)
+Case_("★ 누른 순간의 자리로 칸을 찾는다 (마우스가 이미 떠났어도)", "MED-07", CaseClickUsesThePressedSpot)
 
 CaseMoveByNumberAndSeparator() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -522,7 +535,7 @@ CaseMoveByNumberAndSeparator() {
     T.False(tbl.IsEditing)
     T.Contains(d.W.MenuNoteText, "구분선", "왜 안 열리는지 말하지 않습니다")
 }
-T.Case("순서 번호로 옮기고, 구분선 칸은 열리지 않는 까닭을 말한다", "MED-07", CaseMoveByNumberAndSeparator)
+Case_("순서 번호로 옮기고, 구분선 칸은 열리지 않는 까닭을 말한다", "MED-07", CaseMoveByNumberAndSeparator)
 
 CaseCellColors() {
     row(over) {
@@ -543,7 +556,7 @@ CaseCellColors() {
     T.Equal(paper(row((o) => o.Used[5] := false), 5), MenuTable.UnusedPaper)
     T.Equal(MenuTable.CellColor(row((o) => o.GrayLevel1 := true), 2).Ink, MenuTable.RepeatInk)
 }
-T.Case("★ 칸 색: 틀림 > 고침 > 고른 줄 > 나머지", "MED-07", CaseCellColors)
+Case_("★ 칸 색: 틀림 > 고침 > 고른 줄 > 나머지", "MED-07", CaseCellColors)
 
 CaseNothingStickOut() {
     for code in ["ko", "en", "pl"] {
@@ -559,7 +572,7 @@ CaseNothingStickOut() {
         }
     }
 }
-T.Case("어떤 컨트롤도 탭 오른쪽 밖으로 나가지 않는다", "MED-07", CaseNothingStickOut)
+Case_("어떤 컨트롤도 탭 오른쪽 밖으로 나가지 않는다", "MED-07", CaseNothingStickOut)
 
 CaseDestroyDetachesKeys() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -570,7 +583,7 @@ CaseDestroyDetachesKeys() {
     T.True(d.W.ConfirmDiscard(), "닫힌 창이 버릴지 묻습니다")
     T.Equal(d.Asked.Length, 0)
 }
-T.Case("★ 창을 닫으면 키 수신자를 뗀다", "MED-07", CaseDestroyDetachesKeys)
+Case_("★ 창을 닫으면 키 수신자를 뗀다", "MED-07", CaseDestroyDetachesKeys)
 
 CaseGroupsThatNeedAddresses() {
     dir := NewDir(), d := Desk(dir)
@@ -581,7 +594,7 @@ CaseGroupsThatNeedAddresses() {
     T.Equal(d.W.GroupRowCount, n + 1, "메뉴에 새로 적은 그룹이 그룹 탭에 없습니다: " . d.Last)
     T.Contains(d.W._groupNote.Value, "1개")
 }
-T.Case("메뉴에 새로 적은 그룹은 그룹 탭에 (주소 필요) 로 보인다", "MED-08", CaseGroupsThatNeedAddresses)
+Case_("메뉴에 새로 적은 그룹은 그룹 탭에 (주소 필요) 로 보인다", "MED-08", CaseGroupsThatNeedAddresses)
 
 ; ------------------------------------------------------------------------------
 ; 7. 네온 검수에서 나온 경계
@@ -607,7 +620,7 @@ CaseDeclinedBodyThatMenusAlreadyName() {
     T.Equal(d.W.Draft.Bodies().Length, n, "★★ 쓰지 않겠다고 한 본문이 사본에 숨어 남았습니다")
     T.False(d.W.Draft.IsDirty())
 }
-T.Case("★ 메뉴가 이미 가리키는 ID 여도 [아니요] 면 본문을 더하지 않는다", "MED-09", CaseDeclinedBodyThatMenusAlreadyName)
+Case_("★ 메뉴가 이미 가리키는 ID 여도 [아니요] 면 본문을 더하지 않는다", "MED-09", CaseDeclinedBodyThatMenusAlreadyName)
 
 CaseRowsOnUnregisteredLevel() {
     dir := DirWith("menus_current.tsv", (t) => RTrim(t, "`r`n") . "`r`n99`t남은 것`t옛 줄`teRole1`t`t`t`tBODY1`tforward`t`t1`t`r`n")
@@ -626,7 +639,7 @@ CaseRowsOnUnregisteredLevel() {
     e.W._DeleteLevel(), e.W._RenameLevel1()
     T.False(e.W.Draft.IsDirty())
 }
-T.Case("★ 등록되지 않은 누름 횟수 · 누름 횟수가 없는 설정에서 멈추지 않는다", "MED-09", CaseRowsOnUnregisteredLevel)
+Case_("★ 등록되지 않은 누름 횟수 · 누름 횟수가 없는 설정에서 멈추지 않는다", "MED-09", CaseRowsOnUnregisteredLevel)
 
 CaseBodyUsesFollowTheDraft() {
     d := Desk(NewDir())
@@ -640,7 +653,7 @@ CaseBodyUsesFollowTheDraft() {
     d.W._GoToTab(SettingsWindow.TabBodies)
     T.Equal(uses(), was - 1, "★ 본문 탭의 쓰임이 편집한 메뉴를 따라오지 않습니다")
 }
-T.Case("본문 탭의 쓰임은 편집 사본을 따라온다", "MED-09", CaseBodyUsesFollowTheDraft)
+Case_("본문 탭의 쓰임은 편집 사본을 따라온다", "MED-09", CaseBodyUsesFollowTheDraft)
 
 CaseSameNumberTwice() {
     dir := DirWith("menuLevel_current.tsv", (t) => RegExReplace(t, "`n", "`n1`t옛 이름`t0`r`n", , 1))
@@ -649,7 +662,7 @@ CaseSameNumberTwice() {
     d.W._RenameLevel()
     T.Contains(d.W._ddLevel.Text, "새 이름", "★ 바꾼 이름이 아니라 꺼진 줄의 이름을 보입니다")
 }
-T.Case("같은 번호가 둘이면 켜진 줄의 이름을 보인다", "MED-09", CaseSameNumberTwice)
+Case_("같은 번호가 둘이면 켜진 줄의 이름을 보인다", "MED-09", CaseSameNumberTwice)
 
 CaseButtonsGoOffAgain() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -661,7 +674,7 @@ CaseButtonsGoOffAgain() {
     T.False(d.W._btnApply.Enabled, "★ 거절한 글인데 [적용] 이 켜진 채입니다")
     T.NotEqual(d.W.MenuNoteText, "", "왜 거절했는지 지워졌습니다")
 }
-T.Case("바꾸지 않고 닫은 칸은 [적용] 을 켜 두지 않는다", "MED-09", CaseButtonsGoOffAgain)
+Case_("바꾸지 않고 닫은 칸은 [적용] 을 켜 두지 않는다", "MED-09", CaseButtonsGoOffAgain)
 
 CaseListCellsAndTab() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -694,7 +707,7 @@ CaseListCellsAndTab() {
     e.W.Table.BeginEdit(1, run), e.W.Table.CommitEdit()
     T.Equal(e.Cell(1, "run"), "BODYX", "★ 열어 보기만 했는데 본문이 바뀌었습니다")
 }
-T.Case("★ 고르기 칸과 Tab", "MED-09", CaseListCellsAndTab)
+Case_("★ 고르기 칸과 Tab", "MED-09", CaseListCellsAndTab)
 
 CaseLetGoStandsOnlyUntilTheNextEdit() {
     d := Desk(NewDir())
@@ -705,7 +718,7 @@ CaseLetGoStandsOnlyUntilTheNextEdit() {
     d.W.Table.BeginEdit(1, 3)
     T.False(d.W.LetGoStands, "★ 고치는 중인 칸이 다시 읽기로 사라집니다")
 }
-T.Case("★ 버려도 된다는 답은 그 뒤에 고친 것에는 쓰이지 않는다", "MED-09", CaseLetGoStandsOnlyUntilTheNextEdit)
+Case_("★ 버려도 된다는 답은 그 뒤에 고친 것에는 쓰이지 않는다", "MED-09", CaseLetGoStandsOnlyUntilTheNextEdit)
 
 CaseKeepingEditsSurvivesQueuedReload() {
     d := Desk(NewDir())
@@ -715,7 +728,7 @@ CaseKeepingEditsSurvivesQueuedReload() {
     T.True(d.W.IsOpen)
     T.Equal(d.Cell(1, "level2"), "지킨 편집", "★ 지키겠다고 했는데 다시 그리며 버렸습니다")
 }
-T.Case("★ 닫기에서 [아니요] 로 지킨 편집은 미뤄 둔 다시 그리기에도 남는다", "MED-09", CaseKeepingEditsSurvivesQueuedReload)
+Case_("★ 닫기에서 [아니요] 로 지킨 편집은 미뤄 둔 다시 그리기에도 남는다", "MED-09", CaseKeepingEditsSurvivesQueuedReload)
 
 CaseLanguageRestartAsksOnce() {
     for leaving in [false, true] {
@@ -736,18 +749,20 @@ CaseLanguageRestartAsksOnce() {
             d.W._SaveSettings()
         n := 0
         for text in d.Asked
-            n += InStr(text, "적용하지 않은 메뉴 편집") ? 1 : 0
+            n += InStr(text, "적용하지 않은 편집") ? 1 : 0
         T.Equal(n, 1, "★ 메뉴 편집이 사라진다는 말을 " . n . "번 했습니다 (닫기 " . leaving . ")")
         T.Equal(restarts, 1)
     }
 }
-T.Case("★ 언어를 바꾼 다시 시작은 메뉴 편집이 사라진다는 것을 한 번 말한다", "MED-09", CaseLanguageRestartAsksOnce)
+Case_("★ 언어를 바꾼 다시 시작은 메뉴 편집이 사라진다는 것을 한 번 말한다", "MED-09", CaseLanguageRestartAsksOnce)
 
 CaseNotesFitTheirBoxes() {
     for code in ["ko", "en", "pl"] {
         d := Desk(NewDir(), { Lang: Lang(code) }), ul := Lang(code)
-        for one in [[d.W._groupNote, ul.Tr("settings.grpNeedsCount", 12, ul.Tr("settings.btnEditExcel")), "s9"]
-            , [d.W._menuNote, ul.Tr("settings.menuCounts", 12, 12, 12, 12) . ul.Tr("settings.menuCountsMore", 2, 2), "s9"]] {
+        for one in [[d.W._groupNote, ul.Tr("settings.grpNeedsCount", 12, ul.Tr("settings.btnAddressAdd")), "s9"]
+            , [d.W._menuNote, ul.Tr("settings.menuCounts", 12, 12, 12, 12) . ul.Tr("settings.menuCountsMore", 2, 2) . ul.Tr("settings.menuCountsGroups", 12), "s9"]
+            , [d.W._grpCounts, ul.Tr("settings.grpCounts", 12) . ul.Tr("settings.grpCountsMenus"), "s9"]
+            , [d.W._grpCounts, ul.Tr("settings.grpMenusOnly"), "s9"]] {
             x := 0, y := 0, w := 0, h := 0
             one[1].GetPos(&x, &y, &w, &h)
             g := Gui("-Caption"), g.SetFont(one[3], "Segoe UI")
@@ -768,7 +783,7 @@ CaseNotesFitTheirBoxes() {
         g.Destroy()
     }
 }
-T.Case("메뉴 · 그룹 탭의 안내 줄과 새 열에 세 언어가 들어간다", "MED-09", CaseNotesFitTheirBoxes)
+Case_("메뉴 · 그룹 탭의 안내 줄과 새 열에 세 언어가 들어간다", "MED-09", CaseNotesFitTheirBoxes)
 
 ; ------------------------------------------------------------------------------
 ; 8. 일부러 망가뜨려 보고 빈 곳을 채운 시험
@@ -785,7 +800,7 @@ CaseDraftOlderThanTheRepository() {
     T.Contains(d.Last, "편집을 시작한 뒤에")
     T.Equal(Fresh(dir).Menus[2].Level2, "새 설정", "★★ 옛 사본이 새 설정을 덮었습니다")
 }
-T.Case("★ 저장소보다 오래된 사본은 적용하지 않는다", "MED-10", CaseDraftOlderThanTheRepository)
+Case_("★ 저장소보다 오래된 사본은 적용하지 않는다", "MED-10", CaseDraftOlderThanTheRepository)
 
 CaseChangedAndChangedBack() {
     ; 그 사이 적용이 두 번 있어 파일은 처음과 같아졌다 - 적용 번호로 안다
@@ -800,7 +815,7 @@ CaseChangedAndChangedBack() {
     d.W._ApplyMenus()
     T.Contains(d.Last, "편집을 시작한 뒤에", "그 사이의 적용을 알아보지 못했습니다")
 }
-T.Case("그 사이 바뀌었다 돌아온 것도 적용 번호로 안다", "MED-10", CaseChangedAndChangedBack)
+Case_("그 사이 바뀌었다 돌아온 것도 적용 번호로 안다", "MED-10", CaseChangedAndChangedBack)
 
 CaseBodyFileChangesWhileApproving() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -810,7 +825,7 @@ CaseBodyFileChangesWhileApproving() {
     T.True(Tables(dir) = before, "★ 보여 준 뒤 본문 파일이 없어졌는데 그대로 적용했습니다: " . d.Last)
     T.Equal(d.Cell(1, "level2"), "편집")
 }
-T.Case("★ 확인 창을 보는 사이 본문 파일이 없어지면 적용하지 않는다", "MED-10", CaseBodyFileChangesWhileApproving)
+Case_("★ 확인 창을 보는 사이 본문 파일이 없어지면 적용하지 않는다", "MED-10", CaseBodyFileChangesWhileApproving)
 
 CaseDiscardDefaultsToNo() {
     dir := NewDir(), seen := []
@@ -826,7 +841,7 @@ CaseDiscardDefaultsToNo() {
     T.Equal(T.Join(seen, " "), "2/2 2/2", "★ 다시 시작을 묻는 창의 Enter 가 편집을 버립니다")
     T.Equal(d.Cell(1, "level2"), "지킬 것")
 }
-T.Case("★ 편집을 버리는 질문은 [아니요] 가 기본이다", "MED-10", CaseDiscardDefaultsToNo)
+Case_("★ 편집을 버리는 질문은 [아니요] 가 기본이다", "MED-10", CaseDiscardDefaultsToNo)
 
 CaseUnreadableRecordBlocksEditing() {
     dir := NewDir(), a := Desk(dir)
@@ -840,7 +855,7 @@ CaseUnreadableRecordBlocksEditing() {
     T.NotEqual(d.Last, "")
     held.Close()
 }
-T.Case("★ 적용 기록을 읽지 못하면 고치기 전에 막고 말한다", "MED-10", CaseUnreadableRecordBlocksEditing)
+Case_("★ 적용 기록을 읽지 못하면 고치기 전에 막고 말한다", "MED-10", CaseUnreadableRecordBlocksEditing)
 
 CaseLeavingTheCellCommits() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -851,7 +866,7 @@ CaseLeavingTheCellCommits() {
     d.W._ddLevel.Value := 2, d.W._OnLevelPicked()
     T.Equal(d.W.Draft.CellText("1", 1, "level2"), "누름 횟수를 바꿈", "★ 누름 횟수를 바꾸면 고치던 칸이 사라집니다")
 }
-T.Case("★ 탭이나 누름 횟수를 바꾸면 고치던 칸을 확정한다", "MED-10", CaseLeavingTheCellCommits)
+Case_("★ 탭이나 누름 횟수를 바꾸면 고치던 칸을 확정한다", "MED-10", CaseLeavingTheCellCommits)
 
 ; ------------------------------------------------------------------------------
 ; 9. 네온 2라운드
@@ -887,7 +902,7 @@ CaseBodyPutBackAsItWas() {
     T.NotEqual(d.W._lvBody.GetText(row, 6), "적용 전", "★ 적용할 것이 없는데 적용 전이라며 HTML 을 막습니다")
     T.True(Integer(d.W._lvBody.GetText(row, 7)) > 0)
 }
-T.Case("★ 지웠다 똑같이 다시 더한 본문은 바로 고칠 수 있다", "MED-11", CaseBodyPutBackAsItWas)
+Case_("★ 지웠다 똑같이 다시 더한 본문은 바로 고칠 수 있다", "MED-11", CaseBodyPutBackAsItWas)
 
 CaseFileAppearsBeforeApply() {
     dir := DirWithSpareBody()
@@ -903,7 +918,7 @@ CaseFileAppearsBeforeApply() {
     T.False(d.W._btnApply.Enabled, "★ 적용할 것이 없는데 [적용] 이 켜진 채입니다")
     T.Contains(CsvStore.ReadText(dir . "\bodies\body9.html"), "그 사이 생긴 글")
 }
-T.Case("적용 전에 HTML 이 생기면 쓸지 묻고 화면도 맞춘다", "MED-11", CaseFileAppearsBeforeApply)
+Case_("적용 전에 HTML 이 생기면 쓸지 묻고 화면도 맞춘다", "MED-11", CaseFileAppearsBeforeApply)
 
 CaseOnlyTheHtmlIsMissing() {
     ; 표는 그대로이고 잃어버린 HTML 만 다시 만든다 (설계 4.1)
@@ -916,7 +931,7 @@ CaseOnlyTheHtmlIsMissing() {
     T.True(FileExist(dir . "\bodies\body9.html") != "", "★ 잃어버린 HTML 을 만들지 않았습니다: " . d.Last)
     T.False(d.W.Draft.IsDirty())
 }
-T.Case("표가 그대로여도 잃어버린 HTML 을 다시 만든다", "MED-11", CaseOnlyTheHtmlIsMissing)
+Case_("표가 그대로여도 잃어버린 HTML 을 다시 만든다", "MED-11", CaseOnlyTheHtmlIsMissing)
 
 CaseFolderSitsWhereTheBodyGoes() {
     dir := NewDir(), d := Desk(dir), before := Tables(dir)
@@ -928,7 +943,7 @@ CaseFolderSitsWhereTheBodyGoes() {
     T.True(Tables(dir) = before, "★ 본문 파일을 만들 수 없는데 표를 적용했습니다")
     T.True(d.W.Draft.IsDirty(), "편집을 잃었습니다")
 }
-T.Case("★ 본문 자리에 같은 이름의 폴더가 있으면 적용하지 않고 말한다", "MED-11", CaseFolderSitsWhereTheBodyGoes)
+Case_("★ 본문 자리에 같은 이름의 폴더가 있으면 적용하지 않고 말한다", "MED-11", CaseFolderSitsWhereTheBodyGoes)
 
 CaseOrderFollowsTheDraft() {
     d := Desk(NewDir()), tbl := d.W.Table, last := tbl.RowCount
@@ -942,7 +957,7 @@ CaseOrderFollowsTheDraft() {
     T.False(d.W.Draft.IsDirty())
     T.Equal(d.W._editRev, rev, "옮기지 않았는데 사본이 바뀐 것으로 셉니다")
 }
-T.Case("순서 칸은 사본의 규칙대로 옮긴다", "MED-11", CaseOrderFollowsTheDraft)
+Case_("순서 칸은 사본의 규칙대로 옮긴다", "MED-11", CaseOrderFollowsTheDraft)
 
 CaseBlockedReasonIsVisibleOnTheBodyTab() {
     dir := NewDir(), a := Desk(dir)
@@ -954,7 +969,7 @@ CaseBlockedReasonIsVisibleOnTheBodyTab() {
     held.Close()
     T.NotEqual(d.Last, "", "★ 본문 탭에서 눌렀는데 아무 말이 없습니다")
 }
-T.Case("★ 고칠 수 없는 까닭은 본문 탭에서도 보인다", "MED-11", CaseBlockedReasonIsVisibleOnTheBodyTab)
+Case_("★ 고칠 수 없는 까닭은 본문 탭에서도 보인다", "MED-11", CaseBlockedReasonIsVisibleOnTheBodyTab)
 
 CaseStayingKeepsEditsToo() {
     ; 메뉴는 버려도 된다고 했지만 [일반] 탭 물음에서 [취소] 해 창이 남았다
@@ -969,7 +984,7 @@ CaseStayingKeepsEditsToo() {
     T.True(d.W.IsOpen)
     T.Equal(d.Cell(1, "level2"), "남은 편집", "★ 창은 남았는데 편집이 말없이 사라졌습니다")
 }
-T.Case("★ 닫기를 취소해 남은 창은 편집도 남긴다", "MED-11", CaseStayingKeepsEditsToo)
+Case_("★ 닫기를 취소해 남은 창은 편집도 남긴다", "MED-11", CaseStayingKeepsEditsToo)
 
 CaseRepairWindowApplies() {
     ; 복구용 창: 전달 기능이 없다
@@ -978,7 +993,7 @@ CaseRepairWindowApplies() {
     T.Equal(Fresh(dir).Menus[1].Level2, "고침", d.Last)
     T.False(InStr(d.Last, "바로 적용됩니다") > 0, "★ 전달 기능이 없는데 바로 적용된다고 합니다")
 }
-T.Case("전달 기능이 없는 복구 창에서도 적용한다", "MED-11", CaseRepairWindowApplies)
+Case_("전달 기능이 없는 복구 창에서도 적용한다", "MED-11", CaseRepairWindowApplies)
 
 CaseForwardingDidNotTakeIt() {
     dir := NewDir(), d := Desk(dir, { OnApplied: Boom })
@@ -991,7 +1006,7 @@ CaseForwardingDidNotTakeIt() {
     T.True(d.W.ActivationRequired)
     T.False(d.W.Draft.IsDirty())
 }
-T.Case("★ 기록은 됐는데 전달 기능이 받지 못하면 따로 말한다", "MED-11", CaseForwardingDidNotTakeIt)
+Case_("★ 기록은 됐는데 전달 기능이 받지 못하면 따로 말한다", "MED-11", CaseForwardingDidNotTakeIt)
 
 CaseEscapeOnlyLeavesTheCell() {
     d := Desk(NewDir())
@@ -1006,7 +1021,7 @@ CaseEscapeOnlyLeavesTheCell() {
     T.True(d.W.IsOpen, "★ 칸을 고치다 누른 Esc 가 창을 닫습니다"), T.False(d.W.Table.IsEditing)
     T.Equal(d.Asked.Length, 0), T.False(d.W.Draft.IsDirty())
 }
-T.Case("고치는 중의 Esc 는 칸만 취소한다", "MED-11", CaseEscapeOnlyLeavesTheCell)
+Case_("고치는 중의 Esc 는 칸만 취소한다", "MED-11", CaseEscapeOnlyLeavesTheCell)
 
 ; ------------------------------------------------------------------------------
 ; 10. 네온 3라운드와 남은 빈 곳
@@ -1030,7 +1045,7 @@ CaseEveryReasonFits() {
         T.Equal(n, 11)
     }
 }
-T.Case("★ 틀린 칸의 까닭은 세 언어 모두 잘리지 않는다", "MED-12", CaseEveryReasonFits)
+Case_("★ 틀린 칸의 까닭은 세 언어 모두 잘리지 않는다", "MED-12", CaseEveryReasonFits)
 
 CaseReasonTakesTheHintPlace() {
     d := Desk(NewDir())
@@ -1041,7 +1056,7 @@ CaseReasonTakesTheHintPlace() {
     d.W.Table.BeginEdit(3, MenuTableView.ColumnIndex("to_groups")), d.W.Table._ed.Value := "eRole1", d.W.Table.CommitEdit()
     T.Equal(d.W._menuError.Value, "")
 }
-T.Case("틀린 칸이 있을 때만 까닭을 보인다", "MED-12", CaseReasonTakesTheHintPlace)
+Case_("틀린 칸이 있을 때만 까닭을 보인다", "MED-12", CaseReasonTakesTheHintPlace)
 
 CaseTabStopsOnRefusal() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -1050,7 +1065,7 @@ CaseTabStopsOnRefusal() {
     T.False(tbl.IsEditing, "★ 거절됐는데 다음 칸으로 넘어갑니다")
     T.Contains(d.W.MenuNoteText, "구분선", "★ 왜 거절했는지 지워졌습니다")
 }
-T.Case("★ 거절한 글에서 Tab 을 누르면 까닭을 보이고 멈춘다", "MED-12", CaseTabStopsOnRefusal)
+Case_("★ 거절한 글에서 Tab 을 누르면 까닭을 보이고 멈춘다", "MED-12", CaseTabStopsOnRefusal)
 
 CaseBodyWithAnOffTwin() {
     ; 같은 ID 의 꺼진 줄이 있던 본문을 지웠다 다시 더했다 - 꺼진 줄은 함께 지워졌으므로 되돌린 것이 아니다
@@ -1070,7 +1085,7 @@ CaseBodyWithAnOffTwin() {
         T.True(d.W.Draft.IsDirty())
     }
 }
-T.Case("★ 지운 꺼진 쌍둥이 본문은 되살아나지 않는다", "MED-12", CaseBodyWithAnOffTwin)
+Case_("★ 지운 꺼진 쌍둥이 본문은 되살아나지 않는다", "MED-12", CaseBodyWithAnOffTwin)
 
 CaseWrongRowThatCannotBeShown() {
     dir := DirWith("menus_current.tsv", (t) => RTrim(t, "`r`n") . "`r`n0`t남은 것`t옛 줄`teRole1`t`t`t`tBODYX`tforward`t`t1`t`r`n")
@@ -1082,7 +1097,7 @@ CaseWrongRowThatCannotBeShown() {
         T.NotEqual(String(s), "0", "전제: 고를 수 없는 번호입니다")
     T.Equal(d.W.Table.FocusedRow(), 5, "★ 틀린 줄이 아닌 엉뚱한 줄을 가리킵니다")
 }
-T.Case("고를 수 없는 번호의 틀린 줄에서 엉뚱한 줄을 가리키지 않는다", "MED-12", CaseWrongRowThatCannotBeShown)
+Case_("고를 수 없는 번호의 틀린 줄에서 엉뚱한 줄을 가리키지 않는다", "MED-12", CaseWrongRowThatCannotBeShown)
 
 CaseRecipientsMovedWhileApproving() {
     ; ★ 확인 창을 보는 사이 전달 기능이 쓰는 설정이 바뀌었다: 보여 준 "받는 사람이 달라지는 메뉴" 가 더는 맞지 않는다
@@ -1099,7 +1114,7 @@ CaseRecipientsMovedWhileApproving() {
     T.Equal(d.Cell(1, "level2"), "편집", "편집을 잃었습니다")
 }
 PartsOf(ses) => { Levels: ses.Levels, Groups: ses.Groups, Bodies: ses.Bodies, Menus: ses.Menus }
-T.Case("★★ 보여 준 차이가 그 사이 달라지면 적용하지 않는다", "MED-12", CaseRecipientsMovedWhileApproving)
+Case_("★★ 보여 준 차이가 그 사이 달라지면 적용하지 않는다", "MED-12", CaseRecipientsMovedWhileApproving)
 
 CaseRepositoryGroupsWin() {
     ; 전달 기능은 옛 그룹 주소를 쥐고 있다 (얹기만 실패했다). 메뉴 적용이 그것을 파일에 되돌려 쓰면 안 된다
@@ -1111,7 +1126,7 @@ CaseRepositoryGroupsWin() {
     T.Equal(Fresh(dir).Menus[1].Level2, "편집", "전제: 적용했습니다 " . d.Last)
     T.False(InStr(CsvStore.ReadText(path), "@corp.internal") > 0, "★★ 옛 그룹 주소를 되돌려 썼습니다")
 }
-T.Case("★★ 메뉴 적용은 저장소의 그룹 주소를 지킨다", "MED-12", CaseRepositoryGroupsWin)
+Case_("★★ 메뉴 적용은 저장소의 그룹 주소를 지킨다", "MED-12", CaseRepositoryGroupsWin)
 
 ; ------------------------------------------------------------------------------
 ; 11. 네온 4라운드
@@ -1133,7 +1148,7 @@ CaseTwoNewBodiesOneFile() {
     d.Type(1, "level2", "그 뒤의 편집"), d.W._ApplyMenus()
     T.Equal(Fresh(dir).Menus[1].Level2, "그 뒤의 편집", d.Last)
 }
-T.Case("★★ 새 본문 둘이 같은 파일을 가리켜도 적용이 막히지 않는다", "MED-13", CaseTwoNewBodiesOneFile)
+Case_("★★ 새 본문 둘이 같은 파일을 가리켜도 적용이 막히지 않는다", "MED-13", CaseTwoNewBodiesOneFile)
 
 CaseNewBodyOnAPrefixedFile() {
     ; 이미 있는 본문이 bodies\team.html 이라고 적어 두었다 - team.html 과 같은 파일이다
@@ -1145,7 +1160,7 @@ CaseNewBodyOnAPrefixedFile() {
     T.Contains(d.Last, "BODY8", "★ 같은 파일을 쓰는 본문을 더하게 합니다")
     T.Equal(d.W.Draft.Bodies().Length, n)
 }
-T.Case("★ bodies\ 를 붙여 적은 이름도 같은 파일로 본다", "MED-13", CaseNewBodyOnAPrefixedFile)
+Case_("★ bodies\ 를 붙여 적은 이름도 같은 파일로 본다", "MED-13", CaseNewBodyOnAPrefixedFile)
 
 CaseDiscardShowsOneSetting() {
     ; 편집하는 사이 저장소가 새 설정을 읽었다 (다시 그리기는 편집을 지키려고 미뤘다). 편집을 버리면 모든 탭이 새 설정이다
@@ -1159,7 +1174,7 @@ CaseDiscardShowsOneSetting() {
     T.True(PickBody(d, "BODY9") > 0, "★ 메뉴 탭은 새 설정인데 본문 탭은 옛 설정입니다")
     T.False(d.W.Draft.IsDirty())
 }
-T.Case("★ 편집을 버리면 모든 탭이 같은 설정을 보인다", "MED-13", CaseDiscardShowsOneSetting)
+Case_("★ 편집을 버리면 모든 탭이 같은 설정을 보인다", "MED-13", CaseDiscardShowsOneSetting)
 
 CaseLookalikeNumbersStayApart() {
     ; "01" 은 "1" 이 아니다: 남의 줄의 까닭을 보이지 않는다
@@ -1174,7 +1189,7 @@ CaseLookalikeNumbersStayApart() {
     e.W._DeleteLevel()
     T.Contains(e.Last, "하나도 남지", "빈 번호를 말합니다: " . e.Last)
 }
-T.Case("번호는 글자 그대로 견준다", "MED-13", CaseLookalikeNumbersStayApart)
+Case_("번호는 글자 그대로 견준다", "MED-13", CaseLookalikeNumbersStayApart)
 
 CaseClosedTableHearsNoKeys() {
     ; 닫은 창의 표가 앱의 다른 창에서 누른 키를 계속 받으면, 없어진 컨트롤을 만지다 오류 창이 뜬다
@@ -1193,7 +1208,7 @@ CaseClosedTableHearsNoKeys() {
     g.Destroy()
     T.Equal(heard, 0, "★ 닫은 표가 키를 계속 받습니다")
 }
-T.Case("★ 창을 닫으면 표는 키를 더 받지 않는다", "MED-14", CaseClosedTableHearsNoKeys)
+Case_("★ 창을 닫으면 표는 키를 더 받지 않는다", "MED-14", CaseClosedTableHearsNoKeys)
 
 CaseTabChangeItselfCommits() {
     d := Desk(NewDir()), tbl := d.W.Table
@@ -1202,14 +1217,14 @@ CaseTabChangeItselfCommits() {
     T.False(tbl.IsEditing)
     T.Equal(d.Cell(1, "level2"), "확정")
 }
-T.Case("탭이 바뀌었다는 알림만으로도 칸을 확정한다", "MED-14", CaseTabChangeItselfCommits)
+Case_("탭이 바뀌었다는 알림만으로도 칸을 확정한다", "MED-14", CaseTabChangeItselfCommits)
 
 CaseMissingBodyGoesUnderBodies() {
     dir := NewDir(), d := Desk(dir)
     T.Equal(d.W._BodyFullPath("none.html"), dir . "\bodies\none.html")
     T.Equal(d.W._BodyFullPath("bodies\none.html"), dir . "\bodies\none.html", "한 겹 더 넣습니다")
 }
-T.Case("없는 본문 파일의 자리는 bodies 폴더 안이다", "MED-14", CaseMissingBodyGoesUnderBodies)
+Case_("없는 본문 파일의 자리는 bodies 폴더 안이다", "MED-14", CaseMissingBodyGoesUnderBodies)
 
 ; ------------------------------------------------------------------------------
 ; 첫 세팅 (docs/design/menu-editor.md §2.8)
@@ -1233,7 +1248,7 @@ CaseFirstSetupOpensTheAddressCell() {
         T.False(d.W.HasUnappliedEdits(), "★ 열기만 했는데 고친 것으로 봅니다")
     }
 }
-T.Case("★ 첫 세팅은 예시 줄의 주소 칸을 열어 준다", "ME-FS", CaseFirstSetupOpensTheAddressCell)
+Case_("★ 첫 세팅은 예시 줄의 주소 칸을 열어 준다", "ME-FS", CaseFirstSetupOpensTheAddressCell)
 
 ; 실제 시작과 같은 길: 닫힌 창에서 연다. 일하는 중인 창이면 앞으로만 가져온다.
 ClosedWindow(dir) {
@@ -1256,7 +1271,7 @@ CaseFirstSetupFromAClosedWindow() {
     win.Show(false, SettingsWindow.TabGroups)
     T.Equal(win._tab.Value, SettingsWindow.TabGroups)
 }
-T.Case("★ 첫 세팅은 닫힌 창에서 열리고, 일하는 창은 건드리지 않는다", "ME-FS", CaseFirstSetupFromAClosedWindow)
+Case_("★ 첫 세팅은 닫힌 창에서 열리고, 일하는 창은 건드리지 않는다", "ME-FS", CaseFirstSetupFromAClosedWindow)
 
 ; 첫 세팅 문구가 더 급한 말(끝나지 않은 적용)을 가리지 않는다
 CaseFirstSetupStatusYieldsToPending() {
@@ -1271,7 +1286,7 @@ CaseFirstSetupStatusYieldsToPending() {
     }
     win.DeleteProp("_Changes")
 }
-T.Case("★ 첫 세팅 문구는 끝나지 않은 적용을 가리지 않는다", "ME-FS", CaseFirstSetupStatusYieldsToPending)
+Case_("★ 첫 세팅 문구는 끝나지 않은 적용을 가리지 않는다", "ME-FS", CaseFirstSetupStatusYieldsToPending)
 
 ; 만들다 실패한 창은 남지 않는다 - 남으면 업데이트가 "설정 창이 열려 있다" 로 영영 막힌다
 Boom(*) {
@@ -1283,7 +1298,7 @@ CaseHalfBuiltWindowIsGone() {
     T.Throws(() => win.ShowFirstSetup(false), "boom")
     T.False(win.IsOpen, "★ 반쯤 만든 창이 열린 것으로 남았습니다")
 }
-T.Case("★ 만들다 실패한 설정 창은 남지 않는다", "ME-FS", CaseHalfBuiltWindowIsGone)
+Case_("★ 만들다 실패한 설정 창은 남지 않는다", "ME-FS", CaseHalfBuiltWindowIsGone)
 
 ; 파일에는 적었는데 새로 읽지 못했다. 안내대로 [설정 다시 읽기] 를 누르면 "버릴까요?" 를 묻지 않아야 한다.
 CaseSavedButNotLoadedDraftIsNotAsked() {
@@ -1298,7 +1313,7 @@ CaseSavedButNotLoadedDraftIsNotAsked() {
     d.Type(1, "level2", "또 고침")
     T.True(d.W.HasUnappliedEdits(), "★ 그 뒤에 고친 것은 말없이 버립니다")
 }
-T.Case("★ 기록됐지만 얹지 못한 편집은 다시 읽기를 막지 않는다", "ME-FS", CaseSavedButNotLoadedDraftIsNotAsked)
+Case_("★ 기록됐지만 얹지 못한 편집은 다시 읽기를 막지 않는다", "ME-FS", CaseSavedButNotLoadedDraftIsNotAsked)
 
 CaseFirstSetupFinishesWithOneAddress() {
     dir := FirstDir(), d := Desk(dir)
@@ -1319,7 +1334,7 @@ CaseFirstSetupFinishesWithOneAddress() {
     T.Contains(d.Last, "적용했습니다")
     T.False(InStr(d.Last, "Win+Shift+Z") > 0, "★ 적용할 때마다 쓰는 법이 나옵니다")
 }
-T.Case("★ 주소 하나와 확인 한 번으로 첫 세팅이 끝난다", "ME-FS", CaseFirstSetupFinishesWithOneAddress)
+Case_("★ 주소 하나와 확인 한 번으로 첫 세팅이 끝난다", "ME-FS", CaseFirstSetupFinishesWithOneAddress)
 
 CaseFirstSetupLeavesOthersAlone() {
     win := ClosedWindow(NewDir())
@@ -1334,8 +1349,405 @@ CaseFirstSetupLeavesOthersAlone() {
     T.False(InStr(d.Last, "준비됐습니다") > 0, "★ 전달할 수 없는데 준비됐다고 합니다")
     T.True(d.W.NeedsFirstSetup)
 }
-T.Case("★ 쓰던 설정에는 첫 세팅 창을 열지 않는다", "ME-FS", CaseFirstSetupLeavesOthersAlone)
+Case_("★ 쓰던 설정에는 첫 세팅 창을 열지 않는다", "ME-FS", CaseFirstSetupLeavesOthersAlone)
 
-for mw in OpenWindows
-    try mw.Destroy()
+; ------------------------------------------------------------------------------
+; 12. [수신자 그룹] 탭: 그룹의 주소를 앱에서 고친다 (7묶음)
+; ------------------------------------------------------------------------------
+
+; 그룹 탭에서 그 그룹을 고른다 (사람이 목록을 누른 것과 같은 길)
+PickGroupRow(d, gid) {
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.True(d.W._PickGroup(gid), "목록에 그룹이 없습니다: " . gid)
+    d.W._OnGroupPicked()
+    T.Equal(d.W.Members.Seq, gid)
+}
+TypeMember(d, row, name, text) {
+    tbl := d.W.Members
+    T.True(tbl.BeginEdit(row, tbl.ColumnIndex(name)), "주소 칸이 열리지 않았습니다: " . name)
+    tbl._ed.Value := text
+    tbl.CommitEdit()
+}
+MailsOf(parts, gid) {
+    out := []
+    for one in parts.Groups {
+        if (one.GroupId = gid)
+            out.Push(one.Email)
+    }
+    return T.Join(out, " ")
+}
+; 그룹 목록의 한 줄 "인원 쓰임 표시"
+ListRow(d, gid) {
+    loop d.W._lvGroup.GetCount() {
+        if (d.W._lvGroup.GetText(A_Index, 1) = gid)
+            return d.W._lvGroup.GetText(A_Index, 2) . " " . d.W._lvGroup.GetText(A_Index, 3) . " " . d.W._lvGroup.GetText(A_Index, 4)
+    }
+    return ""
+}
+
+CaseChangeOnePerson() {
+    dir := NewDir(), d := Desk(dir), before := Tables(dir)
+    PickGroupRow(d, "eRole2")
+    T.Equal(d.W.Members.RowCount, 1)
+    T.False(d.W._grpBtns.Apply.Enabled, "고친 것이 없는데 [적용] 이 켜져 있습니다")
+    TypeMember(d, 1, "email", "new.approver@corp.internal")
+    T.Equal(Tables(dir), before, "★ [적용] 전에 파일이 바뀌었습니다")
+    T.True(d.W._grpBtns.Apply.Enabled)
+    d.W._GoToTab(SettingsWindow.TabMenus)       ; 안 보이는 탭의 단추는 AHK 가 꺼 둔다 - 탭을 열고 본다
+    T.True(d.W._btnApply.Enabled, "★ 그룹만 고치면 메뉴 탭에서는 적용할 수 없습니다")
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.True(d.W._tabMarks.Has(2)), T.False(d.W._tabMarks.Has(1), "★ 고치지 않은 메뉴 탭에 * 가 붙었습니다")
+    T.Contains(d.W._grpCounts.Value, "그룹 주소 1"), T.Contains(d.W._menuNote.Value, "그룹 주소 1")
+    T.True(d.W._groupLook["eRole2"].Changed), T.False(d.W._groupLook["eRole1"].Changed)
+    d.W._ApplyMenus()
+    T.Equal(d.Asked.Length, 1, "확인은 한 번입니다: " . d.Last)
+    T.Contains(d.Asked[1], "new.approver@corp.internal", "★ 새 받는 사람이 확인 창에 없습니다")
+    T.Contains(d.Asked[1], "approver2@corp.internal", "★ 전에 받던 사람이 확인 창에 없습니다")
+    T.Equal(MailsOf(Fresh(dir), "eRole2"), "new.approver@corp.internal", "★ 기록되지 않았습니다: " . d.Last)
+    T.Equal(d.Applied, 1, "★ 전달 기능에 알리지 않았습니다")
+    T.Equal(d.W.Members.Seq, "eRole2", "적용한 뒤 보던 그룹이 바뀌었습니다")
+    T.False(d.W._tabMarks.Has(2)), T.Equal(d.W._grpCounts.Value, ""), T.False(d.W._grpBtns.Apply.Enabled)
+    ; 이어서 한 번 더
+    TypeMember(d, 1, "person", "새 승인자"), d.W._ApplyMenus()
+    T.Equal(d.W.Members._view[1].Cells[2], "새 승인자"), T.Equal(d.Applied, 2, d.Last)
+}
+Case_("★ 한 사람을 바꿔 [적용] 하면 그 그룹을 쓰는 메뉴가 따라온다", "MED-13", CaseChangeOnePerson)
+
+CaseMenusAndGroupsInOneApply() {
+    dir := NewDir(), d := Desk(dir)
+    d.Type(1, "level2", "메뉴도 고침")
+    PickGroupRow(d, "grpA")
+    TypeMember(d, 2, "email", "other@corp.internal")
+    T.Contains(d.W._grpCounts.Value, "메뉴 편집도 있음")
+    d.W._GoToTab(SettingsWindow.TabMenus)
+    T.Equal(d.Cell(1, "level2"), "메뉴도 고침"), T.Equal(d.W.Draft.Groups.CellText("grpA", 2, "email"), "other@corp.internal", "★ 탭을 바꾸자 편집이 사라졌습니다")
+    d.W._ApplyMenus()
+    T.Equal(d.Asked.Length, 1, "★ 두 번 묻습니다")
+    now := Fresh(dir)
+    T.Equal(now.Menus[1].Level2, "메뉴도 고침"), T.Equal(MailsOf(now, "grpA"), "team.a.lead@corp.internal other@corp.internal")
+    T.Equal(d.Applied, 1)
+}
+Case_("★ 메뉴와 그룹을 한 번의 [적용] 으로 기록한다", "MED-13", CaseMenusAndGroupsInOneApply)
+
+CaseDiscardBringsGroupsBack() {
+    dir := NewDir(), d := Desk(dir), before := Tables(dir)
+    PickGroupRow(d, "grpA")
+    TypeMember(d, 1, "email", "gone@corp.internal")
+    d.Answer := false
+    d.W._DiscardEdits()
+    T.Equal(d.Asked.Length, 1, "★ 묻지 않고 버립니다"), T.Contains(d.Asked[1], "그룹 주소 1")
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 1, "email"), "gone@corp.internal")
+    d.W._OnClose()
+    T.Equal(d.Asked.Length, 2, "★ 그룹 편집이 있는데 묻지 않고 닫습니다"), T.True(d.W.IsOpen)
+    d.Answer := true
+    d.W._DiscardEdits()
+    T.Equal(d.W.Members.Seq, "grpA"), T.Equal(d.W.Members._view[1].Cells[1], "team.a.lead@corp.internal", "★ 화면에 버린 글이 남았습니다")
+    T.False(d.W.Draft.IsDirty()), T.Equal(Tables(dir), before)
+}
+Case_("★ [편집 취소] 와 닫기는 그룹 편집도 묻고 되돌린다", "MED-13", CaseDiscardBringsGroupsBack)
+
+CaseOpenCellCounts() {
+    d := Desk(NewDir())
+    PickGroupRow(d, "grpA")
+    d.W.Members.BeginEdit(1, 1), d.W.Members._ed.Value := "open@corp.internal"
+    T.True(d.W._grpBtns.Apply.Enabled, "★ 고치는 중에 [적용] 이 꺼져 있습니다")
+    T.False(d.W.LetGoStands, "★ 열린 주소 칸을 보지 않습니다")
+    T.True(d.W.HasUnappliedEdits(), "★ 열린 주소 칸을 확정하지 않았습니다")
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 1, "email"), "open@corp.internal")
+    d.W.Members.BeginEdit(2, 1), d.W.Members._ed.Value := "버릴 글"
+    T.True(d.W._OnEscape()), T.True(d.W.IsOpen, "★ 주소 칸의 Esc 가 창을 닫습니다"), T.False(d.W.Members.IsEditing)
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 2, "email"), "team.a.member1@corp.internal")
+    ; 고치던 채로 다른 그룹을 고르면 고치던 그룹에 확정된다
+    d.W.Members.BeginEdit(2, 1), d.W.Members._ed.Value := "kept@corp.internal"
+    d.W._PickGroup("grpB"), d.W._OnGroupPicked()
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 2, "email"), "kept@corp.internal", "★ 다른 그룹을 고르자 고치던 글이 사라졌습니다")
+    T.Equal(d.W.Draft.Groups.CellText("grpB", 1, "email"), "team.b.lead@corp.internal", "★★ 고치던 글이 다른 그룹에 들어갔습니다")
+    T.Equal(d.W.Members.Seq, "grpB")
+    ; 탭을 바꿔도 확정된다
+    d.W.Members.BeginEdit(1, 2), d.W.Members._ed.Value := "탭을 바꿈"
+    d.W._GoToTab(SettingsWindow.TabMenus)
+    T.Equal(d.W.Draft.Groups.CellText("grpB", 1, "person"), "탭을 바꿈")
+}
+Case_("★ 열린 주소 칸: 확정 · Esc · 다른 그룹 · 다른 탭", "MED-13", CaseOpenCellCounts)
+
+CaseWaitingGroupBecomesReal() {
+    dir := NewDir(), d := Desk(dir)
+    d.Type(1, "to_groups", "eRole1;NewTeam"), d.W._ApplyMenus()
+    ; 새로 연 창의 그룹 탭은 주소가 필요한 그룹을 바로 보인다
+    d := Desk(dir)
+    T.Equal(d.W.Members.Seq, "NewTeam", "★ 막힌 그룹을 사람이 찾아야 합니다")
+    T.Contains(d.W._groupNote.Value, "주소 추가"), T.Equal(d.W.Members.RowCount, 0)
+    T.Equal(ListRow(d, "newteam"), "0 1 (주소 필요)")
+    d.W.Members.AddRow()
+    T.True(d.W.Members.IsEditing, "★ 새 줄의 주소 칸이 열리지 않았습니다")
+    d.W.Members._ed.Value := "first@corp.internal", d.W.Members.CommitEdit()
+    T.Equal(ListRow(d, "NewTeam"), "1 1 "), T.Equal(d.W._groupNote.Value, "", "★ 주소를 넣었는데 아직 필요하다고 합니다")
+    d.W._ApplyMenus()
+    T.Equal(MailsOf(Fresh(dir), "NewTeam"), "first@corp.internal", d.Last)
+    T.Contains(d.Asked[1], "이제 전달됩니다", "풀린 메뉴를 알리지 않습니다")
+}
+Case_("★ 주소가 필요한 그룹을 골라 주소를 넣으면 풀린다", "MED-14", CaseWaitingGroupBecomesReal)
+
+CaseMenuTypedGroupShowsAtOnce() {
+    d := Desk(NewDir())
+    d.Type(1, "to_groups", "eRole1;Fresh_1")
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.Equal(ListRow(d, "Fresh_1"), "0 1 (주소 필요)", "★ 메뉴에 적은 그룹이 적용해야만 보입니다")
+    d.Type(1, "to_groups", "eRole1")
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.Equal(ListRow(d, "Fresh_1"), ""), T.NotEqual(d.W.Members.Seq, "Fresh_1", "★ 없어진 그룹의 주소 표가 남았습니다")
+    T.Equal(d.W.Members.Seq, d.W._SelectedGroupId())
+}
+Case_("메뉴에 적은 그룹은 적용하기 전에도 그룹 탭에 나온다", "MED-14", CaseMenuTypedGroupShowsAtOnce)
+
+CaseAddGroupFromTheTab() {
+    dir := NewDir(), d := Desk(dir)
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    d.Texts := ["Team_New"]
+    d.W._AddGroup()
+    T.Equal(d.W.Members.Seq, "Team_New"), T.Equal(d.W._SelectedGroupId(), "Team_New")
+    T.True(d.W.Members.IsEditing, "★ 이름을 적은 뒤 주소 칸이 열리지 않았습니다")
+    d.W._ApplyMenus()                                    ; 주소 없이 적용
+    T.Equal(d.Asked.Length, 0), T.Contains(d.Last, "이메일 주소를 적으세요")
+    TypeMember(d, 1, "email", "n1@corp.internal")
+    d.W._ApplyMenus()
+    T.Equal(MailsOf(Fresh(dir), "Team_New"), "n1@corp.internal", d.Last)
+    n := d.W.GroupRowCount, notes := d.Notes.Length
+    for bad in ["team_new", "a;b", ""] {
+        d.Texts := [bad], d.W._AddGroup()
+        T.Equal(d.Notes.Length, ++notes, "까닭을 말하지 않았습니다: " . bad)
+    }
+    d.Texts := "", d.W._AddGroup()                       ; 창을 취소
+    T.Equal(d.W.GroupRowCount, n), T.Equal(d.Notes.Length, notes), T.False(d.W.Members.IsEditing)
+}
+Case_("★ [그룹 추가]: 이름을 묻고 첫 주소 칸을 연다", "MED-14", CaseAddGroupFromTheTab)
+
+CaseWrongAddressBlocks() {
+    dir := NewDir(), d := Desk(dir), before := Tables(dir)
+    PickGroupRow(d, "grpB"), TypeMember(d, 1, "email", "team.b.lead")
+    T.True(d.W._groupLook["grpB"].Wrong, "왼쪽 목록에서 틀린 그룹을 찾을 수 없습니다")
+    T.Contains(d.W._grpError.Value, "주소 모양이 아닙니다"), T.False(d.W._grpHint.Visible)
+    PickGroupRow(d, "grpA")
+    d.W._GoToTab(SettingsWindow.TabMenus)
+    T.Contains(d.W._menuError.Value, "grpB", "★ 메뉴 탭에서는 왜 적용할 수 없는지 알 수 없습니다")
+    d.W._ApplyMenus()
+    T.Equal(d.Asked.Length, 0), T.Equal(Tables(dir), before)
+    T.Contains(d.Last, "1개"), T.Contains(d.Last, "grpB")
+    T.Equal(d.W._tab.Value, SettingsWindow.TabGroups, "★ 틀린 칸이 있는 탭을 열지 않았습니다")
+    T.Equal(d.W.Members.Seq, "grpB", "★ 틀린 그룹을 열지 않았습니다"), T.Equal(d.W.Members.FocusedRow(), 1)
+    ; 양쪽이 다 틀리면 보고 있는 탭의 것부터 짚고, 수는 합쳐서 센다
+    d.W._GoToTab(SettingsWindow.TabMenus)
+    d.Type(2, "to_groups", "kim@corp.internal")
+    PickGroupRow(d, "grpA")
+    d.W._ApplyMenus()
+    T.Contains(d.Last, "grpB"), T.Contains(d.Last, "2번 줄")
+    T.Equal(d.W._tab.Value, SettingsWindow.TabGroups)
+    d.W._GoToTab(SettingsWindow.TabMenus), d.W._ApplyMenus()
+    T.Equal(d.W._tab.Value, SettingsWindow.TabMenus, "★ 보고 있는 탭에 틀린 칸이 있는데 다른 탭으로 갑니다")
+}
+Case_("★ 틀린 주소는 [적용] 을 막고 그 칸을 짚는다", "MED-14", CaseWrongAddressBlocks)
+
+CaseLosingEveryAddress() {
+    dir := NewDir(), d := Desk(dir), before := Tables(dir)
+    PickGroupRow(d, "grpX")
+    d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected()
+    T.Contains(ListRow(d, "grpX"), "주소 필요"), T.Equal(d.W.Members.Seq, "grpX")
+    d.W._ApplyMenus()
+    T.Equal(d.Asked.Length, 0, "★ 메뉴가 쓰는 그룹의 주소를 다 지웠는데 적용하려 합니다")
+    T.Contains(d.Last, "grpX"), T.Contains(d.Last, "9줄"), T.Equal(Tables(dir), before)
+    T.True(d.W.Draft.IsDirty(), "편집하던 것이 사라졌습니다")
+    ; 모두 꺼도 같다
+    d.W._DiscardEdits()
+    PickGroupRow(d, "grpX"), d.W.Members.ToggleRow(1), d.W._ApplyMenus()
+    T.Contains(d.Last, "9줄", "★ 주소를 모두 꺼도 전달이 막힙니다")
+    ; 쓰는 메뉴가 없으면 지울 수 있다. 목록에서도 없어진다
+    d.W._DiscardEdits()
+    for seq in d.W._seqList {
+        for i, mrow in d.W.Draft.RowsOf(seq)
+            d.W.Draft.CellSpec(seq, i, "cc_groups").Editable ? d.W.Draft.SetCell(seq, i, "cc_groups", StrReplace(mrow.CcGroups, "grpX", "grpA")) : 0
+    }
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    PickGroupRow(d, "grpX")
+    d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected()
+    T.Equal(ListRow(d, "grpX"), ""), T.NotEqual(d.W.Members.Seq, "grpX")
+    asked := d.Asked.Length
+    d.W._ApplyMenus()
+    T.Equal(d.Asked.Length, asked + 1, d.Last), T.Equal(MailsOf(Fresh(dir), "grpX"), "")
+}
+Case_("★ 메뉴가 쓰는 그룹의 주소를 모두 없애면 적용하지 않는다", "MED-14", CaseLosingEveryAddress)
+
+CaseListKeepsItsPlace() {
+    d := Desk(NewDir())
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    d.W._lvGroup.ModifyCol(1, "SortDesc")
+    first := d.W._lvGroup.GetText(1, 1)
+    PickGroupRow(d, "grpA")
+    TypeMember(d, 1, "person", "이름만")
+    T.Equal(d.W._lvGroup.GetText(1, 1), first, "★ 칸 하나를 고치자 정렬이 풀립니다")
+    T.Equal(d.W._SelectedGroupId(), "grpA"), T.Equal(d.W.Members.Seq, "grpA")
+    d.W.Members.ToggleRow(2)
+    T.Equal(ListRow(d, "grpA"), "1/2 33 ", "끈 주소가 인원에 나타나지 않습니다")
+}
+Case_("★ 고쳐도 그룹 목록의 순서와 고른 줄이 그대로다", "MED-14", CaseListKeepsItsPlace)
+
+CaseMembersKeys() {
+    d := Desk(NewDir())
+    PickGroupRow(d, "grpA")
+    tbl := d.W.Members, lv := tbl.Control.Hwnd
+    tbl.FocusCell(1, 4)
+    T.Equal(tbl._OnKey(0x0D, 0, 0x100, lv), 0)
+    T.Equal(tbl._editing.Name, "email", "★ 사용 칸의 Enter 는 주소 칸을 엽니다")
+    tbl._EditNext(1)
+    T.Equal(tbl._editing.Name, "person"), tbl._EditNext(1), tbl._EditNext(1)
+    T.Equal(tbl._editing.Row . tbl._editing.Name, "2email", "Tab 이 사용 칸에 멈춥니다")
+    tbl.CancelEdit()
+    tbl._OnKey(0x28, 0, 0x104, lv)
+    T.False(d.W.Draft.IsDirty(), "★ Alt+↓ 가 주소를 옮겼습니다")
+    T.Equal(d.W.Table._OnKey(0x0D, 0, 0x100, lv), "", "★ 메뉴 표가 주소 표의 키를 가로챕니다")
+    tbl._OnKey(0x20, 0, 0x100, lv)
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 2, "enabled"), "0")
+    d.W.Destroy()
+    T.Equal(tbl._keys, "", "★ 닫은 창의 키 수신자가 남았습니다")
+}
+Case_("★ 주소 표의 키", "MED-14", CaseMembersKeys)
+
+CaseStaleGroupsAreNotPutBack() {
+    ; 다른 창이 그룹을 고쳐 적용했다 - 낡은 사본의 메뉴 적용이 옛 그룹으로 되돌리면 안 된다
+    dir := NewDir(), d := Desk(dir), other := Desk(dir)
+    d.Type(1, "level2", "메뉴만")
+    PickGroupRow(other, "eRole2"), TypeMember(other, 1, "email", "replaced@corp.internal"), other.W._ApplyMenus()
+    d.W._repo.Reload()
+    d.W._ApplyMenus()
+    T.Contains(d.Last, "편집을 시작한 뒤에")
+    T.Equal(MailsOf(Fresh(dir), "eRole2"), "replaced@corp.internal", "★★ 새 받는 사람을 옛 사람으로 되돌렸습니다")
+}
+Case_("★ 낡은 사본이 새 그룹을 되돌리지 않는다", "MED-14", CaseStaleGroupsAreNotPutBack)
+
+CaseMenuTableFollowsGroups() {
+    ; 주소 모양 그룹은 주소가 없어지면 메뉴 칸이 틀린다 - 메뉴 탭으로 돌아오면 빨갛게 보여야 한다
+    dir := NewDir()
+    for name in ["emailGroup_current.tsv", "menus_current.tsv"]
+        CsvStore.WriteTextAtomic(dir . "\" . name, StrReplace(CsvStore.ReadText(dir . "\" . name), "grpX", "x@corp.internal"))
+    d := Desk(dir)
+    PickGroupRow(d, "x@corp.internal")
+    d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected()
+    d.W._GoToTab(SettingsWindow.TabMenus)
+    red := 0
+    for one in d.W.Table._view
+        red += (one.Errors[MenuTableView.ColumnIndex("cc_groups")] != "") ? 1 : 0
+    T.Equal(red, 3, "★ 메뉴 표가 옛 그룹으로 칠해져 있습니다")
+}
+Case_("★ 그룹을 고치고 메뉴 탭으로 돌아오면 빨간 칸이 맞다", "MED-14", CaseMenuTableFollowsGroups)
+
+CaseLostGroupIsJudgedAgainstTheDraftsBase() {
+    ; 기록은 됐는데 전달 기능이 새로 읽지 못해 둘이 다르다. 견주는 쪽은 사본을 만든 저장소의 것이다
+    dir := NewDir(), path := dir . "\emailGroup_current.tsv"
+    full := PartsOf(Fresh(dir))
+    CsvStore.WriteTextAtomic(path, StrReplace(CsvStore.ReadText(path), "grpX`t", "grpOther`t"))
+    d := Desk(dir, { Running: () => full })
+    d.Type(1, "level2", "상관없는 편집"), d.W._ApplyMenus()
+    T.Equal(Fresh(dir).Menus[1].Level2, "상관없는 편집", "★ 이 편집이 지우지 않은 그룹 때문에 거절합니다: " . d.Last)
+    ; 반대쪽: 전달 기능은 주소 없는 옛 설정, 저장소에는 주소가 있다
+    dir := NewDir(), bare := PartsOf(Fresh(dir)), kept := []
+    for one in bare.Groups {
+        if (one.GroupId != "grpX")
+            kept.Push(one)
+    }
+    bare.Groups := kept
+    d := Desk(dir, { Running: () => bare })
+    PickGroupRow(d, "grpX"), d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected(), d.W._ApplyMenus()
+    T.Contains(d.Last, "9줄", "★ 이 편집이 지운 주소를 놓쳤습니다")
+    T.Equal(d.Asked.Length, 0)
+}
+Case_("★ 주소가 사라졌는지는 편집을 시작한 설정과 견준다", "MED-14", CaseLostGroupIsJudgedAgainstTheDraftsBase)
+
+CaseNoGroupsAtAll() {
+    dir := NewDir(), path := dir . "\emailGroup_current.tsv"
+    text := CsvStore.ReadText(path)
+    CsvStore.WriteTextAtomic(path, SubStr(text, 1, InStr(text, "`n")))
+    menus := dir . "\menus_current.tsv", text := CsvStore.ReadText(menus)
+    CsvStore.WriteTextAtomic(menus, SubStr(text, 1, InStr(text, "`n")) . "1`tA`ta1`t`tkim@corp.internal`t`t`tNONE`tforward`t`t1`t`n")
+    d := Desk(dir)
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.Equal(d.W._lvGroup.GetCount(), 0), T.False(d.W._grpBtns.Address.Enabled), T.True(d.W._grpBtns.Group.Enabled)
+    d.W.Members.AddRow(), d.W.Members.DeleteSelected(), d.W.Members.BeginEdit(1, 1)
+    T.False(d.W.Draft.IsDirty())
+    d.Texts := ["First"], d.W._AddGroup()
+    T.True(d.W.Members.IsEditing), T.True(d.W._grpBtns.Address.Enabled)
+    d.W.Members._ed.Value := "a@corp.internal", d.W._ApplyMenus()
+    T.Equal(MailsOf(Fresh(dir), "First"), "a@corp.internal", d.Last)
+    d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected()
+    T.Equal(d.W._lvGroup.GetCount(), 0), T.Equal(d.W.Members.RowCount, 0), T.False(d.W._grpBtns.Address.Enabled)
+    d.W._ApplyMenus()
+    T.Equal(Fresh(dir).Groups.Length, 0, d.Last)
+}
+Case_("그룹이 하나도 없는 설정: 첫 그룹을 만들고 다시 지운다", "MED-14", CaseNoGroupsAtAll)
+
+CaseGroupsCannotBeEditedWithoutABase() {
+    ; 마지막 적용 기록을 읽을 수 없으면 사본을 적용할 수 없다 - 주소 칸도 열지 않고 까닭을 그 탭에서 말한다
+    d := Desk(NewDir())
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    d.W._draftBlock := "기록을 읽지 못했습니다"
+    T.False(d.W.Members.BeginEdit(1, 1), "★ 적용할 수 없는 사본을 고치게 합니다")
+    T.Contains(d.W._grpError.Value, "기록을 읽지 못했습니다")
+    n := d.W.GroupRowCount, d.Texts := ["Nope"], d.W._AddGroup()
+    T.Equal(d.W.GroupRowCount, n), T.False(d.W.Draft.IsDirty())
+}
+Case_("적용할 수 없는 사본은 그룹 탭에서도 고치지 못한다", "MED-14", CaseGroupsCannotBeEditedWithoutABase)
+
+CaseGroupEditsAlsoAskFirst() {
+    d := Desk(NewDir(), { Workbook: RefusingWorkbook() })
+    PickGroupRow(d, "grpA"), TypeMember(d, 1, "email", "keep@corp.internal")
+    d.Answer := false
+    d.W._ImportFromExcel(), T.Equal(d.Asked.Length, 1, "★ 읽어오기가 그룹 편집을 묻지 않고 버립니다")
+    d.W._RestoreSnapshot(), T.Equal(d.Asked.Length, 2, "★ 되돌리기가 그룹 편집을 묻지 않고 버립니다")
+    T.False(d.W.ConfirmDiscard()), T.Equal(d.Asked.Length, 3, "★ 트레이 다시 읽기 · 종료가 묻지 않습니다")
+    T.Equal(d.W.Draft.Groups.CellText("grpA", 1, "email"), "keep@corp.internal")
+}
+Case_("★ 그룹 편집만 있어도 사라지기 전에 묻는다", "MED-14", CaseGroupEditsAlsoAskFirst)
+
+CaseMixedSpelling() {
+    ; 한 그룹의 줄이 떨어져 있고 철자도 다르다. 첫 줄을 지우면 남은 줄의 철자가 이름이 된다
+    dir := NewDir(), path := dir . "\emailGroup_current.tsv"
+    CsvStore.WriteTextAtomic(path, RTrim(CsvStore.ReadText(path), "`r`n") . "`nGRPB`tsecond@corp.internal`t`t`t1`n")
+    d := Desk(dir)
+    PickGroupRow(d, "grpB")
+    T.Equal(d.W.Members.RowCount, 2)
+    d.W.Members.FocusCell(1, 1), d.W.Members.DeleteSelected()
+    T.Equal(d.W.Members.RowCount, 1, "★ 철자가 바뀌자 주소 표가 비었습니다"), T.Equal(d.W.Members._view[1].Cells[1], "second@corp.internal")
+    TypeMember(d, 1, "email", "third@corp.internal"), d.W._ApplyMenus()
+    T.Equal(MailsOf(Fresh(dir), "grpB"), "third@corp.internal", d.Last)
+}
+Case_("철자가 섞인 그룹도 한 그룹으로 고친다", "MED-14", CaseMixedSpelling)
+
+CaseMenuOnlyNote() {
+    d := Desk(NewDir())
+    d.Type(1, "level2", "메뉴만")
+    d.W._GoToTab(SettingsWindow.TabGroups)
+    T.Contains(d.W._grpCounts.Value, "메뉴 편집이 있음"), T.False(InStr(d.W._grpCounts.Value, "0") > 0, "고치지 않은 그룹을 0 건이라고 셉니다")
+}
+Case_("메뉴만 고쳤으면 그룹 탭은 그것만 말한다", "MED-14", CaseMenuOnlyNote)
+
+CaseGroupColors() {
+    ; 목록의 색을 실제 알림 모양으로 물어본다
+    d := Desk(NewDir())
+    PickGroupRow(d, "grpA"), TypeMember(d, 1, "person", "이름만")
+    PickGroupRow(d, "grpB"), TypeMember(d, 1, "email", "x")
+    color(gid) {
+        lp := Buffer(200, 0)
+        NumPut("UInt", ListDraw.ItemPrePaint, lp, 3 * A_PtrSize)
+        loop d.W._lvGroup.GetCount() {
+            if (d.W._lvGroup.GetText(A_Index, 1) = gid)
+                NumPut("UPtr", A_Index - 1, lp, 5 * A_PtrSize + 16)
+        }
+        d.W._OnDrawGroup(d.W._lvGroup, lp.Ptr)
+        return NumGet(lp, 8 * A_PtrSize + 20, "UInt")
+    }
+    late := Buffer(200, 0), NumPut("UInt", ListDraw.ItemPrePaint, late, 3 * A_PtrSize)
+    NumPut("UPtr", 9999, late, 5 * A_PtrSize + 16)
+    T.Equal(d.W._OnDrawGroup(d.W._lvGroup, late.Ptr), 0, "없는 줄의 늦은 알림에 던지거나 칠합니다")
+    T.Equal(color("grpA"), MenuTable.EditedPaper), T.Equal(color("grpB"), MenuTable.WrongPaper), T.Equal(color("grpC"), 0)
+}
+Case_("바뀐 그룹은 노랑, 틀린 그룹은 빨강", "MED-14", CaseGroupColors)
+
 ExitApp T.Summary()

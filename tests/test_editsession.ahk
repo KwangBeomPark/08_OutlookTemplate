@@ -52,63 +52,6 @@ T.Case("단계 번호는 번호 순서로 돌려준다", "EDIT-11", (*) => (
     T.Equal(ses.LevelIndexBySeq("99"), 0)
 ))
 
-T.Case("그룹 목록은 처음 나온 순서이고 구성원 위치를 준다", "EDIT-13", (*) => (
-    ses := NewSession(),
-    ids := ses.GroupIdList(),
-    T.True(ids.Length > 0),
-    members := ses.GroupMembers("EmailTo1"),
-    T.Equal(members.Length, 1, "표준 자료에서 EmailTo1 은 한 명이다"),
-    T.Equal(ses.Groups[members[1].Index].GroupId, "EmailTo1"),
-    T.Equal(ses.GroupMembers("emailto1").Length, 1, "대소문자를 구분하지 않는다"),
-    T.Equal(ses.GroupMembers("없는그룹").Length, 0)
-))
-
-T.Case("그룹이 쓰이는 곳을 열 이름과 함께 알려준다", "EDIT-15", (*) => (
-    ses := NewSession(),
-    use := ses.GroupUsage("EmailTo1"),
-    T.True(use.Length > 0, "쓰이는 그룹이어야 이 사례가 의미를 가진다"),
-    T.Equal(use[1].Column, "to_groups"),
-    T.Equal(ses.GroupUsage("아무도안씀").Length, 0)
-))
-
-T.Case("토큰은 통째로 비교한다 (부분 문자열은 쓰는 것이 아니다)", "EDIT-14", (*) => (
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Item("1", "Lookalike", "Only", "EmailTo10")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    before := NewSession().GroupUsage("EmailTo1").Length,
-    T.Equal(ses.GroupUsage("EmailTo1").Length, before, "EmailTo10 을 EmailTo1 로 센다")
-))
-
-; ★ 쓰임은 엔진과 같은 규칙으로 나눠 센다. 전에는 설정 창만 `;` 로 나눠서
-;   `Team_A,Probe_G` 칸의 Probe_G 를 못 셌다 (엔진은 그 칸으로 메일을 보낸다).
-T.Case("★ 쉼표로 적은 칸의 그룹도 쓰임에 센다", "EDIT-14", (*) => (
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Item("1", "Comma", "Row", "EmailTo1,Probe_G")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    T.Equal(ses.GroupUsage("Probe_G").Length, 1, "쉼표 뒤의 그룹을 못 셉니다"),
-    T.Equal(ses.GroupUsage(" probe_g ").Length, 1, "대소문자 · 공백을 가립니다")
-))
-
-; ★ 쓰임은 메뉴 줄 수다. 한 줄이 받는 사람과 참조에 같은 그룹을 써도 1 이다.
-T.Case("★ 받는 사람과 참조에 다 있어도 한 줄은 1 로 센다", "EDIT-15", (*) => (
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Item("1", "Both", "Row", "Probe_G", "Probe_G")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    use := ses.GroupUsage("Probe_G"),
-    T.Equal(use.Length, 1, "한 줄을 두 번 셌습니다 - 쓰임 2 는 메뉴 두 개로 읽힙니다"),
-    T.ArrayEqual(use[1].Columns, ["to_groups", "cc_groups"]),
-    T.Equal(use[1].Column, "to_groups")
-))
-
-; ★ 구분선(1단 · 2단)의 받는 사람 칸은 아무 데도 쓰이지 않는다 - 쓰임에 세지 않는다
-T.Case("★ 2단 구분선의 받는 사람 칸은 쓰임에 세지 않는다", "EDIT-15", (*) => (
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Item("1", "Request A", "[sep]", "EmailTo1,Probe_G")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    T.True(p.Menus[p.Menus.Length].IsItemSeparator, "시험의 전제: 2단 구분선이어야 합니다"),
-    T.Equal(ses.GroupUsage("Probe_G").Length, 0, "구분선의 칸을 쓰임으로 셉니다")
-))
-
 T.Case("본문이 쓰이는 곳과 위치를 알려준다", "EDIT-19", (*) => (
     ses := NewSession(),
     T.True(ses.BodyUsage("BODY1").Length > 0),

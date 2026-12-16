@@ -23,6 +23,7 @@
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
 #Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\GroupDraft.ahk
 #Include ..\src\domain\MenuDraft.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -126,7 +127,7 @@ T.Case("★ 그 그룹에 주소가 생기거나 누름 횟수가 꺼지면 첫 
 CaseFirstAddressEndToEnd() {
     p := Seed()
     hit := FirstSetup.Target(p)
-    d := MenuDraft(p.Levels, p.Menus, p.Bodies, "", MenuDraft.GroupCounts(p.Groups))
+    d := MenuDraft(p.Levels, p.Menus, p.Bodies, "", p.Groups)
     d.MarkSeedRow(d.EnabledRowId(hit.Seq, hit.Level1, hit.Level2))
     d.SetCell("1", 1, "to_emails", "kim@corp.example")
     made := d.ToParts()

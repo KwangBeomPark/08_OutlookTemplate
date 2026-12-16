@@ -7,6 +7,7 @@
 ;
 ; 하는 일
 ;   - 누름 횟수 · 메뉴 · 본문 표의 깊은 사본을 들고 고친다. 원본(돌고 있는 설정)은 건드리지 않는다
+;   - 그룹 표의 사본(GroupDraft)을 함께 든다 - 메뉴와 그룹이 한 번에 검사되고 한 번에 적용된다
 ;   - 만들 때의 모습과 비교해 무엇이 바뀌었는지 답한다 (노란 칸 · 상태 줄 · 적용할 것이 있는가)
 ;   - 칸마다 틀린 곳을 찾는다 (빨간 칸)
 ; 하지 않는 일
@@ -35,12 +36,12 @@ class MenuDraft {
     _levels := []           ; [ApprovalLevel]
     _items := []            ; 표에 적히는 순서. [{ Id, Row, Start, IsNew }]  Start = 만들 때의 모습
     _bodies := []           ; [BodyTemplate]
-    _groupCounts := Map()   ; 그룹 이름 -> 켜진 주소 수
+    _groups := ""           ; GroupDraft (그룹 표)
     _nextId := 1
     _base := Map()          ; Id -> { Seq, Pos }  (기준에 있던 줄)
     _baseLevels := []       ; 만들 때의 누름 횟수 · 본문 표 (비교용 사본)
     _baseBodies := []
-    _baseText := ""         ; 만들 때의 세 표를 글자 하나로 (_TablesText) - 바뀐 것이 있는가의 기준
+    _baseText := ""         ; 만들 때의 세 표를 글자 하나로 (_TablesText) - 바뀐 것이 있는가의 기준. 그룹 표는 GroupDraft 가 따로 든다
     _bodyPlans := Map()     ; 본문 ID -> 부르는 쪽(L2 · L3)이 맡긴 HTML 파일 결정
     _touched := Map()       ; 사람이 직접 옮긴 줄 Id
     _seedId := 0
@@ -49,14 +50,10 @@ class MenuDraft {
     _movedCache := Map()    ; 누름 횟수 -> Map(Id -> true)
     BaseStamp := ""
 
-    ; groupCounts: MenuDraft.GroupCounts(그룹 표) 의 결과. 사본의 표 · baseStamp 와 **같은 읽기**에서 만든다.
-    __New(inLevels, inMenus, inBodies, baseStamp := "", groupCounts := "") {
+    ; 네 표와 baseStamp 는 **같은 읽기**에서 온 것이어야 한다.
+    __New(inLevels, inMenus, inBodies, baseStamp := "", inGroups := "") {
         this.BaseStamp := (baseStamp is Map) ? baseStamp.Clone() : baseStamp
-        this._groupCounts.CaseSense := "Off"
-        if (groupCounts is Map) {
-            for name, n in groupCounts
-                this._groupCounts[name] := n
-        }
+        this._groups := GroupDraft(inGroups is Array ? inGroups : [])
         this._bodyPlans.CaseSense := "Off"
         for lvl in inLevels {
             this._levels.Push(MenuDraft._CloneRow(lvl))
@@ -75,16 +72,6 @@ class MenuDraft {
             this._base[item.Id] := { Seq: key, Pos: posOf[key] }
         }
         this._baseText := this._TablesText()
-    }
-
-    ; 그룹 표 -> (그룹 이름 -> 켜진 주소 수). 엔진(Catalog)이 그룹을 세는 규칙 그대로다.
-    static GroupCounts(groups) {
-        out := Map()
-        out.CaseSense := "Off"
-        cat := Catalog([], [], groups, [])
-        for gid in cat.GroupIds
-            out[gid] := cat.GroupEmails(gid).Length
-        return out
     }
 
     ; 누름 횟수의 열쇠. 표에는 글자로, 화면에서는 숫자로 온다.
@@ -113,6 +100,42 @@ class MenuDraft {
         out := []
         for bod in this._bodies
             out.Push(MenuDraft._CloneRow(bod))
+        return out
+    }
+
+    Groups => this._groups
+
+    ; 그룹 목록 (왼쪽 표). 그룹 표의 이름들 다음에, 메뉴에만 적힌 이름 가운데 주소가 필요한 것.
+    ;   [{ GroupId, Count, Active, UsedCount, Pending }]
+    ;   UsedCount: 그 이름을 적은 **메뉴 줄 수** - 한 줄이 받는 사람과 참조에 다 써도 1, 구분선은 세지 않고 꺼진 줄은 센다.
+    ;   Pending  : 켜진 주소가 없어서 그 그룹을 쓰는 메뉴가 전달되지 않는다 (Catalog.PendingGroups - 검증 경고와 같은 목록).
+    GroupList() {
+        rows := this._Published()
+        uses := Map(), waiting := Map()
+        uses.CaseSense := "Off", waiting.CaseSense := "Off"
+        for mrow in rows {
+            if mrow.IsSeparator
+                continue
+            inRow := Map()
+            inRow.CaseSense := "Off"
+            for cell in [mrow.ToGroups, mrow.CcGroups] {
+                for one in ModelUtil.SplitTokens(cell)
+                    inRow[one] := true
+            }
+            for name in inRow
+                uses[name] := uses.Get(name, 0) + 1
+        }
+        pending := Catalog([], rows, this._groups.FilledRows(), []).PendingGroups()
+        for one in pending
+            waiting[one.GroupId] := true
+        out := []
+        for name in this._groups.Names()
+            out.Push({ GroupId: name, Count: this._groups.RowCount(name), Active: this._groups.ActiveCount(name)
+                , UsedCount: uses.Get(name, 0), Pending: waiting.Has(name) })
+        for one in pending {
+            if !this._groups.Has(one.GroupId)
+                out.Push({ GroupId: one.GroupId, Count: 0, Active: 0, UsedCount: uses.Get(one.GroupId, 0), Pending: true })
+        }
         return out
     }
 
@@ -798,11 +821,11 @@ class MenuDraft {
     ;   아래 줄이 전부 "옮김" 이 되지 않는다.
     IsMoved(seq, i) => this._MovedIds(MenuDraft.SeqKey(seq)).Has(this._Item(seq, i).Id)
 
-    ; 모든 누름 횟수를 합친 수. Cells 는 옛 줄에서 바뀐 칸, Levels · Bodies 는 더하거나 지우거나 내용이 바뀐 수.
-    ;   적용할 표가 처음과 같으면 모두 0 이다 (똑같은 구분선을 지웠다 다시 넣은 것 등).
+    ; 모든 누름 횟수를 합친 수. Cells 는 옛 줄에서 바뀐 칸, Levels · Bodies · Groups 는 더하거나 지우거나 내용이 바뀐 수
+    ;   (Groups 는 그룹의 주소 줄). 적용할 표가 처음과 같으면 모두 0 이다 (똑같은 구분선을 지웠다 다시 넣은 것 등).
     Changes() {
-        out := { Cells: 0, Added: 0, Removed: 0, Moved: 0, Levels: 0, Bodies: 0 }
-        if !this.IsDirty()
+        out := { Cells: 0, Added: 0, Removed: 0, Moved: 0, Levels: 0, Bodies: 0, Groups: this._groups.ChangedCount() }
+        if !this.MenusDirty()
             return out
         seqs := Map()
         alive := 0
@@ -835,9 +858,12 @@ class MenuDraft {
     }
 
     ; 적용할 것이 있는가 = 적용할 표가 처음과 다르거나, 만들 HTML 파일이 있다. 위의 셈이 아니라 표로 본다.
-    IsDirty() => (this.TablesChanged() || this.FilesToCreate().Length > 0)
+    IsDirty() => (this.MenusDirty() || this._groups.IsChanged())
 
-    ; 적용할 표가 처음 표와 다른가 - 차이 확인 창(TableDiff.Compare)과 같은 답이다.
+    ; 그룹 표를 뺀 나머지(누름 횟수 · 메뉴 · 본문)에 적용할 것이 있는가
+    MenusDirty() => (this.TablesChanged() || this.FilesToCreate().Length > 0)
+
+    ; 누름 횟수 · 메뉴 · 본문 표가 처음 표와 다른가 - 차이 확인 창(TableDiff.Compare)과 같은 답이다. 그룹 표는 Groups.IsChanged().
     TablesChanged() => !MenuDraft._Same(this._TablesText(), this._baseText)
 
     ; 새로 만들기로 한 HTML 이 있는 본문 ID 들. 잃어버린 HTML 을 같은 본문으로 지웠다 다시 더해 만드는 경우처럼
@@ -993,10 +1019,7 @@ class MenuDraft {
             add("to_groups", ul.Tr("dom.drNoTo"))
     }
 
-    _Classify(kind, token) {
-        counts := this._groupCounts
-        return Catalog.ClassifyRecipientToken(kind, token, (name) => (counts.Get(name, 0) > 0))
-    }
+    _Classify(kind, token) => Catalog.ClassifyRecipientToken(kind, token, (name) => (this._groups.ActiveCount(name) > 0))
 
     ; 같은 자리를 먼저 차지한 켜진 줄의 번호 (안내 글에 쓴다)
     _FirstLike(seq, mrow) {
@@ -1009,12 +1032,13 @@ class MenuDraft {
     }
 
     ; --------------------------------------------------------------------------
-    ; 10. 적용할 표 - 읽기와 같은 정규화(RowMapper)를 지난다. { Levels, Menus, Bodies }
-    ;   그룹 표는 부르는 쪽이 저장소의 것을 붙인다 (§3.2). 1단이 빈 줄이 있으면 던진다 - Problems() 를 먼저 본다.
+    ; 10. 적용할 표 - 읽기와 같은 정규화(RowMapper)를 지난다. { Levels, Menus, Groups, Bodies }
+    ;   1단이 빈 줄이나 주소가 빈 줄이 있으면 던진다 - Problems() 와 Groups.Problems() 를 먼저 본다.
     ; --------------------------------------------------------------------------
     ToParts() {
         return { Levels: MenuDraft._Remake(ApprovalLevel, this._levels)
             , Menus: MenuDraft._Remake(MenuRow, this._Published())
+            , Groups: this._groups.ToRows()
             , Bodies: MenuDraft._Remake(BodyTemplate, this._bodies) }
     }
 

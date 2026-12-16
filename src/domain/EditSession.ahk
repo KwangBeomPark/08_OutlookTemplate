@@ -5,9 +5,8 @@
 ; L1 순수 도메인: 설정 네 표를 **읽는** 질의. 파일 · GUI · OS 를 부르지 않는다.
 ;
 ; 1.4.x 까지는 이 클래스가 줄 추가 · 이름 바꾸기 · 되돌리기 같은 고치는 동작도 들고
-; 있었다. 지금은 표를 고치는 곳이 통합문서(엑셀) 하나이고 설정 창은 읽기만 하므로
-; 그 동작들을 모두 걷어냈다. 남은 것은 설정 창이 화면을 그릴 때 묻는 질의다
-; (어느 누름 횟수에 어떤 줄이 있나, 이 그룹 · 본문을 어디서 쓰나 등).
+; 있었다. 지금 고치는 일은 편집 사본(MenuDraft · GroupDraft)이 한다. 남은 것은 돌고 있는 설정을
+; 묻는 질의다 (어느 누름 횟수에 어떤 줄이 있나, 이 본문을 어디서 쓰나 등).
 ;
 ; 계약 (ARCHITECTURE.md §2.1)
 ;   - #Include 하지 않는다. Models.ahk / Catalog.ahk 와 같은 계층이다
@@ -118,52 +117,6 @@ class EditSession {
         return out
     }
 
-    ; 처음 나온 순서대로. 엑셀에서 정렬을 바꿔도 화면이 흔들리지 않는다.
-    GroupIdList() {
-        out := []
-        seen := Map()
-        seen.CaseSense := "Off"
-        for rcpt in this._groups {
-            gid := Trim(rcpt.GroupId)
-            if (gid = "" || seen.Has(gid))
-                continue
-            seen[gid] := true
-            out.Push(gid)
-        }
-        return out
-    }
-
-    GroupMembers(groupId) {
-        want := Trim(groupId)
-        out := []
-        for idx, rcpt in this._groups {
-            if (StrCompare(Trim(rcpt.GroupId), want, false) = 0)
-                out.Push({ Index: idx, Row: rcpt })
-        }
-        return out
-    }
-
-    ; 그룹이 쓰이는 곳. 이름 바꾸기·삭제가 안전한지 판단하는 근거다.
-    ; ★ **메뉴 줄 하나에 하나**다. 한 줄이 받는 사람과 참조에 같은 그룹을 써도 1 로 센다
-    ;   ("쓰임 2" 가 "메뉴 두 개" 로 읽히기 때문이다). 어느 칸인지는 Columns 에 다 있다.
-    GroupUsage(groupId) {
-        want := Trim(groupId)
-        out := []
-        for idx, mrow in this._menus {
-            ; ★ 1단 · 2단 구분선 모두 뺀다 - 구분선의 받는 사람 칸은 아무 데도 쓰이지 않는다 (엔진 검사와 같다)
-            if mrow.IsSeparator
-                continue
-            cols := []
-            if this._HasToken(mrow.ToGroups, want)
-                cols.Push("to_groups")
-            if this._HasToken(mrow.CcGroups, want)
-                cols.Push("cc_groups")
-            if (cols.Length > 0)
-                out.Push({ Index: idx, Row: mrow, Column: cols[1], Columns: cols })
-        }
-        return out
-    }
-
     BodyIndexById(bodyId) {
         want := Trim(bodyId)
         for idx, bod in this._bodies {
@@ -181,16 +134,5 @@ class EditSession {
                 out.Push({ Index: idx, Row: mrow, Column: "body_id" })
         }
         return out
-    }
-
-    _HasToken(cell, token) {
-        want := Trim(token)
-        if (want = "")
-            return false
-        for t in ModelUtil.SplitTokens(cell) {
-            if (StrCompare(t, want, false) = 0)
-                return true
-        }
-        return false
     }
 }

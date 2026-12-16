@@ -37,9 +37,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `Catalog.ahk` the immutable snapshot and `BuildComposeDraft` merge rules,
   `ActionRegistry.ahk` the single Validate/Prepare/Execute registry, plus the action names and
   the rules for which actions use recipients and bodies,
-  `EditSession.ahk` read-only queries over the four tables for the settings screen (which rows
-  sit at a level, where a group or body is used). It changes nothing; the workbook is the only
-  editor,
+  `EditSession.ahk` read-only queries for the settings screen (which rows
+  sit at a level, where a body is used). It changes nothing; `MenuDraft` is the editor,
+  `GroupDraft.ahk` the group table inside that editing copy: addresses, new groups, wrong addresses,
   `MenuDraft.ahk` the editing copy of the menu, level and body tables: cell edits, adding, moving,
   copying and renaming rows, what changed since it was made, and which cells are wrong,
   `MenuTableView.ahk` what each menu-table row shows (texts, unused cells, repeated level 1,
@@ -124,7 +124,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   levels, DEC-10), with no Outlook involved,
   `ListDraw.ahk` the custom-draw offsets the menu table and the preview share,
   `MenuTable.ahk` the editable menu table (paints `MenuTableView`, hands input to `MenuDraft`; keys
-  come from this window's messages, not global hotkeys), `MenuDialogs.ahk` its two small dialogs,
+  come from this window's messages, not global hotkeys), `GroupTable.ahk` the same table
+  with the address columns, `MenuDialogs.ahk` the two small dialogs,
   `SettingsWindow.ahk` the four-tab settings screen — it only renders and dispatches; the
   rules live in `Repository`, `CandidateCheck` and `SettingsPublisher`, so redrawing it changes no behaviour.
   Its settings tab reads labels and bounds from `SettingsStore.Schema` rather than

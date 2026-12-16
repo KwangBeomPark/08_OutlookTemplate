@@ -55,7 +55,8 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `Models.ahk` | 행 타입의 선언적 스키마와 `RowMapper`, 값 객체 (`MenuRow` · `ApprovalLevel` · `RecipientEntry` · `BodyTemplate` · `ComposeDraft` · `ValidationResult`) |
 | `Catalog.ahk` | 불변 스냅샷(활성 항목만). 받는 사람 칸의 항목 판정(`ClassifyRecipientToken`)과 전개, 주소가 필요한 그룹, 검증, `BuildComposeDraft`, 단계 · 그룹 · 본문 조회 |
 | `ActionRegistry.ahk` | 동작 이름 한 곳. 동작마다 `Validate` · `Prepare` · `Execute`, 수신자 · 본문을 쓰는지 규칙 |
-| `EditSession.ahk` | 설정 네 표를 **읽는** 질의만 한다. 고치는 일은 통합문서가 한다 |
+| `EditSession.ahk` | 설정 네 표를 **읽는** 질의만 한다. 고치는 일은 `MenuDraft` 가 한다 |
+| `GroupDraft.ahk` | 편집 사본의 **그룹 표**. `MenuDraft` 가 하나 들고 있다. 주소 칸 고치기, 그룹 · 주소 더하기와 지우기, 틀린 주소. [수신자 그룹] 탭이 쓴다 |
 | `MenuDraft.ahk` | 메뉴 · 누름 횟수 · 본문 표의 **편집 사본**. 칸 고치기, 줄 더하기 · 옮기기 · 복사, 1단 이름 바꾸기, 기준과의 차이, 틀린 칸. 설정 창의 [메뉴 구성] 탭이 쓴다 (`docs/design/menu-editor.md`) |
 | `MenuTableView.ahk` | 메뉴 표의 줄마다 무엇을 보일지(글자 · 쓰지 않는 칸 · 반복 1단 · 바뀐 칸 · 틀린 칸)와 칸 순서. 색과 넓이는 화면의 일이다 |
 | `FirstSetup.ahk` | 설치한 예시 줄을 아직 아무도 고치지 않았는지 판정 |
@@ -82,6 +83,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `PreviewWindow.ahk` | 누름 단계별 미리보기. Outlook 없이 같은 초안 함수를 쓴다 |
 | `ListDraw.ahk` | 목록을 직접 칠할 때(NM_CUSTOMDRAW) 쓰는 자리 계산. 메뉴 표와 미리보기가 함께 쓴다 |
 | `MenuTable.ahk` | [메뉴 구성] 탭의 표. `MenuTableView` 를 칠하고 누른 것을 `MenuDraft` 에 넘긴다 |
+| `GroupTable.ahk` | [수신자 그룹] 탭의 주소 표. `MenuTable` 에서 칸과 넓이만 다르다 |
 | `MenuDialogs.ahk` | 메뉴 편집의 작은 창 둘 (글자 묻기 · 1단 이름 바꾸기) |
 | `SettingsWindow.ahk` | 설정 창 (메뉴 구성 · 수신자 그룹 · 이메일 본문 · 일반 네 탭). 보여주고 누르는 일만 한다 |
 | `AskDialog.ahk` | 묻는 창과 긴 글 창 (번역한 단추, Enter · Esc 규칙). 창들이 함께 쓴다 |
@@ -136,7 +138,7 @@ AHK v2 는 이를 언어로 강제할 수 없어서 두 가지로 대신한다.
 ### 2.4 상태를 누가 가지나
 
 - `Repository` 가 네 표를 읽어 불변 `Catalog` 스냅샷을 만든다. `Load` · `Reload` 는 디스크를 읽기만 하고, 검증을 통과한 뒤에야 `_Commit` 으로 한 번에 교체한다. 실패하면 이전 스냅샷이 그대로 남는다
-- 메뉴 · 누름 횟수 · 본문 목록의 편집은 `MenuDraft` **사본**에만 쌓이고 `[적용]` 이 기록한다. 받는 사람 그룹의 작업 사본은 **통합문서**다. `EditSession` 은 질의만 하고 고치지 않는다. 표를 바꾸는 길은 `[적용]` · `[엑셀에서 읽어오기]` · 자동 백업 되돌리기 셋이고, 모두 `SettingsPublisher` 를 지난다 (§3.1)
+- 메뉴 · 누름 횟수 · 그룹 주소 · 본문 목록의 편집은 `MenuDraft` **사본** 하나에만 쌓이고 `[적용]` 이 네 표를 함께 기록한다. `EditSession` 은 질의만 하고 고치지 않는다. 표를 바꾸는 길은 `[적용]` · `[엑셀에서 읽어오기]` · 자동 백업 되돌리기 셋이고, 모두 `SettingsPublisher` 를 지난다 (§3.1)
 - `Catalog` 는 활성 항목만 보인다. 비활성 행까지 보여야 하는 설정 화면은 `Repository.Parts()` 의 전체 행을 쓴다
 
 ### 2.5 작성 어댑터 경계
@@ -192,7 +194,7 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 
 적용되면 `SettingsWindow` 의 `OnApplied` 콜백이 루트의 `ApplyManagerChanges` 를 부른다. 그 함수가 `Engine.Catalog` 를 새 스냅샷으로 바꾸고 메뉴와 미리보기를 갱신한다.
 
-검증을 통과하기 전에는 아무것도 쓰지 않는다. 창을 열고 닫기만 하면 파일이 한 바이트도 바뀌지 않는다. 적용하지 않은 메뉴 편집이 있으면 사본이 사라지는 모든 길(닫기 · 편집 취소 · 트레이의 다시 읽기와 종료 · 읽어오기 · 되돌리기 · 언어를 바꾼 다시 시작)에서 먼저 묻는다 (`SettingsWindow.ConfirmDiscard` 하나).
+검증을 통과하기 전에는 아무것도 쓰지 않는다. 창을 열고 닫기만 하면 파일이 한 바이트도 바뀌지 않는다. 적용하지 않은 편집이 있으면 사본이 사라지는 모든 길(닫기 · 편집 취소 · 트레이의 다시 읽기와 종료 · 읽어오기 · 되돌리기 · 언어를 바꾼 다시 시작)에서 먼저 묻는다 (`SettingsWindow.ConfirmDiscard` 하나).
 
 ### 3.2 전달 경로 (`Win+Shift+Z`)
 

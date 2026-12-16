@@ -154,6 +154,21 @@ class CandidateCheck {
         return ""
     }
 
+    ; 켜진 전달 줄이 쓰는 그룹이 고치기 전 설정(before)에는 주소가 있었는데 후보에서 하나도 안 남으면 사람이 읽을 이유, 아니면 "".
+    ;   처음부터 주소가 없던 그룹은 막지 않는다 (메뉴를 먼저 짜고 주소는 나중에 넣는 흐름).
+    ; ★ 앱에서 고쳐 적용할 때만 부른다. 백업 되돌리기는 쓰던 설정으로 돌아가는 길이라 확인 창이 "전달이 막힌다" 고만 말한다.
+    static LostGroupProblem(parts, useLang := 0, before := "") {
+        if (!IsObject(before) || !before.HasProp("Groups"))
+            return ""
+        ui := IsObject(useLang) ? useLang : Lang("ko")
+        was := Catalog([], [], before.Groups, [])
+        for one in Catalog(parts.Levels, parts.Menus, parts.Groups, parts.Bodies).PendingGroups() {
+            if was.HasGroup(one.GroupId)
+                return ui.Tr("data.candLostGroup", ModelUtil.ShowHidden(one.GroupId), one.Uses)
+        }
+        return ""
+    }
+
     ; 쓰이는 주소: 켜진 그룹 줄의 주소 · 실행되는 전달 줄의 주소 칸 둘. 쓰이지 않는 줄(꺼짐 · 다른 동작)에 남은 값은
     ; 검사하지 않는다 (SPEC §5.4). 나중에 켜거나 전달로 바꾸면 그때 "새로 들어온 주소" 로 걸린다.
     static _HiddenAddresses(parts) {
