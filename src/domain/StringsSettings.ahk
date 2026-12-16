@@ -19,17 +19,9 @@ class StringsSettings {
     static Part1 := [
         ; --- 공통 글자 ---
         ["settings.sepText"
-            , "──────── 구분선 ────────"
-            , "──────── Separator ────────"
-            , "──────── Linia podziału ────────"],
-        ["settings.notUsed"
-            , "(안 씀)"
-            , "(not used)"
-            , "(nieużywane)"],
-        ["settings.noBody"
-            , "(본문 없음)"
-            , "(no body)"
-            , "(brak treści)"],
+            , "── 구분선 ──"
+            , "── Separator ──"
+            , "── Separator ──"],
         ["settings.markOff"
             , "꺼짐"
             , "Off"
@@ -92,10 +84,6 @@ class StringsSettings {
             , "누름 횟수:"
             , "Key presses:"
             , "Liczba naciśnięć:"],
-        ["settings.menuIntro"
-            , "Z 를 몇 번 누르면 나오는 메뉴인지 고릅니다. 한 줄이 받는 사람 · 참조 · 본문을 직접 적으므로, 단계에서 물려받는 것은 없습니다."
-            , "Pick the menu that appears after pressing Z that many times. Each line lists its own To, Cc and body, so nothing is inherited from the level."
-            , "Wybierz menu otwierane po naciśnięciu Z tyle razy. Każdy wiersz ma własnych odbiorców, DW i treść - nic nie jest dziedziczone z poziomu."],
         ["settings.colNo"
             , "순서"
             , "No."
@@ -112,26 +100,6 @@ class StringsSettings {
             , "동작"
             , "Action"
             , "Akcja"],
-        ["settings.colTo"
-            , "받는 사람"
-            , "To"
-            , "Do"],
-        ["settings.colCc"
-            , "참조"
-            , "Cc"
-            , "DW"],
-        ["settings.colBody"
-            , "본문"
-            , "Body"
-            , "Treść"],
-        ["settings.colNoteTarget"
-            , "비고/대상"
-            , "Note / target"
-            , "Uwaga / cel"],
-        ["settings.menuFooter"
-            , "이 목록은 지금 쓰이고 있는 설정입니다. 고치시려면 아래 [{1}] 를 누르세요.`n엑셀에서 저장하고 닫은 뒤 [{2}] 를 누르시면, 무엇이 달라지는지 먼저 보여드립니다."
-            , "This list shows the settings currently in use. To change them, click [{1}] below.`nAfter saving and closing in Excel, click [{2}]: you will first see what would change."
-            , "Ta lista pokazuje aktualnie używane ustawienia. Aby je zmienić, kliknij poniżej [{1}].`nPo zapisaniu i zamknięciu w Excelu kliknij [{2}] - najpierw zobaczysz, co się zmieni."],
         ["settings.levelLabel"
             , "{1}번 누름 - {2}"
             , "Presses: {1} - {2}"
@@ -367,9 +335,9 @@ class StringsSettings {
             , "No problems."
             , "Brak problemów."],
         ["settings.statusErrors"
-            , "오류 {1}개 · 경고 {2}개 — [{3}] 을 눌러 보세요. 고치는 곳은 통합문서입니다.{4}"
-            , "Errors: {1} · Warnings: {2} — click [{3}]. Fix them in the workbook.{4}"
-            , "Błędy: {1} · Ostrzeżenia: {2} — kliknij [{3}]. Popraw w skoroszycie.{4}"],
+            , "오류 {1}개 · 경고 {2}개 — [{3}] 을 눌러 보세요. 메뉴는 이 창에서, 그룹 주소는 엑셀에서 고칩니다.{4}"
+            , "Errors: {1} · Warnings: {2} — click [{3}]. Fix menus here, group addresses in Excel.{4}"
+            , "Błędy: {1} · Ostrzeżenia: {2} — kliknij [{3}]. Menu popraw tutaj, adresy grup w Excelu.{4}"],
         ["settings.statusWarnings"
             , "경고 {1}개 — 동작은 합니다. [{2}] 으로 확인해 보세요.{3}"
             , "Warnings: {1} — it still works. Click [{2}] to check.{3}"
@@ -787,17 +755,17 @@ class StringsSettings {
             , "Files written: {1}. **But the settings now running could not be replaced.**`n`n{2}`n`nThe new settings are on disk but not in use yet. They apply after you restart the app. If the same error appears then, check what is wrong with [{4}].{3}"
             , "Zapisane pliki: {1}. **Nie udało się jednak podmienić działających ustawień.**`n`n{2}`n`nNowe ustawienia są na dysku, ale jeszcze nie są używane. Zostaną zastosowane po ponownym uruchomieniu aplikacji. Jeśli wtedy pojawi się ten sam błąd, sprawdź przyczynę przyciskiem [{4}].{3}"],
         ["settings.publishApplied"
-            , "들여놓았습니다. 파일 {1}개를 기록했고 바로 적용됩니다.{2}"
-            , "Imported. Files written: {1}. The changes apply immediately.{2}"
-            , "Zaimportowano. Zapisane pliki: {1}. Zmiany obowiązują od razu.{2}"],
+            , "적용했습니다. 파일 {1}개를 기록했고 바로 적용됩니다.{2}"
+            , "Applied. Files written: {1}. The changes apply immediately.{2}"
+            , "Zastosowano. Zapisane pliki: {1}. Zmiany obowiązują od razu.{2}"],
         ["settings.publishViewStale"
             , "`n`n이 화면은 새로 그리지 못했습니다. 설정 창을 닫았다가 다시 여십시오: {1}"
             , "`n`nThis window could not be refreshed. Close the settings window and open it again: {1}"
             , "`n`nNie udało się odświeżyć tego okna. Zamknij okno ustawień i otwórz je ponownie: {1}"],
         ["settings.publishSaved"
-            , "들여놓았습니다. 파일 {1}개를 기록했습니다. 지금은 설정 화면만 켜져 있습니다 - 앱을 켜면 이 설정으로 전달합니다.{2}"
-            , "Imported. Files written: {1}. Only the settings window is running now - the app will forward with these settings when you start it.{2}"
-            , "Zaimportowano. Zapisane pliki: {1}. Teraz działa tylko okno ustawień - aplikacja użyje tych ustawień po uruchomieniu.{2}"],
+            , "적용했습니다. 파일 {1}개를 기록했습니다. 지금은 설정 화면만 켜져 있습니다 - 앱을 켜면 이 설정으로 전달합니다.{2}"
+            , "Applied. Files written: {1}. Only the settings window is running now - the app will forward with these settings when you start it.{2}"
+            , "Zastosowano. Zapisane pliki: {1}. Teraz działa tylko okno ustawień - aplikacja użyje tych ustawień po uruchomieniu.{2}"],
 
         ; --- 닫기 ---
         ["settings.closeUnsaved"
@@ -904,6 +872,81 @@ class StringsSettings {
             , "Przed przywróceniem"]
     ]
 
+    static Part6 := [
+        ; --- 메뉴 구성 탭: 앱의 표 (1.6) ---
+        ["settings.colToGroups", "받는 사람 그룹", "To groups", "Grupy Do"],
+        ["settings.colToEmails", "받는 사람 주소", "To addresses", "Adresy Do"],
+        ["settings.colCcGroups", "참조 그룹", "Cc groups", "Grupy DW"],
+        ["settings.colCcEmails", "참조 주소", "Cc addresses", "Adresy DW"],
+        ["settings.colRun", "입력/실행", "Body / URL", "Treść / URL"],
+        ["settings.colEnabled", "사용", "On", "Wł."],
+        ["settings.btnLevelRename", "이름 바꾸기", "Rename", "Zmień nazwę"],
+        ["settings.btnLevelAdd", "누름 횟수 추가", "Add level", "Dodaj poziom"],
+        ["settings.btnLevelDelete", "누름 횟수 삭제", "Delete level", "Usuń poziom"],
+        ["settings.btnLevel1Rename", "1단 이름 바꾸기…", "Rename level 1 menu…", "Zmień nazwę menu poz. 1…"],
+        ["settings.btnRowAdd", "추가", "Add", "Dodaj"],
+        ["settings.btnRowDelete", "삭제", "Delete", "Usuń"],
+        ["settings.rowAddMenu", "줄 추가", "Add row", "Dodaj wiersz"],
+        ["settings.rowAddSep", "구분선 추가", "Add separator", "Dodaj separator"],
+        ["settings.btnMenuApply", "적용", "Apply", "Zastosuj"],
+        ["settings.btnMenuCancel", "편집 취소", "Discard edits", "Odrzuć zmiany"],
+        ["settings.menuOrder", "1단 순서: {1}", "Level 1 order: {1}", "Kolejność poziomu 1: {1}"],
+        ["settings.menuHint"
+            , "칸을 두 번 누르거나 Enter 로 고칩니다. 순서 칸에 번호를 넣으면 그 자리로 옮깁니다 (Alt+↑↓ 는 한 칸). 사용 칸은 한 번 누르면 바뀝니다.`n고친 것은 [{1}] 을 눌러야 쓰입니다."
+            , "Double-click a cell or press Enter to edit it. Type a number in the No. cell to move the row there (Alt+↑↓ moves one step). One click switches the On cell.`nYour edits take effect only after you click [{1}]."
+            , "Kliknij komórkę dwukrotnie lub naciśnij Enter, aby ją edytować. Wpisz numer w Lp., aby przenieść wiersz (Alt+↑↓ o jeden). Kolumna Wł. zmienia się jednym kliknięciem.`nZmiany działają dopiero po kliknięciu [{1}]."],
+        ["settings.menuCounts"
+            , "적용 안 한 변경: 고친 칸 {1} · 새 줄 {2} · 지운 줄 {3} · 옮긴 줄 {4}"
+            , "Not applied yet: cells {1} · new rows {2} · deleted rows {3} · moved rows {4}"
+            , "Niezastosowane: komórki {1} · nowe wiersze {2} · usunięte {3} · przeniesione {4}"],
+        ["settings.menuCountsMore", " · 누름 횟수 {1} · 본문 {2}", " · levels {1} · bodies {2}", " · poziomy {1} · treści {2}"],
+        ["settings.menuErrors", "틀린 칸 {1}개 - {2}", "Wrong cells: {1} - {2}", "Błędne komórki: {1} - {2}"],
+        ["settings.menuErrorAt", "{1}번 누름 {2}번 줄 '{3}': {4}", "Presses {1}, row {2}, '{3}': {4}", "Naciśnięcia {1}, wiersz {2}, '{3}': {4}"],
+        ["settings.cellUnused", "이 줄의 동작은 '{1}' 칸을 쓰지 않습니다.", "This row's action does not use the '{1}' cell.", "Akcja tego wiersza nie używa komórki '{1}'."],
+        ["settings.cellSeparator", "구분선 줄에서는 이 칸을 고칠 수 없습니다. 순서만 바꾸거나 지울 수 있습니다.", "This cell cannot be edited on a separator row. You can move or delete the row.", "Tej komórki nie można edytować w wierszu separatora. Wiersz można przenieść lub usunąć."],
+        ["settings.cellLocked", "'명령 실행' 줄의 '{1}' 칸은 화면에서 고칠 수 없습니다.", "The '{1}' cell of a 'Run command' row cannot be edited here.", "Komórki '{1}' w wierszu polecenia nie można tu edytować."],
+        ; --- 누름 횟수 · 1단 이름 ---
+        ["settings.levelNamePrompt", "{1}번 누름의 이름:", "Name for {1} key press(es):", "Nazwa dla liczby naciśnięć {1}:"],
+        ["settings.levelOnlyLast", "마지막 누름 횟수({1}번)만 지울 수 있습니다. 번호가 1부터 이어져야 하기 때문입니다.", "Only the last level ({1}) can be deleted, because the numbers must run from 1 without gaps.", "Można usunąć tylko ostatni poziom ({1}), ponieważ numery muszą iść kolejno od 1."],
+        ["settings.levelDeleteAsk", "{1}번 누름 '{2}' 을(를) 지울까요?`n`n여기에 든 줄 {3}개도 함께 지웁니다. [{4}] 을 누르기 전에는 [{5}] 로 되살릴 수 있습니다.", "Delete level {1} '{2}'?`n`nIts rows ({3}) are deleted too. Until you click [{4}], you can bring them back with [{5}].", "Usunąć poziom {1} '{2}'?`n`nZostaną też usunięte jego wiersze ({3}). Do czasu kliknięcia [{4}] można je przywrócić przyciskiem [{5}]."],
+        ["settings.r1Old", "바꿀 이름:", "Current name:", "Obecna nazwa:"],
+        ["settings.r1New", "새 이름:", "New name:", "Nowa nazwa:"],
+        ["settings.r1All", "모든 누름 횟수에서 바꾸기", "Change it on every level", "Zmień na wszystkich poziomach"],
+        ["settings.r1Scope", "지금 누름 횟수 {1}줄 / 모든 누름 횟수 {2}줄", "Rows on this level: {1} / on every level: {2}", "Wiersze na tym poziomie: {1} / na wszystkich: {2}"],
+        ["settings.r1Merge", "'{1}' 와(과) 합쳐집니다.", "It will be merged with '{1}'.", "Zostanie połączone z '{1}'."],
+        ["settings.r1Dup", "2단이 겹치는 {1}줄은 빨간 칸이 됩니다.", "Rows whose level 2 clashes turn red: {1}.", "Wiersze z powtórzonym poziomem 2 zostaną oznaczone na czerwono: {1}."],
+        ["settings.r1Ok", "바꾸기", "Rename", "Zmień"],
+        ["settings.r1None", "이 누름 횟수에는 이름을 바꿀 1단 메뉴가 없습니다.", "This level has no level 1 menu to rename.", "Ten poziom nie ma menu poziomu 1 do zmiany nazwy."],
+        ; --- 본문 추가 · 삭제 ---
+        ["settings.btnBodyAdd", "본문 추가", "Add body", "Dodaj treść"],
+        ["settings.btnBodyDelete", "본문 삭제", "Delete body", "Usuń treść"],
+        ["settings.bodyIdLabel", "본문 ID (BODY3 처럼 짧게):", "Body ID (short, like BODY3):", "ID treści (krótkie, np. BODY3):"],
+        ["settings.bodyNameLabel", "보이는 이름:", "Display name:", "Nazwa wyświetlana:"],
+        ["settings.bodyUseFile", "이미 있는 파일입니다:`n{1}`n`n이 파일을 본문 {2} (으)로 쓸까요?`n[{3}] 을 고르면 본문을 더하지 않습니다. 다른 본문 ID 로 다시 더해 주세요.", "This file already exists:`n{1}`n`nUse it as body {2}?`nIf you choose [{3}], no body is added. Add it again with another body ID.", "Ten plik już istnieje:`n{1}`n`nUżyć go jako treści {2}?`nJeśli wybierzesz [{3}], treść nie zostanie dodana. Dodaj ją ponownie z innym ID."],
+        ["settings.bodyUseMoved", "본문 {1} 의 HTML 파일이 그 사이 생기거나 바뀌었습니다:`n{2}`n`n지금 있는 이 파일을 본문 {1} (으)로 쓸까요?", "The HTML file for body {1} appeared or changed in the meantime:`n{2}`n`nUse this file as body {1}?", "Plik HTML treści {1} pojawił się lub zmienił w międzyczasie:`n{2}`n`nUżyć tego pliku jako treści {1}?"],
+        ["settings.bodyCreateFile", "본문 {1} 에 쓰기로 한 파일이 없어졌습니다. 빈 파일을 새로 만들까요?", "The file chosen for body {1} is gone. Create a new empty file?", "Pliku wybranego dla treści {1} już nie ma. Utworzyć nowy pusty plik?"],
+        ["settings.bodyWaits", "적용 전", "Not applied", "Niezastosowana"],
+        ["settings.bodyApplyFirst", "본문 {1} 은(는) 아직 적용하지 않았습니다. [{2}] 탭에서 [{3}] 을 누른 뒤에 내용을 넣을 수 있습니다.", "Body {1} is not applied yet. Click [{3}] on the [{2}] tab first, then fill it in.", "Treść {1} nie została jeszcze zastosowana. Najpierw kliknij [{3}] na karcie [{2}], a potem ją uzupełnij."],
+        ["settings.bodyDeleted", "본문 {1} 을(를) 목록에서 뺐습니다. HTML 파일은 지우지 않습니다. [{2}] 탭에서 [{3}] 을 눌러야 쓰입니다.", "Body {1} was removed from the list. Its HTML file is kept. The change takes effect after you click [{3}] on the [{2}] tab.", "Treść {1} usunięto z listy. Plik HTML pozostaje. Zmiana zadziała po kliknięciu [{3}] na karcie [{2}]."],
+        ; --- 적용 · 버리기 ---
+        ["settings.applyNothing", "적용할 변경이 없습니다.", "There is nothing to apply.", "Nie ma nic do zastosowania."],
+        ["settings.applyErrors", "틀린 칸이 {1}개 있어 적용할 수 없습니다.`n`n{2}", "Cannot apply: wrong cells: {1}.`n`n{2}", "Nie można zastosować: błędne komórki: {1}.`n`n{2}"],
+        ["settings.applyHead", "메뉴 편집을 적용하면 이렇게 바뀝니다.`n`n", "Applying your menu edits changes the following.`n`n", "Zastosowanie zmian w menu spowoduje następujące zmiany.`n`n"],
+        ["settings.applyFiles", "새로 만드는 빈 본문 파일: {1}`n", "New empty body files: {1}`n", "Nowe puste pliki treści: {1}`n"],
+        ["settings.applyRefused", "이대로는 쓸 수 없는 설정이라 적용하지 않았습니다. 편집하던 것은 그대로 있습니다.`n`n{1}", "These settings cannot be used, so nothing was applied. Your edits are still here.`n`n{1}", "Tych ustawień nie można użyć, więc nic nie zastosowano. Twoje zmiany pozostały.`n`n{1}"],
+        ["settings.applyStale", "편집을 시작한 뒤에 설정 파일이 바뀌어 적용할 수 없습니다. 아무것도 바꾸지 않았습니다.`n`n트레이 메뉴에서 설정을 다시 읽은 뒤 다시 고쳐 주세요.", "The settings files changed after you started editing, so the edits cannot be applied. Nothing was changed.`n`nReload the settings from the tray menu and edit again.", "Pliki ustawień zmieniły się po rozpoczęciu edycji, więc nie można zastosować zmian. Niczego nie zmieniono.`n`nWczytaj ustawienia ponownie z menu w zasobniku i edytuj jeszcze raz."],
+        ["settings.applyBodyMoved", "새 본문 {1} 의 HTML 파일 사정이 그 사이 바뀌었습니다. 다시 확인해 주세요.", "The HTML file for the new body {1} changed in the meantime. Please check it again.", "Plik HTML nowej treści {1} zmienił się w międzyczasie. Sprawdź go ponownie."],
+        ["settings.discardAsk", "적용하지 않은 메뉴 편집이 있습니다. 계속하면 사라집니다.`n{1}`n`n버리고 계속할까요?", "You have menu edits that are not applied. They will be lost if you continue.`n{1}`n`nDiscard them and continue?", "Masz niezastosowane zmiany w menu. Jeśli będziesz kontynuować, zostaną utracone.`n{1}`n`nOdrzucić je i kontynuować?"],
+        ["settings.discardOnRestart", "`n`n★ 적용하지 않은 메뉴 편집이 있습니다. 다시 시작하면 사라집니다.", "`n`n★ You have menu edits that are not applied. They will be lost when the app restarts.", "`n`n★ Masz niezastosowane zmiany w menu. Zostaną utracone po ponownym uruchomieniu."],
+        ["settings.statusWbEdited"
+            , "메뉴를 이 창에서 고쳐 적용했습니다. 통합문서에는 고치기 전 내용이 남아 있으니, 읽어오면 되돌아갑니다."
+            , "The menu was edited and applied in this window. The workbook still holds the older content - importing it would undo those edits."
+            , "Menu edytowano i zastosowano w tym oknie. Skoroszyt zawiera starszą treść - import cofnie te zmiany."],
+        ; --- 수신자 그룹 탭 ---
+        ["settings.grpNeedsAddress", "(주소 필요)", "(needs address)", "(brak adresu)"],
+        ["settings.grpNeedsCount", "주소가 필요한 그룹 {1}개 - [{2}] 로 emailGroup 시트에 주소를 넣으세요. 넣을 때까지 그 그룹을 쓰는 메뉴는 전달되지 않습니다.", "Groups that need addresses: {1} - add them on the emailGroup sheet with [{2}]. Until then, menus that use these groups do not forward.", "Grupy wymagające adresów: {1} - dodaj je w arkuszu emailGroup przyciskiem [{2}]. Do tego czasu menu z tymi grupami nie przekazują wiadomości."]
+    ]
+
     ; 한 줄(선언)이 너무 길면 AutoHotkey 가 받지 않는다 ("Declaration too long").
     ; 그래서 몇 덩어리로 나누고, Rows 가 이어 붙여 한 번만 만든다.
     static _all := ""
@@ -911,7 +954,7 @@ class StringsSettings {
         get {
             if !IsObject(StringsSettings._all) {
                 out := []
-                for part in [StringsSettings.Part1, StringsSettings.Part2, StringsSettings.Part3, StringsSettings.Part4, StringsSettings.Part5] {
+                for part in [StringsSettings.Part1, StringsSettings.Part2, StringsSettings.Part3, StringsSettings.Part4, StringsSettings.Part5, StringsSettings.Part6] {
                     for row in part
                         out.Push(row)
                 }

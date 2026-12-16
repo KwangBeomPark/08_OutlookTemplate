@@ -267,18 +267,19 @@ class SettingsPublisher {
         return this._ReadRecord(SettingsPublisher.AppliedPathFor(dataDir))
     }
 
-    ; 기준선: { Sha } 또는 읽을 수 없으면 "" (던지지 않는다).
+    ; 기준선: { Sha, Operation } 또는 읽을 수 없으면 "" (던지지 않는다).
+    ;   Operation: 그 통합문서를 만들거나 "설정과 같다" 고 확인한 때의 마지막 적용 번호 (모르면 "")
     ReadWorkbookBaseline(dataDir) {
         try {
             rec := this._ReadRecord(SettingsPublisher.BaselinePathFor(dataDir))
             if IsObject(rec) && rec.Has("source.sha256") && Trim(rec["source.sha256"]) != ""
-                return { Sha: Trim(rec["source.sha256"]) }
+                return { Sha: Trim(rec["source.sha256"]), Operation: rec.Get("operationId", "") }
         }
         return ""
     }
 
     ; 기준선을 원자적으로 쓴다 (표 · applied · pending 은 건드리지 않는다). { Ok, Problem }
-    WriteWorkbookBaseline(dataDir, fingerprint) {
+    WriteWorkbookBaseline(dataDir, fingerprint, operation := "") {
         sha := Trim(String(fingerprint))
         path := SettingsPublisher.BaselinePathFor(dataDir)
         if (path = "" || sha = "")
@@ -287,6 +288,7 @@ class SettingsPublisher {
             SettingsPublisher._EnsureParent(path)
             rec := Map()
             rec["source.sha256"] := sha
+            rec["operationId"] := operation
             rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
             this._WriteRecord(path, rec)
         } catch as err {
@@ -320,7 +322,9 @@ class SettingsPublisher {
         if SettingsPublisher.HasPending(base)
             return { Ok: false, Problem: "" }
         ; 기준선도 이 지문으로 (applied 기록이 통합문서 것이 아니어도 "읽어 본 파일" 은 알아 둔다)
-        baseline := this.WriteWorkbookBaseline(base, sha)
+        op := ""
+        try op := this.LastOperation(base)
+        baseline := this.WriteWorkbookBaseline(base, sha, op)
         rec := ""
         try {
             rec := this.ReadApplied(base)
@@ -398,6 +402,15 @@ class SettingsPublisher {
             return { Ok: false, Problem: this._lang.Tr("data.pubNoDir") }
         if !(tableNames is Array) || tableNames.Length = 0
             return { Ok: false, Problem: this._lang.Tr("data.pubNoTables") }
+        ; ★ 같은 파일이 두 번 있으면 **기록을 남기기 전에** 거절한다. 들여놓기(_Install)는 겹친 이름을 거절하므로, 기록을 남긴 뒤면
+        ;   앱을 다시 켜도 같은 자리에서 멈춘다.
+        once := Map()
+        for name in tableNames {
+            key := BodyTemplate.PathKey(name)
+            if once.Has(key)
+                return { Ok: false, Problem: this._lang.Tr("data.whyDup", name) }
+            once[key] := true
+        }
 
         ; 이미 끝나지 않은 일이 있으면 새 일을 시작하지 않는다.
         try {
@@ -542,12 +555,12 @@ class SettingsPublisher {
                     , Problem: this._Stuck(base, snapDir
                         , this._lang.Tr("data.whyUnsafe", name)) }
             }
-            if seen.Has(name) {
+            if seen.Has(BodyTemplate.PathKey(name)) {
                 return { Ok: false, Pending: true
                     , Problem: this._Stuck(base, snapDir
                         , this._lang.Tr("data.whyDup", name)) }
             }
-            seen[name] := true
+            seen[BodyTemplate.PathKey(name)] := true
             if (version = "2") {
                 k := "table." . i . ".before"
                 prior := rec.Has(k) ? rec[k] : ""

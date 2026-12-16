@@ -715,6 +715,13 @@ class MenuDraft {
     ; plan: 그 HTML 을 어떻게 할지 사람이 정한 것 - { Kind: "create" } 또는 { Kind: "use", Path, Stamp } (§2.5).
     ;   "create" 는 적용할 것으로 센다 (IsDirty). 파일을 찾고 다시 확인하는 것은 부르는 쪽이다.
     AddBody(id, name, fileName := "", plan := "") {
+        made := this.NewBody(id, name, fileName)
+        this._bodies.Push(made)
+        this.SetBodyPlan(made.BodyId, plan)
+    }
+
+    ; 더할 수 있는 본문인지 보고 그 줄을 만들어 준다 (사본은 그대로다). 파일을 어떻게 할지 묻고 나서 AddBody 한다.
+    NewBody(id, name, fileName := "") {
         key := ModelUtil.NormalizeToken(id)
         if (key = "" || StrCompare(key, MenuDraft.NoBody, false) = 0 || ModelUtil.HasHidden(key))
             throw I18n.Err("dom.drBodyId", ModelUtil.ShowHidden(key))
@@ -725,8 +732,12 @@ class MenuDraft {
         made := RowMapper.Hydrate(BodyTemplate, Map("body_id", key, "body_name", name, "file_name", fileName), BodyTemplate.TableName)
         if !made.IsSafeRelativePath
             throw I18n.Err("dom.drBodyFile", ModelUtil.ShowHidden(made.FileName != "" ? made.FileName : key))
-        this._bodies.Push(made)
-        this.SetBodyPlan(key, plan)
+        ; 다른 본문이 쓰는 HTML 이면 하나를 고칠 때 둘 다 바뀐다
+        for bod in this._bodies {
+            if BodyTemplate.MayShareFile(bod.FileName, made.FileName)
+                throw I18n.Err("dom.drBodyFileTaken", Trim(bod.BodyId), made.FileName)
+        }
+        return made
     }
 
     ; 맡긴 파일 결정. 없으면 "" (처음부터 있던 본문).
@@ -1065,6 +1076,9 @@ class MenuDraft {
             out .= MenuDraft._RowText(targetClass, one) . "/"
         return out
     }
+
+    ; 두 줄이 저장하면 같은 글인가 (추가 열까지)
+    static SameRow(targetClass, a, b) => MenuDraft._Same(MenuDraft._RowText(targetClass, a), MenuDraft._RowText(targetClass, b))
 
     static _RowText(targetClass, one) {
         out := ""

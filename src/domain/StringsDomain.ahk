@@ -149,6 +149,7 @@ class StringsDomain {
         ["dom.drBodyId", "본문 ID 로 쓸 수 없습니다: {1}", "This cannot be used as a body ID: {1}", "Nie można użyć jako ID treści: {1}"],
         ["dom.drBodyDup", "같은 본문 ID 가 이미 있습니다: {1}", "This body ID already exists: {1}", "Taki ID treści już istnieje: {1}"],
         ["dom.drBodyFile", "본문 파일 이름으로 쓸 수 없습니다: {1}", "This cannot be used as a body file name: {1}", "Nie można użyć jako nazwy pliku treści: {1}"],
+        ["dom.drBodyFileTaken", "본문 {1} 이(가) 이미 같은 HTML 파일({2})을 씁니다. 다른 ID 를 쓰세요.", "Body {1} already uses the same HTML file ({2}). Use another ID.", "Treść {1} używa już tego samego pliku HTML ({2}). Użyj innego ID."],
         ["dom.drBodyUsed", "본문 {1} 을(를) 쓰는 메뉴가 {2}줄 있어서 지울 수 없습니다.", "Body {1} cannot be deleted: {2} menu row(s) use it.", "Nie można usunąć treści {1}: używają jej wiersze menu ({2})."]
     ]
 

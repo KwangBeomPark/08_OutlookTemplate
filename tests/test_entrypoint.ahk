@@ -574,6 +574,16 @@ CaseEveryExitPathTearsDown() {
         T.Contains(body, "ExitApp", name . " 가 종료하지 않습니다")
     }
 
+    ; ★ 적용하지 않은 메뉴 편집이 있으면 창을 치우기 **전에** 묻는다 (설정 화면만 켠 복구 창도)
+    quit := FuncBody("QuitApp")
+    T.True(InStr(quit, "ConfirmDiscard()") > 0 && InStr(quit, "ConfirmDiscard()") < InStr(quit, "CloseAllWindows()")
+        , "★ 트레이 [종료] 가 적용하지 않은 메뉴 편집을 말없이 버립니다")
+    T.True(InStr(quit, "win.IsBusy || win.IsApplying") > 0 && InStr(quit, "win.IsBusy") < InStr(quit, "ConfirmDiscard()")
+        , "★ 설정을 적용하거나 HTML 을 고치는 도중에 [종료] 됩니다")
+    T.True(InStr(quit, 'Critical "On"') > InStr(quit, "ConfirmDiscard()") && InStr(quit, "!win.LetGoStands") > InStr(quit, 'Critical "On"')
+        , "★ 답을 받은 뒤에 시작한 일이나 새 편집이 있는데 끝냅니다")
+    T.Contains(quit, "RepairManager.Win", "복구용 설정 창의 편집은 묻지 않습니다")
+
     T.Contains(FuncBody("BuildEngine"), "OnExit: (*) => QuitApp()",
         "★ 트레이 [종료] 가 정리를 건너뜁니다")
 
@@ -986,11 +996,15 @@ CaseRunningSettingsAreTrackedInOnePlace() {
     T.Contains(FuncBody("ReloadEngine"), "Engine.Manager.ShowReloaded()", "★ 다시 읽은 뒤 설정 창이 옛 표를 보입니다")
     T.Contains(FuncBody("ReloadEngine"), "UseRepoSettings()", "★ 트레이에서 다시 읽은 뒤 승인 창이 옛 설정과 비교합니다")
     body := FuncBody("ReloadEngine")
-    T.True(InStr(body, "if Engine.Manager.IsApplying") > 0 && InStr(body, "if Engine.Manager.IsApplying") < InStr(body, "Engine.Repo.Reload()")
+    T.True(InStr(body, "if (Engine.Manager.IsApplying || Engine.Manager.IsBusy || !Engine.Manager.LetGoStands)") > 0 && InStr(body, "if (Engine.Manager.IsApplying") < InStr(body, "Engine.Repo.Reload()")
         , "★ 설정을 적용하는 도중에 트레이에서 다시 읽습니다")
+    ; 적용하지 않은 메뉴 편집은 끊기지 않는 구간에 들어가기 **전에** 묻는다 (그 안에서는 창을 띄울 수 없다).
+    ask := InStr(body, "Engine.Manager.ConfirmDiscard(")
+    T.True(ask > 0 && ask < InStr(body, 'Critical "On"'), "★ 다시 읽기가 적용하지 않은 메뉴 편집을 말없이 버립니다")
+    T.True(InStr(body, "Engine.Manager.IsBusy") > 0 && InStr(body, "Engine.Manager.IsBusy") < ask, "★ 설정 창이 묻고 있는 동안에도 다시 읽습니다")
     ; 보는 것(적용 중 · 끝나지 않은 적용)부터 전달 기능을 바꾸기까지 한 구간이다
     on := InStr(body, 'Critical "On"')
-    T.True(on > 0 && on < InStr(body, "if Engine.Manager.IsApplying") && on < InStr(body, "SettingsPublisher.HasPending(")
+    T.True(on > 0 && on < InStr(body, "if (Engine.Manager.IsApplying") && on < InStr(body, "SettingsPublisher.HasPending(")
         , "★ 확인한 뒤에 끊길 수 있습니다 - 섞인 표를 읽습니다")
     pass := SubStr(body, InStr(body, "Engine.Repo.Reload()"))
     T.True(InStr(pass, 'Critical "Off"') > InStr(pass, "UseRepoSettings()"), "★ 다시 읽는 도중에 설정 창의 적용이 끼어듭니다")

@@ -34,6 +34,7 @@
 #Include ..\src\domain\StringsWorkbook.ahk
 #Include ..\src\domain\StringsData.ahk
 #Include ..\src\domain\StringsDomain.ahk
+#Include ..\src\domain\Models.ahk
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\app\SettingsPublisher.ahk
 
@@ -185,6 +186,17 @@ CaseIncompleteStagingTouchesNothing() {
     for name in TABLES
         T.Equal(ReadMark(dir, name), "old:" . name, "★ 설정이 바뀌었습니다")
 }
+CaseRepeatedNameIsRefusedBeforeTheRecord() {
+    dir := MakeDataDir("old")
+    twice := TABLES.Clone()
+    twice.Push(StrUpper(TABLES[1]))
+    res := Pub().Publish(dir, twice, Stager("new"), Snapper(dir))
+    T.False(res.Ok)
+    T.Contains(res.Problem, "두 번")
+    T.False(SettingsPublisher.HasPending(dir), "★★ 거절했는데 끝나지 않은 적용이 남았습니다 - 다시 켜도 풀리지 않습니다")
+}
+T.Case("★★ 같은 파일이 두 번이면 기록을 남기기 전에 거절한다", "PUB-02", CaseRepeatedNameIsRefusedBeforeTheRecord)
+
 T.Case("준비한 표가 모자라면 시작하지 않는다", "PUB-02", CaseIncompleteStagingTouchesNothing)
 
 StagePartial(stagingDir) {

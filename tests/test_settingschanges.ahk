@@ -462,6 +462,29 @@ CaseApplyImportCreatesPublishesAndKeepsEmptyFilesOutOfTheBackup() {
 }
 T.Case("★ 적용: 빈 파일을 만들고 발행하되 백업에는 빈 파일이 없다", "CHG-08", CaseApplyImportCreatesPublishesAndKeepsEmptyFilesOutOfTheBackup)
 
+CaseTwoImportedBodiesShareOneMissingFile() {
+    ; ★ 1.5.2 까지: 두 줄이 아직 없는 HTML 하나를 가리키면 적용이 도중에 멈추고 앱을 다시 켜도 풀리지 않았다
+    for names in [["team.html", "team.html"], ["Team.html", "bodies\team.HTML"], ["", ""]] {
+        dir := NewDir()
+        repo := Repository(dir)
+        repo.Load()
+        parts := repo.Parts()
+        parts.Warnings := []
+        ids := (names[1] = "") ? ["ŁÓDŹ", "łódź"] : ["BODY8", "BODY9"]
+        for i, id in ids
+            parts.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", id, "file_name", names[i]), BodyTemplate.TableName))
+        ch := NewImportChanges(dir, repo, parts)
+        plan := ch.PlanImport(ch.ReadCandidate(), true)
+        T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
+        res := ch.ApplyImport(plan)
+        T.False(SettingsPublisher.HasPending(dir), "★★ 적용이 도중에 멈췄습니다 (" . ids[1] . " " . names[2] . ")")
+        T.True(res.Ok, res.HasProp("Problem") ? res.Problem : "")
+        T.Equal(res.Created, 1, "파일 하나에 한 번만 만듭니다 (" . names[2] . ")")
+        T.Equal(DirExist(dir . "\bodies\bodies"), "", "★ 쓰이지 않는 자리에 파일을 만들었습니다")
+    }
+}
+T.Case("★★ 읽어온 두 본문이 없는 HTML 하나를 함께 가리켜도 적용이 막히지 않는다", "CHG-08", CaseTwoImportedBodiesShareOneMissingFile)
+
 CaseApplyImportSameTablesOnlyCreatesFiles() {
     dir := NewDir()
     repo := Repository(dir)

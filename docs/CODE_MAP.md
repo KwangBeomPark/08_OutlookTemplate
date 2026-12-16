@@ -122,6 +122,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `scripts/static-check.ps1` refuses a `"YesNo` MsgBox anywhere,
   `PreviewWindow.ahk` the preview by level, one row per combination (rows are not multiplied by
   levels, DEC-10), with no Outlook involved,
+  `ListDraw.ahk` the custom-draw offsets the menu table and the preview share,
+  `MenuTable.ahk` the editable menu table (paints `MenuTableView`, hands input to `MenuDraft`; keys
+  come from this window's messages, not global hotkeys), `MenuDialogs.ahk` its two small dialogs,
   `SettingsWindow.ahk` the four-tab settings screen — it only renders and dispatches; the
   rules live in `Repository`, `CandidateCheck` and `SettingsPublisher`, so redrawing it changes no behaviour.
   Its settings tab reads labels and bounds from `SettingsStore.Schema` rather than
@@ -144,8 +147,9 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   > (signed old build -> signed new build, `UserSetting` unchanged, app back up afterwards)
   > belongs to install acceptance.
 
-A settings change therefore travels: `SettingsWindow` (`[엑셀에서 읽어오기]` or a backup restore) ->
-`WorkbookService.ReadCandidate` / `SnapshotRestore.Plan` -> `CandidateCheck` -> `TableDiff` (the
+A settings change therefore travels: `SettingsWindow` (the menu table's `[적용]`, `[엑셀에서 읽어오기]`
+or a backup restore) -> `SettingsChanges.PlanMenuEdit` / `WorkbookService.ReadCandidate` /
+`SnapshotRestore.Plan` -> `CandidateCheck` -> `TableDiff` (the
 user confirms) -> `SettingsPublisher.Publish` (the four tables and bodies together, with
 pending/applied records) -> `ApplyManagerChanges` in the root through `OnApplied` (swap the
 snapshot the menu and preview read). Nothing is written before the validation passes, and

@@ -6,7 +6,7 @@
 ; 설정 화면은 사람이 눌러야 하므로 버튼 동작 자체는 테스트할 수 없다.
 ; 그래서 두 가지로 나눠 검증한다.
 ;
-;   1. 표를 만드는 함수는 static 순수 함수다 (BuildMenuTable 등).
+;   1. 표를 만드는 함수는 static 순수 함수다 (BuildGroupTable 등).
 ;      창을 띄우지 않고 "화면에 무엇이 보일지" 를 그대로 확인한다.
 ;   2. 창 자체는 Show(false) 로 **띄우지 않고** 만든다. 컨트롤 좌표 오타,
 ;      없는 컬럼 참조, 자료 채우기 오류는 여기서 전부 터진다.
@@ -30,6 +30,9 @@
 #Include ..\src\domain\RecipientMigration.ahk
 #Include ..\src\domain\EditSession.ahk
 #Include ..\src\domain\TableDiff.ahk
+#Include ..\src\domain\FirstSetup.ahk
+#Include ..\src\domain\MenuDraft.ahk
+#Include ..\src\domain\MenuTableView.ahk
 #Include ..\src\domain\HtmlTidy.ahk
 #Include ..\src\infra\FileHasher.ahk
 #Include ..\src\infra\ExcelBridge.ahk
@@ -56,6 +59,9 @@
 #Include ..\src\app\SettingsSnapshots.ahk
 #Include ..\src\app\SettingsChanges.ahk
 #Include ..\src\ui\AskDialog.ahk
+#Include ..\src\ui\ListDraw.ahk
+#Include ..\src\ui\MenuTable.ahk
+#Include ..\src\ui\MenuDialogs.ahk
 #Include ..\src\ui\SettingsWindow.ahk
 #Include fixtures\CatalogFixture.ahk
 
@@ -159,127 +165,11 @@ OpenWindow(dir, notes := "", confirm := "") {
 }
 
 ; ==============================================================================
-; 1. 메뉴 표
+; 1. 메뉴 표는 MenuTableView (test_menutableview) · MenuDraft (test_menudraft) 가 만든다.
+;    이 창에 어떻게 이어지는지는 test_menu_editor.ahk 가 본다.
 ; ==============================================================================
 
-T.Case("메뉴 표는 고른 누름 횟수의 줄만 보여준다", "MGR-01", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    T.Equal(rows.Length, ses.RowsForSeq("1").Length),
-    T.Equal(rows[1].No, "01")
-))
-
-T.Case("★ 표의 Index 는 EditSession 안의 위치다", "MGR-01", (*) => (
-    ; 화면 줄 번호(No)와 섞으면 고른 줄이 아닌 다른 줄이 지워진다.
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMenuTable(ses, "2"),
-    T.True(rows.Length > 0),
-    T.NotEqual(rows[1].Index, rows[1].No, "2번 누름의 첫 줄은 전체에서 첫 줄이 아니다"),
-    T.Equal(ses.MenuRows[rows[1].Index].Seq, "2")
-))
-
-T.Case("1단 구분선은 구분선으로 보인다", "MGR-02", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    T.True(CountSeps(rows) > 0, "구분선 줄이 하나도 없습니다")
-))
-
-; 1.5.1: 받는 사람 칸이 넷이 되어도 표의 받는 사람 · 참조 열은 하나씩 - 그룹과 주소를 이어 보인다
-T.Case("메뉴 표의 받는 사람 · 참조는 그룹과 주소를 이어 보인다", "MGR-02", (*) => (
-    T.Equal(SettingsWindow.JoinCells("grpA;eRole1", "kim@corp.internal"), "grpA;eRole1; kim@corp.internal"),
-    T.Equal(SettingsWindow.JoinCells("", "kim@corp.internal"), "kim@corp.internal"),
-    T.Equal(SettingsWindow.JoinCells("grpA", ""), "grpA"),
-    T.Equal(SettingsWindow.JoinCells(" ", " "), "")
-))
-
-CountSeps(rows) {
-    n := 0
-    for r in rows {
-        if (r.IsSep)
-            n++
-    }
-    return n
-}
-
-T.Case("구분선 줄에는 받는 사람과 본문을 비워 둔다", "MGR-02", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    sep := FirstSep(rows),
-    T.NotEqual(sep, "", "구분선 줄을 찾지 못했습니다"),
-    T.Equal(sep.To, ""),
-    T.Equal(sep.Cc, ""),
-    T.Equal(sep.Body, ""),
-    T.Contains(sep.Level1, "구분선")
-))
-
-FirstSep(rows) {
-    for r in rows {
-        if (r.IsSep)
-            return r
-    }
-    return ""
-}
-
-T.Case("★ 전달이 아닌 줄은 받는 사람을 (안 씀) 으로 보여준다", "MGR-03", (*) => (
-    ; 상용구 삽입 줄에 수신자가 찍히면 "이 사람들에게 간다" 고 읽는다. 그런 일은 없다.
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Act("1", "Tools", "Insert Template", "pastesnippet", "", "BODY1")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    tool := FindRow(rows, "Tools", "Insert Template"),
-    T.NotEqual(tool, ""),
-    T.Equal(tool.To, SettingsWindow.NotUsedText),
-    T.Equal(tool.Cc, SettingsWindow.NotUsedText),
-    T.Equal(tool.Action, "상용구 삽입"),
-    T.Equal(tool.Body, "BODY1", "본문은 쓰이므로 보여야 한다")
-))
-
-FindRow(rows, l1, l2) {
-    for r in rows {
-        if (r.Level1 == l1 && r.Level2 == l2)
-            return r
-    }
-    return ""
-}
-
-T.Case("URL 열기 줄은 비고 칸에 주소를 함께 보여준다", "MGR-03", (*) => (
-    p := Fx.StandardParts(),
-    p.Menus.Push(Fx.Act("1", "Tools", "Portal", "openurl", "https://portal.corp.example")),
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
-    rows := SettingsWindow.BuildMenuTable(ses, "1"),
-    row := FindRow(rows, "Tools", "Portal"),
-    T.NotEqual(row, ""),
-    T.Equal(row.Action, "URL 열기"),
-    T.Contains(row.Note, "https://portal.corp.example")
-))
-
-T.Case("본문이 없는 줄은 (본문 없음) 으로 보인다", "MGR-03", (*) => (
-    ses := NewSession(),
-    rows := SettingsWindow.BuildMenuTable(ses, "3"),
-    T.Equal(rows[1].Body, SettingsWindow.NoBodyText, "3번 누름은 body_id=NONE 이다")
-))
-
-CaseDisabledMenuRowStaysInTable() {
-    p := Fx.StandardParts()
-    p.Menus.Push(Fx.Item("1", "Off group", "Off item", "EmailTo1", "", "", "0"))
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
-    rows := SettingsWindow.BuildMenuTable(ses, "1")
-    off := 0
-    for r in rows {
-        if !r.Enabled
-            off++
-    }
-    T.Equal(off, 1, "꺼둔 줄이 표에 없거나 켜진 것으로 나옵니다")
-}
-T.Case("꺼둔 줄도 표에 남고 꺼졌다고 표시된다", "MGR-04", CaseDisabledMenuRowStaysInTable)
-
-T.Case("없는 누름 횟수를 물으면 빈 표를 돌려준다", "MGR-04", (*) => (
-    ses := NewSession(),
-    T.Equal(SettingsWindow.BuildMenuTable(ses, "99").Length, 0)
-))
-
 T.Case("세션이 없으면 던지지 않고 빈 표를 돌려준다", "MGR-04", (*) => (
-    T.Equal(SettingsWindow.BuildMenuTable("", "1").Length, 0),
     T.Equal(SettingsWindow.BuildGroupTable("").Length, 0),
     T.Equal(SettingsWindow.BuildBodyTable("").Length, 0)
 ))
@@ -388,13 +278,13 @@ T.Case("상태 줄은 오류가 없으면 문제 없다고만 말한다", "MGR-1
         , "★ 상태 줄이 없는 [저장] 을 가리킵니다")
 ))
 
-T.Case("상태 줄은 오류가 있으면 고치는 곳(통합문서)을 말한다", "MGR-10", (*) => (
+T.Case("상태 줄은 오류가 있으면 고치는 곳(이 창 · 엑셀)을 말한다", "MGR-10", (*) => (
     p := Fx.StandardParts(),
     p.Menus.Push(Fx.Item("1", "Typo", "Row", "boss@corp")),
     ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies),
     txt := SettingsWindow.StatusLine(ses.Validate()),
     T.Contains(txt, "오류"),
-    T.Contains(txt, "통합문서"),
+    T.Contains(txt, "메뉴는 이 창에서"), T.Contains(txt, "엑셀"),
     T.False(InStr(txt, "저장") > 0, "★ 상태 줄이 없는 [저장] 을 가리킵니다")
 ))
 
@@ -864,7 +754,7 @@ CasePublishKeepsUnsavedSettings() {
         w._confirm := (text, title) => true
         w._ImportFromExcel()
         T.True(notes.Length > 0, "발행 결과를 알리지 않았습니다")
-        T.Contains(notes[notes.Length], "들여놓았습니다", "발행이 끝나지 않았습니다: " . notes[notes.Length])
+        T.Contains(notes[notes.Length], "적용했습니다", "발행이 끝나지 않았습니다: " . notes[notes.Length])
         T.Equal(w._setCtrls["CcToBodyTabs"].Value, "6", "★ 발행이 저장하지 않은 설정을 덮었습니다")
         T.True(w.SettingsDirty, "★ 발행이 저장하지 않은 상태를 지웠습니다")
     } finally {
@@ -1678,7 +1568,7 @@ CaseImportCreatesEmptyBodyFilesOnYes() {
         T.Equal(Trim(HtmlTidy.ToText(html), " `t`r`n"), "", "★ 빈 본문에 보이는 글자가 있습니다: " . rel)
         T.Contains(html, "<html>", "최소한의 HTML 문서가 아닙니다")
     }
-    T.True(notes.Length > 0 && InStr(notes[notes.Length], "들여놓았습니다") > 0
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "적용했습니다") > 0
         , "이어서 읽어오기가 끝나지 않았습니다: " . (notes.Length ? notes[notes.Length] : "(알림 없음)"))
     ; 들여놓은 표에서 비운 file_name 은 body9.html 로 읽힌다
     repo := Repository(dir)
@@ -1860,7 +1750,7 @@ CaseStatusLabelFitsLongestCombination() {
         mw._status.GetPos(&px, &py, &pw, &ph)
         T.True(py >= 650, "상태 줄이 탭(y650) 위로 올라갔습니다: y" . py)
         for code in ["ko", "en", "pl"] {
-            for st in ["changed", "restored", "pending"] {
+            for st in ["changed", "restored", "edited", "pending"] {
                 txt := SettingsWindow.StatusLine(res, 3, Lang(code), st)
                 need := MeasureTextHeight(txt, "s9", pw)
                 T.True(need <= ph, code . "/" . st . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
@@ -2240,7 +2130,7 @@ OpenWindowRaw(dir, notes, confirm, extra := "") {
     deps.Notify := (text) => notes.Push(text)
     deps.Confirm := confirm
     if IsObject(extra) {
-        for name in ["Clip", "Shell", "OnApplied", "Settings", "Pick"] {
+        for name in ["Clip", "Shell", "OnApplied", "Settings", "Pick", "Prompt", "AskRename"] {
             if extra.HasProp(name)
                 deps.%name% := extra.%name%
         }
@@ -2272,7 +2162,7 @@ CasePublishGoesThroughPendingAndAppliedWithSnapshot() {
     T.Equal(sets.Length, 1, "★ 덮어쓰기 전에 한 벌을 남기지 않았습니다")
     T.False(InStr(CsvStore.ReadText(sets[1].Path . "\" . RecipientEntry.TableName), "late@corp.internal") > 0
         , "★ 한 벌에 새 내용이 들어갔습니다 (고치기 전이어야 합니다)")
-    T.True(notes.Length > 0 && InStr(notes[notes.Length], "들여놓았습니다") > 0, "끝났다고 알리지 않았습니다")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "적용했습니다") > 0, "끝났다고 알리지 않았습니다")
 }
 T.Case("★★ 발행은 pending 을 거쳐 applied 를 남기고, 덮어쓰기 전에 한 벌을 남긴다", "MGR-50", CasePublishGoesThroughPendingAndAppliedWithSnapshot)
 
@@ -2550,7 +2440,7 @@ CaseRestoreThroughTheWindow() {
     mw._RestoreSnapshot()                                   ; 1) 같은 한 벌이 아니다 -> 요약을 묻고 [예]
     T.Equal(asked.Length, 1, "요약 확인을 묻지 않았습니다")
     T.Equal(FileRead(full, "UTF-8"), original, "★ 표는 같고 HTML 만 달라도 되돌려야 합니다")
-    T.True(notes.Length > 0 && InStr(notes[notes.Length], "들여놓았습니다") > 0, "끝났다고 알리지 않았습니다")
+    T.True(notes.Length > 0 && InStr(notes[notes.Length], "적용했습니다") > 0, "끝났다고 알리지 않았습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 2, "★ 되돌리기 전에 한 벌을 남기지 않았습니다")
 
     asked.Length := 0, notes.Length := 0
@@ -2636,7 +2526,7 @@ CaseLangDefaultIsKorean() {
             T.Equal(mw.SaveButtonText, "설정 저장")
             T.Contains(mw.StatusText, "문제 없습니다")
             T.Contains(mw._gui.Title, "Outlook Template 설정")
-            T.Equal(mw._lvMenu.GetText(0, 2), "1단 메뉴")
+            T.Equal(mw.Table.ColumnTitle(2), "1단 메뉴")
             T.Equal(mw._lvGroup.GetText(0, 3), "쓰임")
             T.Equal(mw._lvBody.GetText(0, 3), "HTML 파일")
         }
@@ -2662,7 +2552,7 @@ CaseLangPolishWindow() {
         T.Equal(mw.SaveButtonText, "Zapisz ustawienia")
         T.Equal(mw.StatusText, "Brak problemów.")
         T.Contains(mw._gui.Title, "Ustawienia")
-        T.Equal(mw._lvMenu.GetText(0, 2), "Menu poziom 1")
+        T.Equal(mw.Table.ColumnTitle(2), "Menu poziom 1")
         T.Equal(mw._lvGroup.GetText(0, 3), "Użycia")
         T.Equal(mw._lvBody.GetText(0, 3), "Plik HTML")
         T.Contains(mw._ddLevel.Text, "Naciśnięcia: ", "누름 횟수 목록이 폴란드어가 아닙니다")
@@ -2688,7 +2578,7 @@ CaseLangEnglishWindow() {
             T.True(HasText(all, want), "★ 영어 버튼이 아닙니다: " . want)
         T.Equal(mw.SaveButtonText, "Save settings")
         T.Equal(mw.StatusText, "No problems.")
-        T.Equal(mw._lvMenu.GetText(0, 5), "To")
+        T.Equal(mw.Table.ColumnTitle(5), "To groups")
         T.Equal(mw._lvGroup.GetText(0, 1), "Group ID")
         ; [일반] 탭의 저장 칸은 바뀐 값이 있으면 ● 를 붙인다 (번역한 글 앞에)
         mw._setCtrls["CcToBodyTabs"].Text := "7"
@@ -2717,13 +2607,13 @@ CaseStaticTextsFollowLang() {
     T.Equal(SettingsWindow.StatusLine(ok, 0, pl), "Brak problemów.")
     T.Equal(SettingsWindow.StatusLine(ok, 2, en), "Empty bodies: 2 — fill them in on the Email bodies tab")
     errs := { Errors: ["a", "b"], Warnings: ["c"] }
-    T.Equal(SettingsWindow.StatusLine(errs, 0, en), "Errors: 2 · Warnings: 1 — click [Validate]. Fix them in the workbook.")
+    T.Equal(SettingsWindow.StatusLine(errs, 0, en), "Errors: 2 · Warnings: 1 — click [Validate]. Fix menus here, group addresses in Excel.")
     T.Equal(SettingsWindow.StatusLine(errs, 1, pl)
-        , "Błędy: 2 · Ostrzeżenia: 1 — kliknij [Sprawdź]. Popraw w skoroszycie. · Puste treści: 1 — uzupełnij je na karcie Treści e-maili")
+        , "Błędy: 2 · Ostrzeżenia: 1 — kliknij [Sprawdź]. Menu popraw tutaj, adresy grup w Excelu. · Puste treści: 1 — uzupełnij je na karcie Treści e-maili")
     warns := { Errors: [], Warnings: ["c", "d", "e"] }
     T.Equal(SettingsWindow.StatusLine(warns, 0, en), "Warnings: 3 — it still works. Click [Validate] to check.")
     ; ko 는 전과 같은 글이다
-    T.Equal(SettingsWindow.StatusLine(errs, 0), "오류 2개 · 경고 1개 — [검증] 을 눌러 보세요. 고치는 곳은 통합문서입니다.")
+    T.Equal(SettingsWindow.StatusLine(errs, 0), "오류 2개 · 경고 1개 — [검증] 을 눌러 보세요. 메뉴는 이 창에서, 그룹 주소는 엑셀에서 고칩니다.")
     T.Equal(SettingsWindow.StatusLine(warns, 0), "경고 3개 — 동작은 합니다. [검증] 으로 확인해 보세요.")
 
     lvl := { Seq: 2, Name: "Fast", IsEnabled: false }
@@ -2734,22 +2624,6 @@ CaseStaticTextsFollowLang() {
     T.Contains(SettingsWindow.BodyPreviewText("x.html", false, 0, "", "", pl), "[★ Importuj treść ze schowka]", "버튼 이름이 안내문에 들어가야 합니다")
     T.Contains(SettingsWindow.BodyPreviewText("x.html", false, 0, "", "", en), "The HTML file does not exist.")
     T.Contains(SettingsWindow.BodyPreviewText("x.html", true, 10, "20261108143022", "<p></p>", en), "(no text)")
-
-    rows := SettingsWindow.BuildMenuTable(NewSession(), "1", pl)
-    sawSep := false
-    for r in rows {
-        if r.IsSep
-            sawSep := sawSep || InStr(r.Level1 . r.Level2, "Linia podziału") > 0
-    }
-    T.True(sawSep, "구분선 줄이 폴란드어가 아닙니다")
-    ps := Fx.StandardParts()
-    ps.Menus.Push(Fx.Act("1", "Tools", "Insert Template", "pastesnippet", "", "BODY1"))
-    toolRows := SettingsWindow.BuildMenuTable(EditSession(ps.Levels, ps.Menus, ps.Groups, ps.Bodies), "1", pl)
-    tool := FindRow(toolRows, "Tools", "Insert Template")
-    T.NotEqual(tool, "")
-    T.Equal(tool.To, "(nieużywane)", "받는 사람을 안 쓰는 줄의 (안 씀) 이 폴란드어가 아닙니다")
-    T.Equal(tool.Cc, "(nieużywane)")
-    T.Equal(SettingsWindow.BuildMenuTable(NewSession(), "3", en)[1].Body, "(no body)")
 
     ; 되돌릴 파일이 없다는 글 (CopyInto 가 던진다)
     T.Throws(() => SettingsChanges.CopyInto(["nope.tsv"], T.TempDir(), T.TempDir(), pl), "Nie znaleziono pliku do przywrócenia: nope.tsv")
@@ -2790,13 +2664,13 @@ CaseEverySettingsStringFillsPlaceholders() {
     for row in StringsSettings.Rows {
         count += 1
         for code in ["ko", "en", "pl"] {
-            txt := Lang(code).Tr(row[1], "A1", "B2", "C3", "D4")
+            txt := Lang(code).Tr(row[1], "A1", "B2", "C3", "D4", "E5")
             T.False(InStr(txt, "[[") > 0, row[1] . "/" . code . ": 키가 없습니다")
             T.False(RegExMatch(txt, "\{\d+\}") > 0, row[1] . "/" . code . ": 채우지 못한 자리 표시자")
             nums := I18n.Placeholders(row[2])
             for n in StrSplit(nums, ",") {
                 if (n != "")
-                    T.Contains(txt, ["A1", "B2", "C3", "D4"][Integer(n)], row[1] . "/" . code . ": {" . n . "} 가 채워지지 않았습니다")
+                    T.Contains(txt, ["A1", "B2", "C3", "D4", "E5"][Integer(n)], row[1] . "/" . code . ": {" . n . "} 가 채워지지 않았습니다")
             }
             if (code != "ko")
                 T.False(HangulIn(txt), row[1] . "/" . code . ": 한글이 섞였습니다")
@@ -2810,9 +2684,8 @@ T.Case("★ 설정 창 글자 표: 자리 표시자가 다 채워지고 en · pl
 CaseHintsNameTheRealButtons() {
     for code in ["ko", "en", "pl"] {
         tr := Lang(code)
-        foot := tr.Tr("settings.menuFooter", tr.Tr("settings.btnEditExcel"), tr.Tr("settings.btnImportExcel"))
-        T.Contains(foot, "[" . tr.Tr("settings.btnEditExcel") . "]", code . ": 편집 버튼 이름이 안내문에 없습니다")
-        T.Contains(foot, "[" . tr.Tr("settings.btnImportExcel") . "]")
+        T.Contains(tr.Tr("settings.menuHint", tr.Tr("settings.btnMenuApply")), "[" . tr.Tr("settings.btnMenuApply") . "]", code . ": [적용] 이름이 안내문에 없습니다")
+        T.Contains(tr.Tr("settings.grpNeedsCount", 2, tr.Tr("settings.btnEditExcel")), "[" . tr.Tr("settings.btnEditExcel") . "]")
         T.Contains(tr.Tr("settings.saveHint", tr.Tr("settings.btnSaveSettings")), "[" . tr.Tr("settings.btnSaveSettings") . "]")
         T.Contains(tr.Tr("settings.fileNotFound", "p", tr.Tr("settings.btnImportClip")), "[" . tr.Tr("settings.btnImportClip") . "]")
         ; 쓰임 머리글을 따옴표로 가리킨다
@@ -2912,12 +2785,11 @@ CaseFixedWidthLabelsFitEveryLanguage() {
             , ["settings.step1Note", kw - 160, "s8", 4, ""], ["settings.step5Note", kw - 94, "s8", 4, ""]
             , ["settings.stepPasteEnter", kw, "s9", 4, ""], ["settings.step6Note", kw, "s9", 4, ""]
             , ["settings.restoreClipCheck", kw, "s9", 24, ""]
-            , ["settings.menuIntro", 900, "s8", 4, ""]
-            , ["settings.saveHint", 910, "s8", 4, tr.Tr("settings.btnSaveSettings")]
+            , ["settings.saveHint", SettingsWindow.Wide, "s8", 4, tr.Tr("settings.btnSaveSettings")]
             , ["settings.levelPicker", 115, "s9", 4, ""]
-            , ["settings.hdrStep", SettingsWindow.ColAction - 25, "s9 bold", 8, ""]
+            , ["settings.hdrStep", SettingsWindow.ColAction - SettingsWindow.ColStep, "s9 bold", 8, ""]
             , ["settings.hdrKeyValue", SettingsWindow.ColRule - SettingsWindow.ColAction, "s9 bold", 8, ""]
-            , ["settings.hdrWait", 935 - SettingsWindow.ColRule, "s9 bold", 8, ""]
+            , ["settings.hdrWait", SettingsWindow.Right - SettingsWindow.ColRule, "s9 bold", 8, ""]
             , ["settings.grpMembers", 590, "s9 bold", 4, ""], ["settings.backupTitle", 630, "s9 bold", 4, ""]
             , ["settings.sectionForward", 630, "s9 bold", 4, ""]
             , ["settings.editNewFile", 800, "s9", 4, realPath]
@@ -2931,9 +2803,10 @@ CaseFixedWidthLabelsFitEveryLanguage() {
                 tooWide.Push(code . ": " . c[1] . " " . need . "px > " . c[2] . "px")
         }
         ; 두 줄까지 허용하는 안내: 높이가 자리 안에 들어가는가 (자리 = 다음 컨트롤까지)
-        ;   프리셋 안내 w520 y88 -> 머리줄 y118 (30px), 메뉴 · 그룹 · 본문 탭 하단 안내는 아래에 컨트롤이 없다
-        for c in [["settings.presetHint", 520, 30, ""]] {
-            hh := MeasureTextHeight(tr.Tr(c[1]), "s8", c[2])
+        ;   프리셋 안내 y88 -> 머리줄 y118 (30px), 메뉴 · 그룹 · 본문 탭 하단 안내는 아래에 컨트롤이 없다
+        for c in [["settings.presetHint", SettingsWindow.Right - SettingsWindow.ColAction - 160, 30, ""]
+            , ["settings.menuHint", SettingsWindow.Wide, 44, tr.Tr("settings.btnMenuApply")]] {
+            hh := MeasureTextHeight(tr.Tr(c[1], c[4]), "s8", c[2])
             if (hh > c[3])
                 tooWide.Push(code . ": " . c[1] . " 높이 " . hh . "px > " . c[3] . "px")
         }
@@ -2943,10 +2816,9 @@ CaseFixedWidthLabelsFitEveryLanguage() {
             tooWide.Push(code . ": settings.restorePick 높이 " . ph . "px 가 너무 큽니다")
 
         ; ListView 머리글: 진짜 컨트롤의 열 폭(LVM_GETCOLUMNWIDTH)을 읽어 가장 좁은 열까지 본다.
-        ;   (메뉴 목록의 2번째 이후 열은 AutoHdr 라 머리글에 맞게 자란다)
         mw := OpenLangWindow(code)
         try {
-            for pair in [[mw._lvGroup, "group", 3], [mw._lvMember, "member", 4], [mw._lvBody, "body", 6], [mw._lvMenu, "menu", 1]] {
+            for pair in [[mw._lvGroup, "group", 3], [mw._lvMember, "member", 4], [mw._lvBody, "body", 6]] {
                 lvc := pair[1]
                 loop pair[3] {
                     hdr := lvc.GetText(0, A_Index)
@@ -2954,6 +2826,10 @@ CaseFixedWidthLabelsFitEveryLanguage() {
                     if (MeasureTextWidth(hdr) + 16 > colW)
                         tooWide.Push(code . ": " . pair[2] . " 목록 머리글 [" . hdr . "] " . (MeasureTextWidth(hdr) + 16) . "px > 열 " . colW . "px")
                 }
+            }
+            for name, look in MenuTable.Look {
+                if (MeasureTextWidth(tr.Tr(look.Key), "s9 bold") + 12 > look.W)
+                    tooWide.Push(code . ": 메뉴 표 제목 [" . tr.Tr(look.Key) . "] > 열 " . look.W . "px")
             }
             ; 본문 목록 '파일' 칸 (4번째 열)의 글: 없음 · 비어 있음 · 크기
             colW := SendMessage(0x101D, 3, 0, mw._lvBody.Hwnd)
@@ -2992,13 +2868,6 @@ CaseActionAndFieldNamesTranslated() {
     T.Equal(ActionRegistry.DisplayName("forward"), "전달", "언어를 안 주면 한국어입니다")
     T.Equal(ActionRegistry.DisplayName("forward", Lang("ko")), "전달")
     T.Equal(ActionRegistry.DisplayName("무언가새로운것", pl), "무언가새로운것", "모르는 동작은 이름 그대로")
-
-    ; 메뉴 표의 동작 칸
-    ps := Fx.StandardParts()
-    ps.Menus.Push(Fx.Act("1", "Tools", "Insert Template", "pastesnippet", "", "BODY1"))
-    rows := SettingsWindow.BuildMenuTable(EditSession(ps.Levels, ps.Menus, ps.Groups, ps.Bodies), "1", pl)
-    tool := FindRow(rows, "Tools", "Insert Template")
-    T.Equal(tool.Action, "Wstaw fragment")
 
     ; [일반] 탭: 칸 이름 · 단계 대기 이름이 글자 표에서 온다
     for code in ["en", "pl"] {

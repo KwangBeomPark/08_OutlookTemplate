@@ -2,14 +2,13 @@
 
 ; ==============================================================================
 ; src/ui/SettingsWindow.ahk  (L3 UI)
-; 설정 화면: 지금 돌고 있는 설정을 보여주고, 통합문서를 열고 읽어 들이고,
-; 스냅샷에서 되돌린다. 본문 HTML 과 이 PC 설정은 여기서 고친다 (SPEC.md §6)
+; 설정 화면: 메뉴 표와 누름 횟수를 고치고(1.6), 통합문서를 열고 읽어 들이고,
+; 스냅샷에서 되돌린다. 본문 HTML 과 이 PC 설정도 여기서 고친다 (SPEC.md §6)
 ;
-; ★ 1.3.0 부터 **표는 여기서 고치지 않는다.** 네 표의 원본은 통합문서
-;   (UserSetting\AppSetting.xlsx · 1.3.0 에서는 설정.xlsx) 다. 그래서 [저장] 도
-;   되돌리기(undo)도 없다.
-;   (이 머리 주석은 한동안 옛 편집 화면을 설명하고 있었다 - "디스크 쓰기는 [저장]
-;    한 곳뿐" 이라고. 1.3.0 SPEC 6장을 다시 쓰다 고쳤다.)
+; ★ 표의 원본은 *_current.tsv 네 장이다. 메뉴 편집은 **편집 사본**(MenuDraft)에만 쌓이고 [적용] 을 눌러야
+;   기록된다. 받는 사람 그룹의 주소는 통합문서에서만 고친다 (docs/design/menu-editor.md §1).
+; ★ 적용하지 않은 편집이 있으면 사본이 사라지는 **모든** 길(닫기 · 다시 읽기 · 종료 · 다시 시작 · 읽어오기 ·
+;   되돌리기)에서 먼저 묻는다 - ConfirmDiscard 하나를 지난다.
 ;
 ; 이 창이 하는 일은 **보여주고 누르는 것뿐**이다. 판단은 다른 곳에 있다.
 ;   - 들여놓을 수 있는가          app/CandidateCheck.ahk (읽어오기·되돌리기가 함께 쓴다)
@@ -23,7 +22,7 @@
 ; - #Include 도 전역 변수도 없다. 조립 루트가 포함한다
 ; - Build*Table 은 static 순수 함수다. 창을 띄우지 않고 내용만 검증할 수 있다
 ; - 디스크 쓰기는 이 창에 없다:
-;     표 네 장   SettingsChanges.Publish -> SettingsPublisher.Publish
+;     표 네 장   SettingsChanges.ApplyMenuEdit · ApplyImport · Restore -> SettingsPublisher.Publish
 ;     본문 HTML  SettingsChanges.WriteBody ([HTML 직접 수정] · 서식 가져오기가 함께 지난다)
 ;   이 PC 설정(settings.ini)은 SettingsStore 가 따로 쓴다
 ; - 바깥 프로그램 실행은 주입받은 ShellRunner 로만 한다 (경로 이탈을 거기서 막는다)
@@ -45,9 +44,6 @@ class SettingsWindow {
     }
 
     ; 한국어 기본 글자 (시험이 읽는다). 화면은 this._lang 으로 쓴다.
-    static SepText => SettingsWindow.PickLang().Tr("settings.sepText")
-    static NotUsedText => SettingsWindow.PickLang().Tr("settings.notUsed")
-    static NoBodyText => SettingsWindow.PickLang().Tr("settings.noBody")
     static OffMark => SettingsWindow.PickLang().Tr("settings.markOff")
     static OnMark => SettingsWindow.PickLang().Tr("settings.markOn")
 
@@ -87,71 +83,19 @@ class SettingsWindow {
     ; 순수 함수 (GUI 없음, 디스크 없음, 입력을 바꾸지 않음)
     ; ==========================================================================
 
-    ; 한 누름 횟수의 메뉴 줄을 표로 만든다.
-    ; Index 는 EditSession 안의 위치다. 화면 줄 번호와 절대 섞지 않는다.
-    static BuildMenuTable(ses, seq, useLang := 0) {
-        out := []
-        if (!IsObject(ses))
-            return out
-        tr := SettingsWindow.PickLang(useLang)
-        sepText := tr.Tr("settings.sepText")
-        no := 0
-        entries := ses.RowsForSeq(seq)
-        for e in entries {
-            mrow := e.Row
-            no := SettingsWindow.PadNo(A_Index, entries.Length)
-            if mrow.IsGroupSeparator {
-                out.Push({ Index: e.Index, No: no, Level1: sepText,
-                    Level2: "", Action: "", To: "", Cc: "", Body: "",
-                    Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
-                continue
-            }
-            if mrow.IsItemSeparator {
-                out.Push({ Index: e.Index, No: no, Level1: mrow.Level1,
-                    Level2: sepText, Action: "", To: "", Cc: "", Body: "",
-                    Note: mrow.Note, Enabled: mrow.IsEnabled, IsSep: true })
-                continue
-            }
-
-            act := mrow.ActionName
-            usesTo := ActionRegistry.UsesRecipients(act)
-            notUsed := tr.Tr("settings.notUsed")
-            bodyText := mrow.HasBody ? Trim(mrow.BodyId) : tr.Tr("settings.noBody")
-
-            out.Push({
-                Index: e.Index, No: no,
-                Level1: mrow.Level1,
-                Level2: mrow.Level2,
-                Action: ActionRegistry.DisplayName(act, tr),
-                To: usesTo ? SettingsWindow.JoinCells(mrow.ToGroups, mrow.ToEmails) : notUsed,
-                Cc: usesTo ? SettingsWindow.JoinCells(mrow.CcGroups, mrow.CcEmails) : notUsed,
-                Body: bodyText,
-                Note: (act = "openurl" || act = "runcommand")
-                    ? Trim(mrow.Target . "  " . mrow.Note)
-                    : mrow.Note,
-                Enabled: mrow.IsEnabled, IsSep: false })
-        }
-        return out
-    }
-
-    ; 받는 사람 그룹 칸과 주소 칸을 한 칸에 보인다 ("grpA; kim@corp.example"). 다음 판의 메뉴 표가
-    ; 칸을 나눠 보이기 전까지 이 읽기 전용 목록이 주소 칸을 숨기지 않게 한다.
-    static JoinCells(groups, emails) {
-        g := Trim(groups), e := Trim(emails)
-        if (g = "")
-            return e
-        if (e = "")
-            return g
-        return g . "; " . e
-    }
-
     ; 그룹 목록. 인원수와 "메뉴에서 몇 곳이 쓰는가" 를 함께 보여준다.
     ; 쓰임이 0 인 그룹은 지워도 안전하다는 뜻이고, 1 이상이면 이름 바꾸기가
     ; menus_current.tsv 를 함께 고친다는 뜻이다.
+    ; Pending: 켜진 주소가 없어서 그 그룹을 쓰는 메뉴가 전달되지 않는다 (Catalog.PendingGroups - 검증 경고와 같은 목록).
+    ;   그룹 표에 아직 한 줄도 없는 이름도 함께 나온다 - 메뉴에 새로 적은 그룹이 그렇다.
     static BuildGroupTable(ses) {
         out := []
         if (!IsObject(ses))
             return out
+        waiting := Map()
+        waiting.CaseSense := "Off"
+        for one in ses.Snapshot().PendingGroups()
+            waiting[one.GroupId] := one.Uses
         for gid in ses.GroupIdList() {
             members := ses.GroupMembers(gid)
             active := 0
@@ -160,8 +104,12 @@ class SettingsWindow {
                     active++
             }
             out.Push({ GroupId: gid, Count: members.Length, Active: active,
-                UsedCount: ses.GroupUsage(gid).Length })
+                UsedCount: ses.GroupUsage(gid).Length, Pending: waiting.Has(Trim(gid)) })
+            if waiting.Has(Trim(gid))
+                waiting.Delete(Trim(gid))
         }
+        for gid in waiting
+            out.Push({ GroupId: gid, Count: 0, Active: 0, UsedCount: ses.GroupUsage(gid).Length, Pending: true })
         return out
     }
 
@@ -264,12 +212,13 @@ class SettingsWindow {
             return tr.Tr("settings.statusWbChanged", tr.Tr("settings.btnImportExcel")) . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         if (applyState = "restored")
             return tr.Tr("settings.statusWbRestored") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
+        if (applyState = "edited")
+            return tr.Tr("settings.statusWbEdited") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         if (applyState = "pending")
             return tr.Tr("settings.statusWbPending") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         btnCheck := tr.Tr("settings.btnValidate")
-        ; ★ 이 창에는 [저장] 이 없다 (1.3.0). 그래서 "저장할 수 있다/없다" 고 말하지
-        ;   않는다 - 누를 데가 없는 버튼을 가리키게 된다. 지금 돌고 있는 설정의 상태와
-        ;   고치는 곳(통합문서)을 말한다.
+        ; ★ 여기는 **지금 돌고 있는 설정**의 상태를 말한다. 적용하지 않은 메뉴 편집의 상태(틀린 칸 · 변경 건수)는
+        ;   메뉴 표 아래 줄이 따로 말한다.
         empty := (emptyBodies > 0) ? tr.Tr("settings.statusEmpty", emptyBodies) : ""
         more := (empty != "") ? " · " . empty : ""
         if (res.Errors.Length = 0 && res.Warnings.Length = 0)
@@ -331,31 +280,39 @@ class SettingsWindow {
     _laterArmed := false
     _tab := ""
     _ddLevel := ""
-    _lvMenu := ""
+    _table := ""             ; MenuTable (메뉴 표)
+    _draft := ""             ; MenuDraft - 적용하지 않은 편집이 쌓이는 사본. _ses 와 함께 새로 만든다 (_StartDraft)
+    _draftOp := ""           ; 사본을 만들 때의 마지막 적용 번호
+    _editRev := 0            ; 사본이 바뀔 때마다 는다. _letGo: 버려도 된다고 답을 받은 때의 값 (LetGoStands)
+    _letGo := -1
+    _draftBlock := ""        ; 사본을 만들었지만 고칠 수 없는 까닭 ("" = 고칠 수 있다)
+    _problems := []          ; 사본의 틀린 칸들 (MenuDraft.Problems)
+    _orderLine := ""         ; 1단 이름을 차례로 이은 한 줄
+    _menuNote := ""          ; 표 아래: 적용 안 한 변경의 수
+    _menuError := ""         ; 그 아래: 틀린 칸 · 거절한 까닭. 있을 때만 도움말(_menuHint) 자리에 보인다
+    _menuHint := ""
+    _levelBtns := {}         ; 누름 횟수 · 1단 이름 단추들
+    _btnApply := "", _btnDiscard := ""
+    _tabMarked := false      ; 탭 제목에 * 를 붙였다
+    _groupNote := ""         ; [수신자 그룹] 탭 맨 위의 줄 (주소가 필요한 그룹 수)
+    _prompt := ""            ; 시험이 글자 묻는 창 대신 답을 주는 함수 ((title, fields) -> 글자들 또는 "")
+    _askRename := ""         ; 시험이 1단 이름 창 대신 답을 주는 함수 ((draft, seq, current) -> { Old, New, All } 또는 "")
     _lvGroup := ""
     _lvMember := ""
     _lvBody := ""
     _status := ""
 
     ; 화면 줄 -> EditSession 안의 위치.
-    _menuIdx := []
     _memberIdx := []
-    _bodyIdx := []
+    _bodyIdx := []           ; 본문 목록의 줄마다 { Index: EditSession 의 자리 (적용 전 새 본문이면 0), Body }
     _groupIds := []
     _bodyPreview := ""
     _seqList := []
     _setCtrls := Map()       ; 설정 키 -> 컨트롤
 
-    ; ★★ **"디스크가 창과 다른가" 를 재는 기준이 사라졌다.** 그럴 필요가 없어졌다.
-    ;
-    ;    전에는 이 창도 표를 고쳤기 때문에, 저장할 때 "그 사이 엑셀이 파일을 바꿨나"
-    ;    를 재야 했다. 그 기준을 잘못 잡아서 **평소 저장마다 "지금 저장하면
-    ;    사라집니다" 가 뜨고, 기본 단추가 디스크 다시 읽기여서 엔터 한 번에 방금
-    ;    고친 것이 버려지던** 결함이 있었다 (_DiskChangeSummary).
-    ;
-    ;    이제 표를 고치는 곳이 통합문서 하나이므로 **겨룰 상대가 없다.** 기준도,
-    ;    그 물음도, 그 결함이 살던 자리도 함께 없어졌다. 줄 수를 줄인 것이 아니라
-    ;    버그의 한 종류를 없앤 것이다.
+    ; ★ 편집 사본은 "무엇 위에서 고쳤는가" 를 지문(BaseStamp)과 적용 번호(_draftOp)로 든다. 전에 화면의 사본과 디스크를
+    ;   어림으로 견주다가, 평소 저장마다 "지금 저장하면 사라집니다" 가 뜨고 기본 단추가 다시 읽기여서 엔터 한 번에
+    ;   고친 것이 버려졌다 (1.3.0 이전). 견주는 곳은 SettingsChanges.PlanMenuEdit 하나다.
 
     ; 창 제목. 버전을 알면 괄호로 붙인다 - 어느 판을 보고 있는지 창만 보고 알 수 있다.
     static WindowTitle(version := "", useLang := 0) {
@@ -365,6 +322,7 @@ class SettingsWindow {
     }
 
     ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Pick, Publisher, Workbook }
+    ;   Prompt · AskRename: 시험이 글자 묻는 창 · 1단 이름 창 대신 답을 주는 함수.
     ;   Confirm · Choose · Pick: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호 · 목록 번호).
     ;   Publisher · Workbook: 시험이 끼워 넣는 발행기 · 통합문서 서비스 (조립 루트는 주지 않는다).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
@@ -376,6 +334,8 @@ class SettingsWindow {
         this._publisher := deps.HasProp("Publisher") ? deps.Publisher : ""
         this._workbook := deps.HasProp("Workbook") ? deps.Workbook : ""
         this._pick := deps.HasProp("Pick") ? deps.Pick : ""
+        this._prompt := deps.HasProp("Prompt") ? deps.Prompt : ""
+        this._askRename := deps.HasProp("AskRename") ? deps.AskRename : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
         this._dataDir := deps.HasProp("DataDir") ? deps.DataDir : ""
         this._clip := deps.HasProp("Clip") ? deps.Clip : ""
@@ -421,6 +381,7 @@ class SettingsWindow {
             return
         }
 
+        this._StartDraft()
         this._Build()
         this.RefreshAll()
         this._GoToTab(tabIndex)
@@ -461,10 +422,26 @@ class SettingsWindow {
         if (tabIndex < 1 || this._tab = "")
             return
         try this._tab.Value := tabIndex
+        this._OnTabShown()
+    }
+
+    ; 탭이 바뀌었다: 고치던 칸을 확정하고, 본문 탭이면 쓰임(편집 사본으로 센다)을 다시 그린다
+    _OnTabShown() {
+        if (!IsObject(this._table) || !IsObject(this._draft))
+            return
+        this._table.CommitEdit()
+        if (this._tab.Value = SettingsWindow.TabBodies)
+            this.RefreshBodies()
     }
 
     ; 묻지 않고 닫는다 (테스트와 비상 종료용). 저장하지 않은 변경은 버린다.
     Destroy() {
+        if IsObject(this._table)
+            this._table.Destroy()
+        this._table := ""
+        this._draft := ""
+        this._problems := []
+        this._tabMarked := false
         if IsObject(this._onActivate) {
             try OnMessage(0x0006, this._onActivate, 0)
             this._onActivate := ""
@@ -486,7 +463,10 @@ class SettingsWindow {
 
     ; 테스트가 들여다볼 수 있는 현재 상태. 화면을 띄우지 않고 확인하기 위한 것이다.
     Session => this._ses
-    MenuRowCount => this._menuIdx.Length
+    MenuRowCount => IsObject(this._table) ? this._table.RowCount : 0
+    Draft => this._draft
+    Table => this._table
+    MenuNoteText => (this._menuNote = "") ? "" : Trim(this._menuNote.Value . "`n" . this._menuError.Value, "`n")
     GroupRowCount => this._groupIds.Length
     MemberRowCount => this._memberIdx.Length
     BodyRowCount => this._bodyIdx.Length
@@ -495,6 +475,11 @@ class SettingsWindow {
     ; 업데이트 설치가 이것을 본다 - 고치던 본문 · 설정을 말없이 버리지 않으려고.
     IsOpen => (this._gui != "")
 
+    ; 탭 안의 왼쪽 · 오른쪽 끝. 메뉴 표 10칸이 들어가는 너비다 (1366 화면 · 1920 화면의 150% 배율에 들어간다).
+    static Left := 22
+    static Right => SettingsWindow.Left + MenuTable.TotalWidth()
+    static Wide => MenuTable.TotalWidth()
+
     _Build() {
         g := Gui("-MaximizeBox", SettingsWindow.WindowTitle(this._version, this._lang))
         g.SetFont("s9", "Segoe UI")
@@ -502,14 +487,15 @@ class SettingsWindow {
         g.MarginY := 0
         this._gui := g
         g.OnEvent("Close", (*) => this._OnClose())
-        g.OnEvent("Escape", (*) => this._OnClose())
+        g.OnEvent("Escape", (*) => this._OnEscape())
 
         ; ★ 4번째 [일반] 탭은 **언제나** 만든다. 자동 백업(되돌리기)이 거기 산다 -
         ;   settings.ini 를 못 읽은 PC 에서 되돌리는 길까지 없어지면 안 된다.
         ;   전달 동작 칸만 settings.ini 를 읽었을 때 나온다.
         tabs := [this._lang.Tr("settings.tabMenus"), this._lang.Tr("settings.tabGroups")
             , this._lang.Tr("settings.tabBodies"), this._lang.Tr("settings.tabGeneral")]
-        this._tab := g.Add("Tab3", "x10 y10 w950 h640", tabs)
+        this._tab := g.Add("Tab3", "x10 y10 w" . (SettingsWindow.Right + 12 - 10) . " h640", tabs)
+        this._tab.OnEvent("Change", (*) => this._OnTabShown())
 
         this._BuildTabMenus(g)
         this._BuildTabGroups(g)
@@ -520,26 +506,17 @@ class SettingsWindow {
         ; 상태 글은 en · pl 에서 두 줄이 될 수 있다 - 세로 가운데 맞춤(+0x200)을 쓰지 않는다.
         ; 탭은 y650 에서 끝난다. 윗줄(통합문서 적용 상태) + 오류 · 경고 + 빈 본문이 붙으면 en · pl 에서 네 줄까지 간다
         ; (tests/test_settings_window 가 가장 긴 조합을 재어 본다).
-        this._status := g.Add("Text", "x22 y654 w556 h64", "")
+        this._status := g.Add("Text", "x22 y654 w" . (SettingsWindow.Right - 380 - 22) . " h64", "")
 
-        ; ★★ 아래 줄이 이 판의 전부다.
-        ;
-        ;    표를 고치는 곳은 **통합문서 하나**다. 그래서 [저장] 이 없다 - 저장할
-        ;    작업 사본이 없기 때문이다. [읽어오기] 가 검증하고, 무엇이 달라지는지
-        ;    보여주고, 받아들이면 그 자리에서 네 장을 함께 기록한다. 한 걸음이다.
-        ;
-        ;    [되돌리기] 도 없다. 작업 사본이 없으니 되돌릴 것이 없다. 되돌리기는
-        ;    **자동 백업에서 복원**하는 일이 됐다 - 그것이 유일한 그물이다.
-        ;
         ; ★ 1.4.1: 아래 줄은 매일 쓰는 셋뿐이다 - [엑셀에서 편집하기] [엑셀에서 읽어오기]
         ;   [검증]. 사장님이 "버튼이 너무 많아 헷갈린다" 고 하셨다. 되돌리기와 백업 폴더는
         ;   사고가 났을 때만 쓰는 것이라 [일반] 탭의 '자동 백업' 으로 옮겼고, [닫기] 는
         ;   창의 X · Esc 와 같은 일이라 뺐다.
-        this._Btn(g, "x590 y660 w132 h28", this._lang.Tr("settings.btnEditExcel"), (*) => this._EditInExcel())
-        this._Btn(g, "x726 y660 w132 h28", this._lang.Tr("settings.btnImportExcel"), (*) => this._ImportFromExcel())
+        this._Btn(g, "x" . (SettingsWindow.Right - 362) . " y660 w132 h28", this._lang.Tr("settings.btnEditExcel"), (*) => this._EditInExcel())
+        this._Btn(g, "x" . (SettingsWindow.Right - 226) . " y660 w132 h28", this._lang.Tr("settings.btnImportExcel"), (*) => this._ImportFromExcel())
         ; ★ [검증] 도 일하는 동안에는 시작하지 않는다. 읽어오기 · 적용이 엑셀을 기다리는 사이 눌리면 검증 창이 닫힐 때까지
         ;   하던 일이 멈추고, 바뀌는 중인 표를 검증한다 (22라운드, 네온).
-        this._Btn(g, "x862 y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._Exclusive(() => this._ShowValidation()))
+        this._Btn(g, "x" . (SettingsWindow.Right - 90) . " y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._Exclusive(() => this._ShowValidation()))
     }
 
     _Btn(g, opts, text, handler) {
@@ -554,27 +531,40 @@ class SettingsWindow {
     _BuildTabMenus(g) {
         this._tab.UseTab(1)
 
-        ; 라벨 폭은 가장 긴 글(pl)에 맞춰 넓혔다 - 드롭다운은 그만큼 오른쪽으로 옮겼다.
-        g.Add("Text", "x25 y46 w115 h24 +0x200", this._lang.Tr("settings.levelPicker"))
-        this._ddLevel := g.Add("DropDownList", "x145 y44 w300", [])
-        this._ddLevel.OnEvent("Change", (*) => this.RefreshMenus())
-
-        g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y76 w900 h18", this._lang.Tr("settings.menuIntro"))
+        x := SettingsWindow.Left
+        ; 라벨 · 단추 폭은 가장 긴 글(pl)에 맞췄다.
+        g.Add("Text", "x" . x . " y46 w115 h24 +0x200", this._lang.Tr("settings.levelPicker"))
+        this._ddLevel := g.Add("DropDownList", "x" . (x + 118) . " y46 w230", [])
+        this._ddLevel.OnEvent("Change", (*) => this._OnLevelPicked())
+        this._levelBtns := {
+            Rename: this._Btn(g, "x" . (x + 356) . " y45 w110 h26", this._lang.Tr("settings.btnLevelRename"), (*) => this._RenameLevel()),
+            Add: this._Btn(g, "x" . (x + 470) . " y45 w120 h26", this._lang.Tr("settings.btnLevelAdd"), (*) => this._AddLevel()),
+            Delete: this._Btn(g, "x" . (x + 594) . " y45 w120 h26", this._lang.Tr("settings.btnLevelDelete"), (*) => this._DeleteLevel()),
+            Level1: this._Btn(g, "x" . (SettingsWindow.Right - 200) . " y45 w200 h26", this._lang.Tr("settings.btnLevel1Rename"), (*) => this._RenameLevel1()) }
+        ; 한 줄: 길면 … 로 줄이고(0x4000) & 를 글자 그대로 보인다(0x80)
+        g.SetFont("s9 c505050")
+        this._orderLine := g.Add("Text", "x" . x . " y77 w" . SettingsWindow.Wide . " h18 +0x4080", "")
         g.SetFont("s9 c000000")
 
-        ; ★ 읽기 전용이다. **지금 돌고 있는 설정**을 보는 창이고, 고치는 곳은
-        ;   통합문서다. '쓰임' 같은 셈과 검증 오류의 줄 위치는 여기서만 보인다.
-        this._lvMenu := g.Add("ListView", "x25 y98 w910 h400 Grid -Multi ReadOnly",
-            [this._lang.Tr("settings.colNo"), this._lang.Tr("settings.colLevel1")
-            , this._lang.Tr("settings.colLevel2"), this._lang.Tr("settings.colAction")
-            , this._lang.Tr("settings.colTo"), this._lang.Tr("settings.colCc")
-            , this._lang.Tr("settings.colBody"), this._lang.Tr("settings.colNoteTarget")])
+        this._table := MenuTable(g, x, 98, 448, this._lang, {
+            Changed: () => this._OnMenuEdited(),
+            Focused: (row, col) => this._OnCellFocused(row, col),
+            Refused: (text) => this._ShowMenuNote(text),
+            Allowed: () => this._MayEditMenus() })
+
+        y := 552
+        this._levelBtns.Row := this._Btn(g, "x" . x . " y" . y . " w90 h28", this._lang.Tr("settings.btnRowAdd"), (*) => this._table.AddRow())
+        this._levelBtns.RowMenu := this._Btn(g, "x" . (x + 91) . " y" . y . " w30 h28", "▾", (*) => this._ShowAddMenu())
+        this._Btn(g, "x" . (x + 125) . " y" . y . " w90 h28", this._lang.Tr("settings.btnRowDelete"), (*) => this._table.DeleteSelected())
+        this._menuNote := g.Add("Text", "x" . (x + 222) . " y" . (y - 2) . " w" . (SettingsWindow.Wide - 222 - 262) . " h34 +0x80 c505050", "")
+        this._btnDiscard := this._Btn(g, "x" . (SettingsWindow.Right - 250) . " y" . y . " w122 h28", this._lang.Tr("settings.btnMenuCancel"), (*) => this._DiscardEdits())
+        this._btnApply := this._Btn(g, "x" . (SettingsWindow.Right - 122) . " y" . y . " w122 h28", this._lang.Tr("settings.btnMenuApply"), (*) => this._ApplyMenus())
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y508 w910 h40",
-            this._lang.Tr("settings.menuFooter", this._lang.Tr("settings.btnEditExcel")
-                , this._lang.Tr("settings.btnImportExcel")))
+        this._menuHint := g.Add("Text", "x" . x . " y592 w" . SettingsWindow.Wide . " h44",
+            this._lang.Tr("settings.menuHint", this._lang.Tr("settings.btnMenuApply")))
+        g.SetFont("s9 cA00000")
+        this._menuError := g.Add("Text", "x" . x . " y588 w" . SettingsWindow.Wide . " h48 +0x80 Hidden", "")
         g.SetFont("s9 c000000")
     }
 
@@ -584,23 +574,26 @@ class SettingsWindow {
     _BuildTabGroups(g) {
         this._tab.UseTab(2)
 
-        g.SetFont("s9 bold")
-        g.Add("Text", "x25 y46 w300 h20", this._lang.Tr("settings.grpList"))
-        g.Add("Text", "x340 y46 w590 h20", this._lang.Tr("settings.grpMembers"))
+        memberX := 480
+        g.SetFont("s9 cA05000")
+        this._groupNote := g.Add("Text", "x22 y44 w" . SettingsWindow.Wide . " h34", "")
+        g.SetFont("s9 bold c000000")
+        g.Add("Text", "x22 y82 w440 h20", this._lang.Tr("settings.grpList"))
+        g.Add("Text", "x" . memberX . " y82 w" . (SettingsWindow.Right - memberX) . " h20", this._lang.Tr("settings.grpMembers"))
         g.SetFont("s9 norm")
 
-        this._lvGroup := g.Add("ListView", "x25 y68 w300 h430 Grid -Multi ReadOnly",
+        this._lvGroup := g.Add("ListView", "x22 y104 w440 h430 Grid -Multi ReadOnly",
             [this._lang.Tr("settings.colGroupId"), this._lang.Tr("settings.colCount")
-            , this._lang.Tr("settings.colUsed")])
+            , this._lang.Tr("settings.colUsed"), ""])
         this._lvGroup.OnEvent("ItemSelect", (*) => this.RefreshMembers())
 
-        this._lvMember := g.Add("ListView", "x340 y68 w595 h430 Grid -Multi ReadOnly",
+        this._lvMember := g.Add("ListView", "x" . memberX . " y104 w" . (SettingsWindow.Right - memberX) . " h430 Grid -Multi ReadOnly",
             [this._lang.Tr("settings.colEmail"), this._lang.Tr("settings.colName")
             , this._lang.Tr("settings.colNote"), this._lang.Tr("settings.colState")])
 
         ; en · pl 은 줄이 더 길어 3~4줄이 될 수 있다 - 아래에 다른 컨트롤이 없으므로 높이를 넉넉히 둔다.
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y510 w910 h60", this._lang.Tr("settings.groupsFooter", this._lang.Tr("settings.colUsed")))
+        g.Add("Text", "x22 y544 w" . SettingsWindow.Wide . " h60", this._lang.Tr("settings.groupsFooter", this._lang.Tr("settings.colUsed")))
         g.SetFont("s9 c000000")
     }
 
@@ -610,10 +603,9 @@ class SettingsWindow {
     _BuildTabBodies(g) {
         this._tab.UseTab(3)
 
-        ; ★ 본문 **표**는 읽기 전용이다 (통합문서의 bodies 시트에서 고친다).
-        ;   그런데 **본문 글(HTML)은 통합문서에 들어가지 않는다** - 파일이기 때문이다.
-        ;   그래서 아래 세 버튼(미리 보기 · HTML 직접 수정 · 서식 가져오기)은 **반드시
-        ;   남는다.** 이것까지 없애면 본문을 고칠 길이 아예 사라진다.
+        ; ★ [본문 추가] · [본문 삭제] 는 **메뉴 편집 사본**에 들어가 같은 [적용] 으로 기록된다 (1.6).
+        ;   본문 글(HTML)은 파일이라 아래 세 버튼(미리 보기 · HTML 직접 수정 · 서식 가져오기)이 바로 고친다.
+        ;   통합문서에는 들어가지 않으므로 이것까지 없애면 본문을 고칠 길이 아예 사라진다.
         ;
         ; ★ 1.4.2: [편집기로 열기](메모장)를 뺐다. 사장님이 [HTML 직접 수정] 과 무엇이
         ;   다른지 모르겠다고 하셨다. 다른 점은 하나였는데 나쁜 쪽이었다 - 메모장은 앱
@@ -621,23 +613,25 @@ class SettingsWindow {
         ;   [HTML 직접 수정] 은 SettingsChanges.WriteBody 를 지나 백업 · 원자적 쓰기를 거친다.
         ;
         ; ★ 오른쪽은 고른 본문의 **글자만** 미리 본다 (1.4.3). 서식은 [미리 보기].
-        this._lvBody := g.Add("ListView", "x25 y46 w560 h404 Grid -Multi ReadOnly",
+        this._lvBody := g.Add("ListView", "x22 y46 w700 h404 Grid -Multi ReadOnly",
             [this._lang.Tr("settings.colBodyId"), this._lang.Tr("settings.colName")
             , this._lang.Tr("settings.colFile"), this._lang.Tr("settings.colFileState")
             , this._lang.Tr("settings.colUsed"), this._lang.Tr("settings.colState"), ""])   ; 7: 표 안의 자리 (숨김)
         this._lvBody.OnEvent("ItemSelect", (*) => this._ShowBodyPreview())
-        this._bodyPreview := g.Add("Edit", "x595 y46 w340 h404 ReadOnly Multi VScroll")
+        this._bodyPreview := g.Add("Edit", "x732 y46 w" . (SettingsWindow.Right - 732) . " h404 ReadOnly Multi VScroll")
 
-        ; 버튼 폭은 가장 긴 글(pl)에 맞춰 넓혔다. 오른쪽 끝(935)까지는 여유가 있다.
-        this._Btn(g, "x25 y470 w175 h28", this._lang.Tr("settings.btnPreview"), (*) => this._Exclusive(() => this._PreviewBody()))
-        this._Btn(g, "x204 y470 w140 h28", this._lang.Tr("settings.btnEditHtml"), (*) => this._EditBodyHtml())
-        this._Btn(g, "x348 y470 w250 h28", this._lang.Tr("settings.btnImportClip"),
+        ; 버튼 폭은 가장 긴 글(pl)에 맞춰 넓혔다.
+        this._Btn(g, "x22 y458 w130 h28", this._lang.Tr("settings.btnBodyAdd"), (*) => this._AddBody())
+        this._Btn(g, "x156 y458 w130 h28", this._lang.Tr("settings.btnBodyDelete"), (*) => this._DeleteBody())
+        this._Btn(g, "x310 y458 w175 h28", this._lang.Tr("settings.btnPreview"), (*) => this._Exclusive(() => this._PreviewBody()))
+        this._Btn(g, "x489 y458 w140 h28", this._lang.Tr("settings.btnEditHtml"), (*) => this._EditBodyHtml())
+        this._Btn(g, "x633 y458 w250 h28", this._lang.Tr("settings.btnImportClip"),
             (*) => this._ImportBodyFromClipboard())
-        this._Btn(g, "x602 y470 w175 h28", this._lang.Tr("settings.btnOpenFolder"), (*) => this._OpenDataDir())
+        this._Btn(g, "x887 y458 w175 h28", this._lang.Tr("settings.btnOpenFolder"), (*) => this._OpenDataDir())
 
         ; en · pl 은 줄이 더 길어 높이를 넉넉히 둔다 (아래에 다른 컨트롤이 없다).
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y506 w910 h130",
+        g.Add("Text", "x22 y498 w" . SettingsWindow.Wide . " h130",
             this._lang.Tr("settings.bodiesFooter", this._lang.Tr("settings.previewWord"), this._lang.Tr("settings.colUsed")))
         g.SetFont("s9 c000000")
     }
@@ -673,10 +667,10 @@ class SettingsWindow {
 
     ; 표의 열 위치. 열 경계(머리줄 · 세로 줄)는 ColAction · ColRule 이고, 칸 안의 내용은
     ; Indent 만큼 들여 쓴다 (사장님 제안 - 경계에 붙어 있으면 표가 답답해 보였다).
-    static ColStep := 25
-    static ColAction := 245     ; (205 -> 245: en · pl 단계 이름이 더 길다)
-    static ColRule := 600
-    static ColWait := 615
+    static ColStep := 22
+    static ColAction := 280
+    static ColRule := 760
+    static ColWait := 775
     static Indent := 30
 
     ; [설정 저장] 색 칸의 두 모양
@@ -708,9 +702,9 @@ class SettingsWindow {
             y := this._BuildMacroTable(g)
             y := this._BuildLanguageRow(g, y)
         } else {
-            this._SectionTitle(g, 25, 54, this._lang.Tr("settings.sectionForward"))
+            this._SectionTitle(g, 22, 54, this._lang.Tr("settings.sectionForward"))
             g.SetFont("s9 c707070")
-            g.Add("Text", "x25 y80 w910 h40", this._lang.Tr("settings.fallbackNote"))
+            g.Add("Text", "x22 y80 w" . SettingsWindow.Wide . " h40", this._lang.Tr("settings.fallbackNote"))
             g.SetFont("s9 c000000")
         }
         ; 표와 자동 백업 사이를 띄운다 (적어도 28px, 그리고 탭 아래쪽)
@@ -722,12 +716,12 @@ class SettingsWindow {
         cs := SettingsWindow.ColStep, ca := SettingsWindow.ColAction
         cr := SettingsWindow.ColRule, cw := SettingsWindow.ColWait
 
-        this._SectionTitle(g, 25, 44, this._lang.Tr("settings.sectionForward"))
+        this._SectionTitle(g, 22, 44, this._lang.Tr("settings.sectionForward"))
         ; (저장 칸 110 -> 150, 기본값 버튼 120 -> 130: en · pl 글자가 더 길다)
-        this._AddSaveButton(g, 650, 40, 150, 26)
-        this._Btn(g, "x805 y40 w130 h26", this._lang.Tr("settings.btnReset"), (*) => this._Exclusive(() => this._ResetSettings()))
+        this._AddSaveButton(g, SettingsWindow.Right - 285, 40, 150, 26)
+        this._Btn(g, "x" . (SettingsWindow.Right - 130) . " y40 w130 h26", this._lang.Tr("settings.btnReset"), (*) => this._Exclusive(() => this._ResetSettings()))
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y66 w910 h16",
+        g.Add("Text", "x22 y66 w" . SettingsWindow.Wide . " h16",
             this._lang.Tr("settings.saveHint", this._lang.Tr("settings.btnSaveSettings")))
         g.SetFont("s9 c000000")
 
@@ -737,17 +731,17 @@ class SettingsWindow {
         ddp.OnEvent("Change", (*) => this._OnPresetChange())
         this._setCtrls["TimingPreset"] := ddp
         ; en · pl 은 두 줄이 된다. 머리줄(y118)에 닿지 않도록 y88 에서 시작한다 (두 줄 = 약 28px).
-        this._Hint(g, ca + 160, 88, 520, this._lang.Tr("settings.presetHint"))
+        this._Hint(g, ca + 160, 88, SettingsWindow.Right - ca - 160, this._lang.Tr("settings.presetHint"))
 
         ; 머리줄 - 옅은 바탕에 굵은 글씨, 열마다 가운데. 아래 줄은 단계 사이 줄보다 진하다.
         ; (색은 Progress 가 칠한다 - Tab3 안에서는 Text 배경색이 칠해지지 않는다)
-        this._Fill(g, 25, 118, 910, 24, SettingsWindow.HeadBg)
+        this._Fill(g, 22, 118, SettingsWindow.Wide, 24, SettingsWindow.HeadBg)
         g.SetFont("s9 bold c303030")
-        g.Add("Text", "x25 y118 w" . (ca - 25) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrStep"))
+        g.Add("Text", "x22 y118 w" . (ca - 22) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrStep"))
         g.Add("Text", "x" . ca . " y118 w" . (cr - ca) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrKeyValue"))
-        g.Add("Text", "x" . cr . " y118 w" . (935 - cr) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrWait"))
+        g.Add("Text", "x" . cr . " y118 w" . (SettingsWindow.Right - cr) . " h24 Center 0x200 BackgroundTrans", this._lang.Tr("settings.hdrWait"))
         g.SetFont("s9 norm c000000")
-        this._Fill(g, 25, 142, 910, 1, SettingsWindow.HeadLine)
+        this._Fill(g, 22, 142, SettingsWindow.Wide, 1, SettingsWindow.HeadLine)
 
         y := 148
         rh := 27
@@ -813,17 +807,17 @@ class SettingsWindow {
         ; 세로 구분선 둘(단계 | 키 · 값, 키 · 값 | ⏱ 대기)과 표의 마지막 줄 - 전부 옅게
         this._Fill(g, ca, 143, 1, y - 147, SettingsWindow.RowLine)
         this._Fill(g, cr, 143, 1, y - 147, SettingsWindow.RowLine)
-        this._Fill(g, 25, y - 4, 910, 1, SettingsWindow.LastLine)
+        this._Fill(g, 22, y - 4, SettingsWindow.Wide, 1, SettingsWindow.LastLine)
 
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y" . (y + 4) . " w900 h32", this._lang.Tr("settings.stepFooter"))
+        g.Add("Text", "x22 y" . (y + 4) . " w" . SettingsWindow.Wide . " h32", this._lang.Tr("settings.stepFooter"))
         g.SetFont("s9 c000000")
         return y + 36
     }
 
     ; 단계와 단계 사이의 옅은 줄. ②④⑥ 처럼 대기가 두 줄인 단계가 한 덩어리로 보이게 한다.
     _StepRule(g, y) {
-        this._Fill(g, 25, y - 4, 910, 1, SettingsWindow.RowLine)
+        this._Fill(g, 22, y - 4, SettingsWindow.Wide, 1, SettingsWindow.RowLine)
     }
 
     ; 색을 칠한 사각형 (줄 · 띠). Progress 를 100 으로 채워 쓴다 - Tab3 안에서도 칠해진다.
@@ -1000,16 +994,16 @@ class SettingsWindow {
 
     ; 자동 백업 - 팀이 같이 쓰는 표 네 장과 본문을 덮어쓰기 직전마다 남긴 것
     _BuildBackupSection(g, y) {
-        g.Add("Text", "x25 y" . y . " w910 h1 0x10")
+        g.Add("Text", "x22 y" . y . " w" . SettingsWindow.Wide . " h1 0x10")
         ; 무엇을 백업하는지 이름에 적는다 (사장님 제안) - 이 PC 설정은 들어가지 않는다
-        this._SectionTitle(g, 25, y + 10, this._lang.Tr("settings.backupTitle"))
+        this._SectionTitle(g, 22, y + 10, this._lang.Tr("settings.backupTitle"))
         ; en · pl 소개글은 줄이 길어 3~4줄이 된다 - 높이를 키우고 버튼을 그만큼 내렸다.
         g.SetFont("s8 c707070")
-        g.Add("Text", "x25 y" . (y + 34) . " w910 h52",
+        g.Add("Text", "x22 y" . (y + 34) . " w" . SettingsWindow.Wide . " h52",
             this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnImportExcel"), SettingsSnapshots.Keep))
         g.SetFont("s9 c000000")
         ; (되돌리기 버튼 340 -> 470: en · pl 글자가 길다)
-        this._Btn(g, "x25 y" . (y + 90) . " w470 h28", this._lang.Tr("settings.restoreLabel"), (*) => this._RestoreSnapshot())
+        this._Btn(g, "x22 y" . (y + 90) . " w470 h28", this._lang.Tr("settings.restoreLabel"), (*) => this._RestoreSnapshot())
         this._Btn(g, "x501 y" . (y + 90) . " w180 h28", this._lang.Tr("settings.btnOpenSnapshots"), (*) => this._OpenSnapshotsFolder())
     }
 
@@ -1056,6 +1050,7 @@ class SettingsWindow {
         }
         this._reloadWanted := false
         this._ses := this._repo.OpenDraft()
+        this._StartDraft()
         this.RefreshTablesAndStatus()
     }
 
@@ -1134,62 +1129,56 @@ class SettingsWindow {
 
     RefreshLevels() {
         keepSeq := this._SelectedSeq()
-        this._seqList := this._ses.SeqList()
-        items := []
-        for s in this._seqList {
-            idx := this._ses.LevelIndexBySeq(s)
-            if (idx > 0) {
-                items.Push(SettingsWindow.LevelLabel(this._ses.Levels[idx], this._lang))
-            } else {
-                ; menuLevel_current.tsv 에 없는 번호. 숨기면 고칠 수가 없으므로 그대로 보여준다.
-                items.Push(this._lang.Tr("settings.levelUnreg", s))
-            }
+        this._seqList := IsObject(this._draft) ? this._draft.Seqs() : []
+        named := Map(), on := Map()
+        for lvl in (IsObject(this._draft) ? this._draft.Levels() : []) {
+            key := MenuDraft.SeqKey(lvl.Seq)          ; 같은 번호가 둘이면 켜진 줄의 이름 (MenuDraft.LevelName 과 같게)
+            if (!named.Has(key) || (lvl.IsEnabled && !on.Has(key)))
+                named[key] := SettingsWindow.LevelLabel(lvl, this._lang)
+            if lvl.IsEnabled
+                on[key] := true
         }
-        this._ddLevel.Delete()
-        if (items.Length > 0)
-            this._ddLevel.Add(items)
-
+        items := []
         pick := 1
         for i, s in this._seqList {
-            if (s = keepSeq)
+            ; 누름 횟수 표에 없는 번호. 숨기면 고칠 수가 없으므로 그대로 보여준다.
+            items.Push(named.Has(s) ? named[s] : this._lang.Tr("settings.levelUnreg", s))
+            if (String(s) == String(keepSeq))
                 pick := i
         }
-        if (items.Length > 0)
+        this._ddLevel.Delete()
+        if (items.Length > 0) {
+            this._ddLevel.Add(items)
             this._ddLevel.Value := pick
+        }
     }
 
     RefreshMenus() {
-        seq := this._SelectedSeq()
-        rows := SettingsWindow.BuildMenuTable(this._ses, seq, this._lang)
-        this._menuIdx := []
-        this._lvMenu.Opt("-Redraw")
-        this._lvMenu.Delete()
-        offMark := this._lang.Tr("settings.markOff")
-        for r in rows {
-            this._menuIdx.Push(r.Index)
-            this._lvMenu.Add("", r.No, r.Level1, r.Level2, r.Action, r.To, r.Cc, r.Body,
-                (r.Enabled ? "" : "[" . offMark . "] ") . r.Note)
-        }
-        loop 8
-            this._lvMenu.ModifyCol(A_Index, "AutoHdr")
-        this._lvMenu.ModifyCol(1, 46)
-        this._lvMenu.Opt("+Redraw")
+        if (!IsObject(this._table) || !IsObject(this._draft))
+            return
+        this._table.SetDraft(this._draft, this._SelectedSeq())
+        this._RefreshMenuState()
     }
 
     RefreshGroups() {
         keep := this._SelectedGroupId()
         rows := SettingsWindow.BuildGroupTable(this._ses)
         this._groupIds := []
+        waiting := 0
         this._lvGroup.Opt("-Redraw")
         this._lvGroup.Delete()
         for r in rows {
             this._groupIds.Push(r.GroupId)
             cnt := (r.Active = r.Count) ? r.Count : (r.Active . "/" . r.Count)
-            this._lvGroup.Add("", r.GroupId, cnt, r.UsedCount)
+            this._lvGroup.Add("", r.GroupId, cnt, r.UsedCount, r.Pending ? this._lang.Tr("settings.grpNeedsAddress") : "")
+            waiting += r.Pending ? 1 : 0
         }
-        this._lvGroup.ModifyCol(1, 170)
+        this._groupNote.Value := waiting
+            ? this._lang.Tr("settings.grpNeedsCount", waiting, this._lang.Tr("settings.btnEditExcel")) : ""
+        this._lvGroup.ModifyCol(1, 190)
         this._lvGroup.ModifyCol(2, 60)
         this._lvGroup.ModifyCol(3, "60 Integer")
+        this._lvGroup.ModifyCol(4, 108)
         this._lvGroup.Opt("+Redraw")
 
         pick := 0
@@ -1216,9 +1205,9 @@ class SettingsWindow {
             this._memberIdx.Push(r.Index)
             this._lvMember.Add("", r.Email, r.Name, r.Note, r.Enabled ? onMark : offMark)
         }
-        this._lvMember.ModifyCol(1, 250)
-        this._lvMember.ModifyCol(2, 130)
-        this._lvMember.ModifyCol(3, 140)
+        this._lvMember.ModifyCol(1, 280)
+        this._lvMember.ModifyCol(2, 150)
+        this._lvMember.ModifyCol(3, 220)
         this._lvMember.ModifyCol(4, 55)
         this._lvMember.Opt("+Redraw")
     }
@@ -1236,31 +1225,40 @@ class SettingsWindow {
                     , keepIdx := Integer("0" . this._lvBody.GetText(was, 7))
                     , keepName := this._lvBody.GetText(was, 2)
         }
-        rows := SettingsWindow.BuildBodyTable(this._ses)
         this._bodyIdx := []
         this._lvBody.Opt("-Redraw")
         this._lvBody.Delete()
         onMark := this._lang.Tr("settings.markOn")
         offMark := this._lang.Tr("settings.markOff")
-        for r in rows {
-            this._bodyIdx.Push(r.Index)
-            full := this._BodyFullPath(r.FileName)
+        ; 돌고 있는 본문(편집 사본에서 지운 것은 빼고) 다음에, 더했지만 아직 적용하지 않은 본문. 쓰임은 편집 사본으로 센다 -
+        ;   지울 수 있는지(쓰임 0)를 이 숫자로 본다.
+        for idx, bod in this._ses.Bodies {
+            if (this._DraftHasBody(bod.BodyId) && !IsObject(this._draft.BodyPlan(bod.BodyId)))
+                this._bodyIdx.Push({ Index: idx, Body: bod })
+        }
+        for bod in this._draft.Bodies() {
+            if IsObject(this._draft.BodyPlan(bod.BodyId))
+                this._bodyIdx.Push({ Index: 0, Body: bod })
+        }
+        for one in this._bodyIdx {
+            bod := one.Body
+            full := this._BodyFullPath(bod.FileName)
             exists := (full != "" && CsvStore.IsRegularFile(full))
             size := 0
             if exists
                 try size := FileGetSize(full)
-            this._lvBody.Add("", r.BodyId, r.Name, r.FileName,
-                SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full), this._lang),
-                r.UsedCount,
-                r.Enabled ? onMark : offMark,
-                r.Index)
+            this._lvBody.Add("", bod.BodyId, bod.Name, bod.FileName,
+                (!one.Index && !exists) ? "" : SettingsWindow.FileStateText(exists, size, exists && size > 0 && this._FileIsBlank(full), this._lang),
+                this._draft.BodyUses(bod.BodyId),
+                !one.Index ? this._lang.Tr("settings.bodyWaits") : bod.IsEnabled ? onMark : offMark,
+                one.Index)
         }
         this._lvBody.ModifyCol(1, 80)
-        this._lvBody.ModifyCol(2, 115)
-        this._lvBody.ModifyCol(3, 140)
-        this._lvBody.ModifyCol(4, 85)
+        this._lvBody.ModifyCol(2, 156)
+        this._lvBody.ModifyCol(3, 190)
+        this._lvBody.ModifyCol(4, 90)
         this._lvBody.ModifyCol(5, "60 Integer")
-        this._lvBody.ModifyCol(6, 55)
+        this._lvBody.ModifyCol(6, 104)
         this._lvBody.ModifyCol(7, 0)          ; 숨긴 칸: 줄마다 표 안의 자리 (정렬해도 줄과 함께 다닌다)
         this._lvBody.Opt("+Redraw")
 
@@ -1269,8 +1267,8 @@ class SettingsWindow {
         pick := 0, best := -1
         ; 파일은 PathKey 로 견준다 - team/notice.html 과 team\notice.html 은 같은 파일이다 (26라운드, 솔)
         keepKey := (keepFile = "") ? "" : BodyTemplate.PathKey(this._BodyFullPath(keepFile))
-        for i, idx in this._bodyIdx {
-            b := this._ses.Bodies[idx]
+        for i, one in this._bodyIdx {
+            b := one.Body, idx := one.Index
             if (keep = "" || StrCompare(b.BodyId, keep, false) != 0)
                 continue
             ; 같은 파일 > 파일 이름을 적은 글자까지 같음 > 켜짐 > 이름 > 표 자리 (27라운드, 솔 - 같은 파일을 / 와 \ 로 적은 두 줄)
@@ -1291,11 +1289,16 @@ class SettingsWindow {
         if !IsObject(this._bodyPreview)
             return
         idx := this._SelectedBodyIndex()
-        if (idx < 1) {
+        bod := (idx > 0) ? this._ses.Bodies[idx] : this._SelectedNewBody()
+        if !IsObject(bod) {
             this._bodyPreview.Value := ""
             return
         }
-        bod := this._ses.Bodies[idx]
+        plan := this._draft.BodyPlan(bod.BodyId)
+        if (idx < 1 && IsObject(plan) && plan.Kind = "create") {
+            this._bodyPreview.Value := this._NewBodyText(bod.BodyId)
+            return
+        }
         full := this._BodyFullPath(bod.FileName)
         exists := (full != "" && CsvStore.IsRegularFile(full))
         size := 0, stamp := "", html := ""
@@ -1307,9 +1310,7 @@ class SettingsWindow {
         this._bodyPreview.Value := SettingsWindow.BodyPreviewText(bod.FileName, exists, size, stamp, html, this._lang)
     }
 
-    ; ★ "저장하지 않은 변경" 이라는 말이 없어졌다. 이 창은 표를 고치지 않으므로
-    ;   저장하지 않은 변경이 있을 수 없다. 상태 줄은 **지금 돌고 있는 설정이 말이
-    ;   되는가**만 말한다.
+    ; 창 맨 아래의 상태 줄은 **지금 돌고 있는 설정이 말이 되는가**만 말한다. 적용하지 않은 편집은 표 아래 줄이 말한다.
     RefreshStatus() {
         txt := ""
         try {
@@ -1349,13 +1350,470 @@ class SettingsWindow {
     }
 
     ; ==========================================================================
+    ; 메뉴 편집 사본
+    ; ==========================================================================
+
+    ; 지금 설정으로 편집 사본을 새로 만든다. _ses 를 새로 여는 자리마다 부른다 - 전에 쌓인 편집은 사라진다
+    ;   (사라져도 되는지는 부르기 **전에** ConfirmDiscard 로 묻는다).
+    _StartDraft() {
+        parts := this._repo.Parts()
+        this._draft := MenuDraft(parts.Levels, parts.Menus, parts.Bodies, parts.Stamp, MenuDraft.GroupCounts(parts.Groups))
+        this._draftBlock := ""
+        this._draftOp := ""
+        try {
+            this._draftOp := this._Changes().BaseOperation()
+        } catch as err {
+            this._draftBlock := this._lang.ErrText(err)     ; 적용할 수 없는 사본이다 - 고치기 전에 말한다
+        }
+    }
+
+    ; 적용하지 않은 메뉴 편집이 있는가. 고치던 칸이 있으면 먼저 확정하고 본다.
+    HasUnappliedEdits() {
+        if (!this.IsOpen || !IsObject(this._draft))
+            return false
+        if IsObject(this._table)
+            this._table.CommitEdit()
+        return this._draft.IsDirty()
+    }
+
+    ; 편집 사본이 사라지는 일을 하기 전에 묻는다. 해도 되면 true. 사본은 여기서 버리지 않는다 - 그 일이 실패하면 그대로 남는다.
+    ConfirmDiscard(title := "") {
+        ok := true
+        if this.HasUnappliedEdits() {
+            was := this._inWork          ; 묻는 동안 트레이의 [다시 읽기] 가 또 들어오지 않게
+            this._inWork := true
+            try
+                ok := this._Ask(this._lang.Tr("settings.discardAsk", this._ChangeCounts())
+                    , title != "" ? title : Trim(this._lang.Tr("settings.tabMenus")), true)
+            finally
+                this._inWork := was
+        }
+        this._letGo := ok ? this._editRev : -1
+        return ok
+    }
+
+    ; ConfirmDiscard 가 된다고 한 **뒤에** 또 고친 것이 없는가. 트레이의 [다시 읽기] 가 끊기지 않는 구간에 들어가 다시 본다.
+    LetGoStands => !this.IsOpen || (this._letGo = this._editRev && !(IsObject(this._table) && this._table.IsEditing))
+
+    ; 하는 일이 있으면 알리고 true. 트레이의 [다시 읽기] 가 본다.
+    IsBusy => this._inWork
+    ShowBusy() {
+        ToolTip(this._lang.Tr("settings.busy"))     ; 눌렀는데 아무 일도 없는 것처럼 보이지 않게
+        SetTimer(() => ToolTip(), -1800)
+    }
+
+    ; 일하는 동안 미뤄 둔 다시 그리기. ★ 적용하지 않은 편집이 있으면 그리지 않는다 - 묻지 않고 사라진다. 그 사본은 낡았으므로
+    ;   [적용] 을 누르면 "편집을 시작한 뒤에 설정이 바뀌었다" 고 말한다 (PlanMenuEdit).
+    _ShowWaitingReload() {
+        if (!this._reloadWanted || this.HasUnappliedEdits())
+            return
+        try this.ShowReloaded()
+    }
+
+    ; 고치던 칸이 있으면 Esc 는 그 칸만 취소한다. 보통은 표가 먼저 받는다 (MenuTable._OnKey).
+    _OnEscape() {
+        if (IsObject(this._table) && this._table.IsEditing) {
+            this._table.CancelEdit()
+            return true
+        }
+        return this._OnClose()
+    }
+
+    _MayEditMenus() {
+        if (this._draftBlock != "") {
+            this._ShowMenuNote(this._draftBlock)
+            if (this._tab.Value != SettingsWindow.TabMenus)     ; 그 줄은 메뉴 탭에만 있다
+                this._Note(this._draftBlock)
+            return false
+        }
+        if this._inWork
+            this.ShowBusy()
+        return !this._inWork
+    }
+
+    _OnLevelPicked() {
+        this._table.CommitEdit()
+        this.RefreshMenus()
+    }
+
+    _OnMenuEdited() => this._RefreshMenuState()
+
+    ; 사본이 바뀐 뒤: 1단 순서 줄 · 표 아래 줄 · 단추 · 탭 제목
+    _RefreshMenuState() {
+        seq := this._SelectedSeq()
+        names := ""
+        for name in this._draft.Level1Order(seq)
+            names .= (names = "" ? "" : " › ") . name
+        this._orderLine.Value := this._lang.Tr("settings.menuOrder", names = "" ? "-" : names)
+        this._problems := this._draft.Problems(this._lang)
+        dirty := this._draft.IsDirty()
+        this._UpdateMenuButtons(dirty)
+        has := this._draft.HasLevel(seq)
+        for name in ["Rename", "Delete", "Row", "RowMenu"]      ; 표에 없는 누름 횟수에는 줄을 더할 수 없다
+            this._levelBtns.%name%.Enabled := has
+        this._editRev++
+        this._MarkTab(dirty)
+        this._ShowMenuNote()
+    }
+
+    ; 바꾼 것이 있을 때만 누를 수 있다. ★ 칸을 **고치는 중에도** 켠다 - 꺼진 단추를 누르면 초점이 옮겨 가지 않아,
+    ;   첫 칸을 고치고 바로 [적용] 을 누른 사람에게 아무 일도 일어나지 않는다.
+    _UpdateMenuButtons(dirty) {
+        on := dirty || this._table.IsEditing
+        this._btnApply.Enabled := on
+        this._btnDiscard.Enabled := on
+    }
+
+    ; 표 아래 두 줄. 윗줄은 변경 건수, 아랫줄은 special(할 수 없는 까닭 · 고른 칸의 까닭) 또는 첫 번째 틀린 칸.
+    _ShowMenuNote(special := "") {
+        if !IsObject(this._menuNote)
+            return
+        second := special
+        if (second = "" && this._problems.Length)
+            second := this._lang.Tr("settings.menuErrors", this._WrongCells(), this._ProblemText(this._problems[1]))
+        this._menuNote.Value := this._ChangeCounts()
+        ; ★ 까닭은 길어서(폴란드어 한 문장이 1,270픽셀) 단추 사이 칸에는 잘린다 - 도움말 자리에 창 폭 그대로 보인다
+        this._menuError.Value := second
+        this._menuError.Visible := (second != "")
+        this._menuHint.Visible := (second = "")
+    }
+
+    _ChangeCounts() {
+        n := this._draft.Changes()
+        if !(n.Cells + n.Added + n.Removed + n.Moved + n.Levels + n.Bodies)
+            return ""
+        return this._lang.Tr("settings.menuCounts", n.Cells, n.Added, n.Removed, n.Moved)
+            . ((n.Levels + n.Bodies) ? this._lang.Tr("settings.menuCountsMore", n.Levels, n.Bodies) : "")
+    }
+
+    ; 틀린 **칸**의 수. 한 칸에 까닭이 둘일 수 있다 (그룹 칸에 주소만 적으면: 주소는 옆 칸에 · 받는 사람이 없음).
+    _WrongCells() {
+        seen := Map()
+        for p in this._problems
+            seen[p.Seq . "|" . p.Index . "|" . p.Col] := true
+        return seen.Count
+    }
+
+    _ProblemText(p) => this._lang.Tr("settings.menuErrorAt", p.Seq, MenuDraft.RowNo(p.Index, this._draft.RowCount(p.Seq))
+        , this._table.ColumnTitle(MenuTableView.ColumnIndex(p.Col)), p.Message)
+
+    ; 틀린 칸을 고르면 그 칸의 까닭을 보인다
+    _OnCellFocused(row, col) {
+        if (!IsObject(this._draft) || !IsObject(this._menuNote) || !IsObject(this._table))
+            return
+        this._UpdateMenuButtons(this._tabMarked)
+        for p in this._problems {
+            if (p.Index = row && String(p.Seq) == String(this._SelectedSeq()) && MenuTableView.ColumnIndex(p.Col) = col) {
+                this._ShowMenuNote(p.Message)
+                return
+            }
+        }
+        this._ShowMenuNote()
+    }
+
+    ; 고친 것이 있으면 탭 제목에 * (TCM_SETITEMW)
+    _MarkTab(dirty) {
+        if (dirty = this._tabMarked)
+            return
+        this._tabMarked := dirty
+        text := this._lang.Tr("settings.tabMenus")
+        if dirty
+            text := RTrim(text) . " * "
+        item := Buffer(A_PtrSize = 8 ? 40 : 28, 0)
+        NumPut("UInt", 1, item, 0)                                   ; TCIF_TEXT
+        NumPut("Ptr", StrPtr(text), item, A_PtrSize = 8 ? 16 : 12)
+        SendMessage(0x133D, 0, item.Ptr, this._tab)
+    }
+
+    _ShowAddMenu() {
+        if !this._MayEditMenus()
+            return
+        pop := Menu()
+        pop.Add(this._lang.Tr("settings.rowAddMenu"), (*) => this._table.AddRow())
+        pop.Add(this._lang.Tr("settings.rowAddSep"), (*) => this._table.AddSeparator())
+        pop.Show()
+    }
+
+    _DiscardEdits() => this._Exclusive(() => this._DoDiscardEdits())
+    _DoDiscardEdits() {
+        if !this.ConfirmDiscard(this._lang.Tr("settings.btnMenuCancel"))
+            return
+        ; 미뤄 둔 다시 그리기(_ShowWaitingReload)가 있었으면 저장소가 새것이다 - 다른 탭도 같은 설정을 보이게 한다
+        this._ses := this._repo.OpenDraft()
+        this._StartDraft()
+        this.RefreshTablesAndStatus()
+    }
+
+    ; --- 누름 횟수 · 1단 이름 · 본문 목록 -----------------------------------------
+
+    ; 글자를 묻는다. 시험은 _prompt 를 주입해 창 없이 답한다.
+    _AskTexts(title, fields) {
+        if IsObject(this._prompt)
+            return this._prompt.Call(title, fields)
+        return MenuDialogs.AskTexts(this._gui, this._lang, title, fields)
+    }
+
+    ; 편집 사본만 바꾸는 일. 사본이 받아들이지 않으면 까닭을 말한다.
+    _EditDraft(work) {
+        if !this._MayEditMenus()
+            return
+        this._Exclusive(() => this._DoEditDraft(work))
+    }
+    _DoEditDraft(work) {
+        try {
+            work.Call()
+        } catch as err {
+            if !(err.HasProp("MsgKey"))
+                throw err
+            this._Note(this._lang.ErrText(err))
+        }
+    }
+
+    _RenameLevel() => this._EditDraft(() => this._DoRenameLevel())
+    _DoRenameLevel() {
+        seq := this._SelectedSeq()
+        got := this._AskTexts(this._lang.Tr("settings.btnLevelRename")
+            , [{ Label: this._lang.Tr("settings.levelNamePrompt", seq), Value: this._draft.LevelName(seq) }])
+        if !IsObject(got)
+            return
+        this._draft.RenameLevel(seq, got[1])
+        this.RefreshLevels()
+        this._RefreshMenuState()
+    }
+
+    _AddLevel() => this._EditDraft(() => this._DoAddLevel())
+    _DoAddLevel() {
+        title := this._lang.Tr("settings.btnLevelAdd")
+        why := this._draft.AddLevelProblem()
+        if (why != "") {
+            this._Note(this._lang.Tr(why, this._draft.LastLevelSeq()))
+            return
+        }
+        got := this._AskTexts(title, [{ Label: this._lang.Tr("settings.levelNamePrompt", Integer("0" . this._draft.LastLevelSeq()) + 1), Value: "" }])
+        if !IsObject(got)
+            return
+        this._PickSeq(this._draft.AddLevel(got[1]))
+    }
+
+    _DeleteLevel() => this._EditDraft(() => this._DoDeleteLevel())
+    _DoDeleteLevel() {
+        seq := this._SelectedSeq(), last := this._draft.LastLevelSeq()
+        if (last != "" && String(seq) !== String(last)) {
+            this._Note(this._lang.Tr("settings.levelOnlyLast", last))
+            return
+        }
+        why := this._draft.LastLevelProblem()
+        if (why != "") {
+            this._Note(this._lang.Tr(why))
+            return
+        }
+        rows := this._draft.RowCount(seq)
+        if (rows && !this._Ask(this._lang.Tr("settings.levelDeleteAsk", seq, this._draft.LevelName(seq), rows
+            , this._lang.Tr("settings.btnMenuApply"), this._lang.Tr("settings.btnMenuCancel"))
+            , this._lang.Tr("settings.btnLevelDelete"), true))
+            return
+        this._draft.DeleteLastLevel()
+        this._PickSeq(this._draft.LastLevelSeq())
+    }
+
+    ; 누름 횟수 목록을 다시 채우고 그 번호를 보인다
+    _PickSeq(seq) {
+        this.RefreshLevels()
+        for i, s in this._seqList {
+            if (String(s) == String(seq))
+                this._ddLevel.Value := i
+        }
+        this.RefreshMenus()
+        this.RefreshBodies()
+    }
+
+    _RenameLevel1() => this._EditDraft(() => this._DoRenameLevel1())
+    _DoRenameLevel1() {
+        seq := this._SelectedSeq()
+        if !this._draft.Level1Choices(seq).Length {
+            this._Note(this._lang.Tr("settings.r1None"))
+            return
+        }
+        row := this._table.FocusedRow()
+        current := (row >= 1 && row <= this._draft.RowCount(seq)) ? this._draft.CellText(seq, row, "level1") : ""
+        ans := IsObject(this._askRename) ? this._askRename.Call(this._draft, seq, current)
+            : MenuDialogs.RenameLevel1(this._gui, this._lang, this._draft, seq, current)
+        if !IsObject(ans)
+            return
+        this._draft.RenameLevel1(seq, ans.Old, ans.New, ans.All)
+        this._table.Refresh()
+        this._RefreshMenuState()
+    }
+
+    _AddBody() => this._EditDraft(() => this._DoAddBody())
+    _DoAddBody() {
+        title := this._lang.Tr("settings.btnBodyAdd")
+        got := this._AskTexts(title, [{ Label: this._lang.Tr("settings.bodyIdLabel"), Value: "" }
+            , { Label: this._lang.Tr("settings.bodyNameLabel"), Value: "" }])
+        if !IsObject(got)
+            return
+        id := ModelUtil.NormalizeToken(got[1])
+        name := Trim(got[2]) != "" ? got[2] : id
+        ; ★ 다 묻고 나서 더한다. 먼저 더했다가 [아니요] 에 지우면, 이미 그 ID 를 적은 메뉴가 있을 때 지워지지 않아 거절한
+        ;   파일이 목록에 보이지도 않은 채 [적용] 때 들어간다.
+        made := this._draft.NewBody(id, name)                            ; 못 쓰는 ID 면 던진다 (_DoEditDraft 가 말한다)
+        plan := this._Changes().BodyFilePlan(made.FileName)
+        if (plan.Kind = "use" && !this._Ask(this._lang.Tr("settings.bodyUseFile", plan.Path, id, this._lang.Tr("settings.btnNo")), title))
+            return
+        this._draft.AddBody(id, name, "", plan)
+        this._SettleBodyPlan(id)
+        this._table.Refresh()                                            ; 없는 본문을 가리키던 빨간 칸이 풀린다
+        this._RefreshMenuState()
+        this.RefreshBodies()
+        loop this._bodyIdx.Length {
+            if (this._lvBody.GetText(A_Index, 1) == id)
+                this._lvBody.Modify(A_Index, "Select Focus Vis")
+        }
+        this._ShowBodyPreview()
+    }
+
+    _DeleteBody() => this._EditDraft(() => this._DoDeleteBody())
+    _DoDeleteBody() {
+        fresh := this._SelectedNewBody()
+        id := IsObject(fresh) ? fresh.BodyId : this._SelectedBodyId()
+        if (id = "") {
+            this._NeedSelection(this._lang.Tr("settings.needBody"))
+            return
+        }
+        this._draft.DeleteBody(id)
+        this._table.Refresh()
+        this._RefreshMenuState()
+        this.RefreshBodies()
+        if !IsObject(fresh)
+            this._Note(this._lang.Tr("settings.bodyDeleted", id, Trim(this._lang.Tr("settings.tabMenus")), this._lang.Tr("settings.btnMenuApply")))
+    }
+
+    ; --- [적용] : 검사 -> 차이 -> 승인 -> 발행 ----------------------------------------
+
+    _ApplyMenus() {
+        if (this._draftBlock != "") {
+            this._Note(this._draftBlock)
+            return
+        }
+        this._Exclusive(() => this._DoApplyMenus())
+    }
+
+    _DoApplyMenus() {
+        title := this._lang.Tr("settings.btnMenuApply")
+        if this._BlockedByPending(title)
+            return
+        if !this._draft.IsDirty() {
+            this._Note(this._lang.Tr("settings.applyNothing"))
+            return
+        }
+        this._problems := this._draft.Problems(this._lang)
+        if this._problems.Length {
+            list := ""
+            for i, p in this._problems {
+                if (i > 10) {
+                    list .= "…"
+                    break
+                }
+                list .= this._ProblemText(p) . "`n"
+            }
+            this._GoToTab(SettingsWindow.TabMenus)
+            first := this._problems[1]
+            ; 목록에 없는 번호(0 · 글자)의 줄은 보여 줄 수 없다 - 엉뚱한 줄을 가리키지 않고 보던 자리에 둔다
+            for s in this._seqList {
+                if (String(s) !== String(first.Seq))
+                    continue
+                if (String(this._SelectedSeq()) !== String(s))
+                    this._PickSeq(s)
+                this._table.FocusCell(first.Index, MenuTableView.ColumnIndex(first.Col))
+                break
+            }
+            this._Note(this._lang.Tr("settings.applyErrors", this._WrongCells(), list))
+            return
+        }
+        plan := this._PlanMenus(title)
+        if (!IsObject(plan) || this._closeWanted)
+            return
+        shown := this._ApplyConfirmText(plan)
+        if !this._AskLongConfirm(title, shown)
+            return
+        res := this._WhileApplying(() => this._ApplyApprovedMenus(shown, plan))
+        this._ShowPublished(IsObject(res) ? res : { Ok: false, Problem: this._lang.Tr("settings.changedMeanwhile") })
+    }
+
+    ; 계획을 세운다. 새 본문의 파일 사정이 달라졌으면 다시 묻는다. 적용할 수 없으면 까닭을 말하고 "".
+    _PlanMenus(title) {
+        loop {
+            plan := this._Changes().PlanMenuEdit(this._draft, this._draftOp)
+            if plan.Ok
+                return plan
+            if (this._closeWanted || !plan.HasProp("BodyId")) {
+                if !this._closeWanted
+                    this._Note(plan.Problem)
+                return ""
+            }
+            ask := (plan.BodyPlan.Kind = "use")
+                ? this._lang.Tr("settings.bodyUseMoved", plan.BodyId, plan.BodyPlan.Path)
+                : this._lang.Tr("settings.bodyCreateFile", plan.BodyId)
+            if !this._Ask(ask, title, true)
+                return ""
+            this._draft.SetBodyPlan(plan.BodyId, plan.BodyPlan)
+            this._SettleBodyPlan(plan.BodyId)
+            this._RefreshMenuState()                 ; 차이 확인에서 [아니요] 를 눌러도 화면이 사본과 같게
+            this.RefreshBodies()
+            if !this._draft.IsDirty() {
+                this._Note(this._lang.Tr("settings.applyNothing"))
+                return ""
+            }
+        }
+    }
+
+    ; 지웠다 똑같이 다시 더하고 **있던 HTML 을 그대로 쓰기로** 한 본문은 새 본문이 아니다. "적용 전" 으로 남겨 두면 적용할
+    ;   것이 없어 [적용] 은 꺼지는데 HTML 은 고치지 못한다.
+    _SettleBodyPlan(id) {
+        plan := this._draft.BodyPlan(id)
+        if (!IsObject(plan) || plan.Kind != "use")
+            return
+        for bod in this._draft.Bodies() {
+            if (StrCompare(Trim(bod.BodyId), Trim(id), false) != 0)
+                continue
+            ; 같은 ID 의 줄이 둘이었으면(꺼진 줄과 켜진 줄) 지울 때 함께 지웠다 - 되돌린 것이 아니다
+            olds := []
+            for old in this._ses.Bodies {
+                if (StrCompare(Trim(old.BodyId), Trim(id), false) = 0)
+                    olds.Push(old)
+            }
+            if (olds.Length = 1 && MenuDraft.SameRow(BodyTemplate, olds[1], bod))
+                this._draft.SetBodyPlan(id, "")
+            return
+        }
+    }
+
+    _ApplyApprovedMenus(shown, approved) {
+        plan := this._Changes().PlanMenuEdit(this._draft, this._draftOp)
+        if (!plan.Ok || !SettingsChanges.SameApproval(approved, plan) || this._ApplyConfirmText(plan) !== shown)
+            return ""
+        return this._Changes().ApplyMenuEdit(approved)
+    }
+
+    _ApplyConfirmText(plan) {
+        head := this._lang.Tr("settings.applyHead")
+        if plan.ToCreate.Length {
+            names := ""
+            for path in plan.ToCreate
+                names .= (names = "" ? "" : ", ") . LTrim(SubStr(path, StrLen(RTrim(this._dataDir, "\/")) + 1), "\/")
+            head .= this._lang.Tr("settings.applyFiles", names)
+        }
+        return this._ConfirmText(plan, head)
+    }
+
+    ; ==========================================================================
     ; 선택 읽기
     ; ==========================================================================
     _SelectedSeq() {
         v := 0
         try v := this._ddLevel.Value
         if (v < 1 || v > this._seqList.Length)
-            return (this._seqList.Length > 0) ? this._seqList[1] : 1
+            return (this._seqList.Length > 0) ? this._seqList[1] : "1"
         return this._seqList[v]
     }
 
@@ -1373,6 +1831,39 @@ class SettingsWindow {
     _SelectedBodyId() {
         idx := this._SelectedBodyIndex()
         return (idx > 0) ? this._ses.Bodies[idx].BodyId : ""
+    }
+
+    ; 고른 줄이 더했지만 아직 적용하지 않은 본문이면 그 본문, 아니면 "".
+    _SelectedNewBody() {
+        row := 0
+        try row := this._lvBody.GetNext(0, "Focused")
+        if (row < 1 || this._lvBody.GetText(row, 7) != "0")
+            return ""
+        id := this._lvBody.GetText(row, 1)
+        for one in this._bodyIdx {
+            if (!one.Index && one.Body.BodyId == id)
+                return one.Body
+        }
+        return ""
+    }
+
+    _DraftHasBody(id) {
+        for bod in this._draft.Bodies() {
+            if (StrCompare(Trim(bod.BodyId), Trim(id), false) = 0)
+                return true
+        }
+        return false
+    }
+
+    _NewBodyText(id) => this._lang.Tr("settings.bodyApplyFirst", id, Trim(this._lang.Tr("settings.tabMenus")), this._lang.Tr("settings.btnMenuApply"))
+
+    ; 아직 적용하지 않은 새 본문의 글은 고칠 수 없다 - 파일이 없거나, 쓰기로 한 파일이 정할 때와 달라진다. 막았으면 true.
+    _BlockedByNewBody() {
+        bod := this._SelectedNewBody()
+        if !IsObject(bod)
+            return false
+        this._Note(this._NewBodyText(bod.BodyId))
+        return true
     }
 
     ; 고른 **그 줄**의 자리 (없으면 0). ★ body_id 로 다시 찾지 않는다 - 꺼진 줄과 켜진 줄이 같은 id 를 쓰면 첫 줄이
@@ -1432,15 +1923,20 @@ class SettingsWindow {
             if CsvStore.IsRegularFile(p)
                 return p
         }
-        ; 하나도 없으면 새로 만들 자리 - 폴더가 아닌 첫 후보 (모두 폴더면 첫 후보)
-        for p in cands {
+        ; 하나도 없으면 새로 만들 자리 - bodies\ 안이다 (NewFilePlace). 읽어오기 · 메뉴 적용이 만드는 자리와 같다.
+        ;   ★ 1.5 까지 여기만 설정 폴더 바로 아래를 골라, 같은 본문의 파일이 두 자리에 생길 수 있었다.
+        ;   그 자리에 같은 이름의 폴더가 있을 때만 앞 자리를 준다.
+        place := BodyTemplate.NewFilePlace(this._dataDir, fileName)
+        for p in [place, cands*] {
             if (FileExist(p) = "")
                 return p
         }
-        return cands[1]
+        return place
     }
 
     _SelectedBodyFile() {
+        if this._BlockedByNewBody()
+            return ""
         bid := this._SelectedBodyId()
         if (bid = "") {
             this._NeedSelection(this._lang.Tr("settings.needBody"))
@@ -1502,6 +1998,8 @@ class SettingsWindow {
     _EditBodyHtml() => this._Exclusive(() => this._DoEditBodyHtml())
 
     _DoEditBodyHtml() {
+        if this._BlockedByNewBody()
+            return
         idx := this._SelectedBodyIndex()
         if (idx < 1) {
             this._NeedSelection(this._lang.Tr("settings.editNeedBody"))
@@ -1730,6 +2228,8 @@ class SettingsWindow {
         ;   복사해 오고 덮어쓸지 답하신 **뒤에** 거절당하면 헛일이 된다.
         if this._BlockedByPending(this._lang.Tr("settings.importTitle"))
             return
+        if this._BlockedByNewBody()
+            return
         ; ★ 고른 줄은 **여기서 한 번** 정한다. 클립보드를 읽는 사이 다른 줄을 고르면, 다시 읽은 줄과 섞여 확인 창에 A 의
         ;   id 와 B 의 이름 · 파일이 나오고 B 에 썼다 (25라운드, 솔).
         idx := this._SelectedBodyIndex()
@@ -1807,7 +2307,8 @@ class SettingsWindow {
     ; 컨트롤의 값을 SettingsStore 에 넣고 파일에 쓴다.
     ; ★ 하나라도 거부되면 **아무것도 저장하지 않는다.** 반쯤 적용된 설정으로
     ;   Outlook 에 키를 보내는 것이 가장 위험하다. 그래서 먼저 사본에 전부 넣어 본다.
-    _SaveSettings() {
+    ; letGo: 닫는 길에서 메뉴 편집을 버려도 된다고 이미 답했다 - 다시 시작을 물을 때 또 말하지 않는다
+    _SaveSettings(letGo := false) {
         if !IsObject(this._settings) {
             this._Note(this._lang.Tr("settings.notEditable"))
             return
@@ -1875,7 +2376,10 @@ class SettingsWindow {
                 this._Note(this._lang.Tr("settings.langNextStart"))
                 return
             }
-            if this._Ask(this._lang.Tr("settings.langRestartAsk"), this._lang.Tr("settings.btnSaveSettings"))
+            ; 다시 시작하면 메뉴 편집 사본도 사라진다 - 같은 물음에서 함께 말하고, 그때는 [아니요] 가 기본이다
+            edits := !letGo && this.HasUnappliedEdits()
+            if this._Ask(this._lang.Tr("settings.langRestartAsk") . (edits ? this._lang.Tr("settings.discardOnRestart") : "")
+                , this._lang.Tr("settings.btnSaveSettings"), edits)
                 this._onRestart.Call()
             return
         }
@@ -1926,10 +2430,11 @@ class SettingsWindow {
     ;   닫으려 한 것은 기억했다가 일이 끝나면 닫는다.
     _Exclusive(work) {
         if this._inWork {
-            ToolTip(this._lang.Tr("settings.busy"))     ; 눌렀는데 아무 일도 없는 것처럼 보이지 않게
-            SetTimer(() => ToolTip(), -1800)
+            this.ShowBusy()
             return
         }
+        if IsObject(this._table)         ; 고치던 칸은 일을 시작하기 전에 확정한다 - 하는 도중에 사본이 바뀌지 않게
+            this._table.CommitEdit()
         this._inWork := true
         this._closeWanted := false
         this._reloadWanted := false
@@ -1939,8 +2444,7 @@ class SettingsWindow {
         catch Any as err
             failure := err
         this._inWork := false
-        if this._reloadWanted          ; (닫기를 취소할 수도 있으므로 닫으려 했어도 그린다)
-            try this.ShowReloaded()
+        this._ShowWaitingReload()      ; (닫기를 취소할 수도 있으므로 닫으려 했어도 그린다)
         ; ★ 일이 오류로 끝나도 닫으려 한 것은 지킨다 (17라운드). 닫으면 앱까지 끝날 수 있으므로 오류를 먼저 말한다.
         if (this._closeWanted && this.IsOpen) {
             if IsObject(failure)
@@ -2119,7 +2623,8 @@ class SettingsWindow {
     }
 
     ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
-    _ImportFromExcel() => this._Exclusive(() => this._DoImportFromExcel())
+    ; 들여놓으면 편집 사본을 새로 만든다 - 적용하지 않은 편집이 있으면 먼저 묻는다.
+    _ImportFromExcel() => this._Exclusive(() => this.ConfirmDiscard(this._lang.Tr("settings.btnImportExcel")) ? this._DoImportFromExcel() : 0)
 
     _DoImportFromExcel(canRetry := true) {
         if this._BlockedByPending(this._lang.Tr("settings.argRead"))
@@ -2226,8 +2731,8 @@ class SettingsWindow {
     }
 
     ; 차이 확인 창에 보여줄 글 (무엇이 달라지는지 · 의심스러운 것 · 경고 · 받아들이면 어떻게 되는지).
-    _ImportConfirmText(plan) {
-        body := this._lang.Tr("settings.readOk")
+    _ImportConfirmText(plan) => this._ConfirmText(plan, this._lang.Tr("settings.readOk"))
+    _ConfirmText(plan, body) {
         diff := plan.Diff
         if IsObject(diff) {
             body .= diff.Summary . "`n`n"
@@ -2252,7 +2757,7 @@ class SettingsWindow {
     ; 자동 백업 한 벌로 되돌린다. 표와 본문을 **한 묶음**으로 본다.
     ; (안에서는 여전히 snapshot 이라고 부른다 - 폴더 이름 presets\_snapshots 도 그대로다.
     ;  화면에 나오는 말만 "자동 백업" 이다. 1.4.1)
-    _RestoreSnapshot() => this._Exclusive(() => this._DoRestoreSnapshot())
+    _RestoreSnapshot() => this._Exclusive(() => this.ConfirmDiscard(this._lang.Tr("settings.restoreLabel")) ? this._DoRestoreSnapshot() : 0)
 
     _DoRestoreSnapshot() {
         restoreLabel := this._lang.Tr("settings.restoreLabel")
@@ -2332,6 +2837,7 @@ class SettingsWindow {
         if (res.Activated && this.IsOpen) {
             try {
                 this._ses := res.Session
+                this._StartDraft()
                 ; ★ [일반] 탭은 다시 채우지 않는다. 저장하지 않은 이 PC 설정이 사라진다.
                 this.RefreshTablesAndStatus()
             } catch as err {
@@ -2358,14 +2864,30 @@ class SettingsWindow {
         return true
     }
 
-    ; 창을 닫는다. ★ 저장하지 않은 이 PC 설정이 있으면 한 번 묻는다 (1.4.1).
-    ;   표는 작업 사본이 없어 잃을 것이 없지만, [일반] 탭의 전달 동작 값은 [설정 저장] 을
-    ;   눌러야 기록된다 - 묻지 않고 닫으면 고친 값이 말없이 사라진다.
+    ; 창을 닫는다. ★ 적용하지 않은 메뉴 편집 · 저장하지 않은 이 PC 설정이 있으면 차례로 묻는다.
+    ;   [적용] · [설정 저장] 을 눌러야 기록되므로, 묻지 않고 닫으면 고친 값이 말없이 사라진다.
     ;   돌려주는 true 는 "닫지 않는다" 다 (Gui Close 의 기본 동작을 막는다).
     _OnClose(*) {
         if this._inWork {
             this._closeWanted := true    ; 하던 일이 끝나면 닫는다 (_Exclusive)
             return true
+        }
+        letGo := false
+        if this.HasUnappliedEdits() {
+            this._inWork := true
+            this._reloadWanted := false
+            leave := false
+            try
+                leave := this.ConfirmDiscard(this._lang.Tr("settings.closeTitle"))
+            finally {
+                this._inWork := false
+                this._closeWanted := false           ; 묻는 동안 또 누른 X 는 이 답으로 끝났다
+            }
+            if !this.IsOpen
+                return
+            if !leave
+                return true                          ; 지키겠다고 한 편집이다 - 여기서 다시 그리면 사라진다
+            letGo := true
         }
         if this.SettingsDirty {
             ; 저장(예) · 버림(아니요) · 취소 - 번역한 단추를 가진 창. X · Esc 는 취소다.
@@ -2380,7 +2902,7 @@ class SettingsWindow {
                     , 1, 3)
                 stay := (ans = 3)
                 if (ans = 1) {
-                    this._SaveSettings()
+                    this._SaveSettings(letGo)
                     stay := this.SettingsDirty       ; 저장하지 못했다 - 창을 그대로 둔다
                 }
             } finally {
@@ -2388,8 +2910,7 @@ class SettingsWindow {
                 this._closeWanted := false           ; 묻는 동안 또 누른 X 는 이 답으로 끝났다
             }
             if stay {
-                if this._reloadWanted
-                    try this.ShowReloaded()
+                this._ShowWaitingReload()
                 return true
             }
             if !this.IsOpen                          ; 그 사이 앱이 창을 치웠다

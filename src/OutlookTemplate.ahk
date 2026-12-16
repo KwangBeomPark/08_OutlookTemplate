@@ -61,8 +61,11 @@
 #Include app\UpdateManager.ahk
 ; --- L3 화면 -------------------------------------------------------------------
 #Include ui\MenuPresenter.ahk
+#Include ui\ListDraw.ahk
+#Include ui\MenuTable.ahk
 #Include ui\PreviewWindow.ahk
 #Include ui\AskDialog.ahk
+#Include ui\MenuDialogs.ahk
 #Include ui\SettingsWindow.ahk
 #Include ui\UpdateWindow.ahk
 
@@ -775,6 +778,15 @@ ReloadEngine() {
         return
     }
 
+    ; ★ 다시 읽으면 설정 창의 메뉴 편집 사본이 사라진다. 창이 다른 일을 하는 중이면 받지 않고, 적용하지 않은 편집이 있으면
+    ;   **읽기 전에** 묻는다 (아래의 끊기지 않는 구간에서는 창을 띄울 수 없다).
+    if Engine.Manager.IsBusy {
+        Engine.Manager.ShowBusy()
+        return
+    }
+    if !Engine.Manager.ConfirmDiscard(AppLang.Tr("tray.reload"))
+        return
+
     ; ★ 아래 두 가지를 **보는 것부터** 전달 기능을 바꾸기까지 끊기지 않는다. 보고 나서 끊기면, 그 사이 설정 창의 적용이
     ;   표 한두 장만 바꾸고 멈췄을 때 이어진 다시 읽기가 섞인 표를 얹는다 (19라운드). 파일을 읽어 놓고 끊겨도, 새로
     ;   적용된 설정 위에 읽어 둔 옛 내용을 도로 얹는다 (파일은 새것, 전달은 옛 사람).
@@ -782,7 +794,8 @@ ReloadEngine() {
 
     ; ★ 설정 창이 승인받은 것을 적용하는 중이면 받지 않는다. 끼어들면 승인 글과 견준 설정이 바뀌어, 승인하지 않은 받는
     ;   사람 변화가 들어간다 (2묶음 솔 18라운드). 적용이 끝나면 어차피 새 설정을 읽는다.
-    if Engine.Manager.IsApplying {
+    ;   묻고 답을 받은 뒤에 창이 다른 일을 시작했거나 또 고쳤어도 받지 않는다 - 묻지 않은 편집이 사라진다.
+    if (Engine.Manager.IsApplying || Engine.Manager.IsBusy || !Engine.Manager.LetGoStands) {
         Critical "Off"
         ToolTip(AppLang.Tr("settings.busy"))
         SetTimer(() => ToolTip(), -1800)
@@ -924,8 +937,26 @@ FinishForInstall() {
     ExitApp(0)
 }
 
-; 트레이의 [종료]. 창을 다 닫고 끝낸다.
+; 트레이의 [종료]. 창을 다 닫고 끝낸다. 설정 창이 일하는 중(적용 · 읽어오기 · HTML 고치기)이면 받지 않고,
+;   적용하지 않은 메뉴 편집이 있으면 먼저 묻는다.
 QuitApp() {
+    global Engine, RepairManager
+    win := (Engine != 0) ? Engine.Manager : IsObject(RepairManager) ? RepairManager.Win : 0
+    if (IsObject(win) && win.IsOpen) {
+        if (win.IsBusy || win.IsApplying) {
+            win.ShowBusy()
+            return
+        }
+        if !win.ConfirmDiscard()
+            return
+        ; 답을 받은 뒤에 적용을 시작했거나 또 고쳤으면 끝내지 않는다 (ReloadEngine 과 같다)
+        Critical "On"
+        if (win.IsBusy || win.IsApplying || !win.LetGoStands) {
+            Critical "Off"
+            win.ShowBusy()
+            return
+        }
+    }
     CloseAllWindows()
     ExitApp(0)
 }

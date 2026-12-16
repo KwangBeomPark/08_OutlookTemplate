@@ -26,6 +26,7 @@
 #Include ..\src\domain\StringsWorkbook.ahk
 #Include ..\src\domain\StringsData.ahk
 #Include ..\src\domain\StringsDomain.ahk
+#Include ..\src\ui\ListDraw.ahk
 #Include ..\src\ui\PreviewWindow.ahk
 #Include fixtures\CatalogFixture.ahk
 

@@ -272,6 +272,8 @@ $localisedScopes = @(
     @{ Name = 'src\ui\MenuPresenter.ahk (tray menu)'; File = 'src\ui\MenuPresenter.ahk'; Start = '(?m)^    _BuildTrayMenu\(\) \{'; End = '(?m)^    ; 5\.' },
     @{ Name = 'src\domain\UpdatePlan.ahk (status / tray text)'; File = 'src\domain\UpdatePlan.ahk'; Start = '(?m)^    ; 6\.'; End = '' },
     @{ Name = 'src\ui\SettingsWindow.ahk'; File = 'src\ui\SettingsWindow.ahk'; Start = '(?s)\A'; End = '' },
+    @{ Name = 'src\ui\MenuTable.ahk'; File = 'src\ui\MenuTable.ahk'; Start = '(?s)\A'; End = '' },
+    @{ Name = 'src\ui\MenuDialogs.ahk'; File = 'src\ui\MenuDialogs.ahk'; Start = '(?s)\A'; End = '' },
     @{ Name = 'src\ui\PreviewWindow.ahk'; File = 'src\ui\PreviewWindow.ahk'; Start = '(?s)\A'; End = '' }
 )
 foreach ($scope in $localisedScopes) {

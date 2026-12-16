@@ -11,6 +11,7 @@
 ;   통합문서 읽어오기   ReadCandidate -> (창이 빈 본문 파일을 만들지 묻는다) -> PlanImport (거절 검사 + 차이)
 ;                       -> (창이 차이를 보여 주고 승인을 받는다) -> ApplyImport (승인된 계획을 적용)
 ;   되돌리기           PlanRestore -> (창이 요약을 보여 주고 승인) -> Restore
+;   메뉴 적용 (앱)      PlanMenuEdit -> (창이 차이를 보여 주고 승인을 받는다) -> ApplyMenuEdit
 ;   본문 HTML 쓰기     WriteBody - [HTML 직접 수정] 과 [클립보드에서 본문 가져오기] 가 **함께** 지나는 하나
 ;
 ; ==============================================================================
@@ -82,7 +83,8 @@ class SettingsChanges {
     ; 통합문서의 마지막 저장이 적용됐는가 (읽기만 한다 - 화면 없음, 던지지 않음)
     ; ==========================================================================
 
-    ; "pending" | "restored" | "changed" | "applied" | "unknown"
+    ; "pending" | "restored" | "edited" | "changed" | "applied" | "unknown"
+    ;   edited  : 마지막 적용이 앱의 메뉴 편집이고 통합문서가 있다 (통합문서에는 그 편집이 없다)
     ;   restored: 마지막 적용이 자동 백업으로 되돌린 것이고 통합문서가 있다 (통합문서는 되돌리기 전 내용이다)
     ;   pending : 하던 적용이 남아 있다
     ;   changed : 통합문서가 있고, 마지막 적용 기록이 통합문서에서 온 것이며, 지금 파일의 SHA-256 이 다르다
@@ -106,9 +108,14 @@ class SettingsChanges {
             pub := SettingsPublisher({ Lang: this._lang })
             rec := pub.ReadApplied(this._dataDir)
             if IsObject(rec) {
-                ; 자동 백업으로 되돌린 뒤: 통합문서는 되돌리기 전의 내용일 수 있어 지금 설정과 다를 수 있다
-                if (rec.Has("source.kind") && rec["source.kind"] = "snapshot")
-                    return "restored"
+                ; 자동 백업으로 되돌렸거나 앱에서 메뉴를 고친 뒤: 통합문서는 그 전의 내용일 수 있어 지금 설정과 다를 수 있다.
+                ;   그 적용 **뒤에** 통합문서를 새로 만들었거나 설정과 같다고 확인했으면 기준선이 그 적용 번호를 들고 있다 - 아래로 간다.
+                kind := rec.Get("source.kind", "")
+                if (kind = "snapshot" || kind = "app") {
+                    base := pub.ReadWorkbookBaseline(this._dataDir)
+                    if !(IsObject(base) && base.Operation != "" && base.Operation == rec.Get("operationId", ""))
+                        return (kind = "app") ? "edited" : "restored"
+                }
                 ; 통합문서에서 들여온 기록이 있으면 그것이 기준이다 (성공한 발행은 언제나 이쪽을 다시 정본으로 만든다)
                 if (rec.Has("source.kind") && rec["source.kind"] = "workbook") {
                     key := rec.Has("checked.sha256") ? "checked.sha256" : "source.sha256"
@@ -325,7 +332,9 @@ class SettingsChanges {
             return false
         if a.HasProp("SourceStamp")
             return b.HasProp("SourceStamp") && this._SameStamp(a.SourceStamp, b.SourceStamp)
-        return a.Fingerprint = b.Fingerprint && a.BodyProblems == b.BodyProblems && a.Same = b.Same
+        if (a.HasProp("Fingerprint") != b.HasProp("Fingerprint") || (a.HasProp("Fingerprint") && a.Fingerprint != b.Fingerprint))
+            return false
+        return a.BodyProblems == b.BodyProblems && a.Same = b.Same
     }
 
     static _SameStamp(a, b) {
@@ -391,9 +400,10 @@ class SettingsChanges {
                 throw I18n.Err("settings.changedMeanwhile")
             return
         }
-        if !plan.HasProp("Fingerprint")
+        if !plan.HasProp("Absent")
             return
-        this._CheckWorkbook(plan.Path, plan.Fingerprint, checkBase ? plan : "")
+        if plan.HasProp("Fingerprint")           ; 앱의 메뉴 편집에는 통합문서가 없다
+            this._CheckWorkbook(plan.Path, plan.Fingerprint, checkBase ? plan : "")
         for path in plan.Absent {
             if CsvStore.IsRegularFile(path)
                 throw I18n.Err("data.changedFile", path)
@@ -567,36 +577,61 @@ class SettingsChanges {
                 for p in places
                     arrived := arrived || CsvStore.IsRegularFile(p)
                 if (places.Length > 1 && !arrived) {
-                    if FileExist(places[2])
-                        return { Ok: false, Problem: ui.Tr("settings.bodyIsFolder", places[2]) }
-                    toCreate.Push(places[2])
+                    place := BodyTemplate.NewFilePlace(this._dataDir, m.FileName)
+                    if FileExist(place)
+                        return { Ok: false, Problem: ui.Tr("settings.bodyIsFolder", place) }
+                    toCreate.Push(place)
                     absent.Push(places*)
                 }
             }
         }
 
+        plan := this._Judge(cand.Parts, before, toCreate, absent, op, "settings.refused")
+        if plan.Ok {
+            plan.Path := cand.Path
+            plan.Fingerprint := cand.Fingerprint
+        }
+        return plan
+    }
+
+    ; 들여놓을 표 한 벌(parts)을 판정하고 지금과 견준다 - 통합문서 읽어오기와 앱의 메뉴 편집이 **함께** 지난다.
+    ;   before     : 지문을 확인한 디스크의 모습. 만들 파일은 여기서 "absent" 로 더한다
+    ;   toCreate   : 빈 본문 파일을 만들 절대 경로들,  absent: 그 본문의 파일이 없어야 하는 자리 전부
+    ;   refusedKey : 쓸 수 없을 때의 글 ({1} = 이유)
+    _Judge(parts, before, toCreate, absent, op, refusedKey) {
+        ui := this._lang
         ; 쓸 수 없는 설정이면 들여놓지 않는다 (본문 파일 누락 등).
         refusal := ""
         newFiles := Map()
         try {
             willExist := []
+            ; ★ 두 본문이 아직 없는 HTML 하나를 함께 가리킬 수 있다 (file_name 이 같거나, 대소문자만 다른 폴란드어 ID).
+            ;   두 번 만들겠다고 적으면 발행이 도중에 멈춰 앞으로 아무것도 적용할 수 없다 - 파일 하나에 한 번만 적는다.
+            once := Map()
+            unique := []
+            for p in toCreate {
+                key := BodyTemplate.PathKey(p)
+                if !once.Has(key)
+                    once[key] := true, unique.Push(p)
+            }
+            toCreate := unique
             for p in toCreate {
                 rel := LTrim(SubStr(p, StrLen(RTrim(this._dataDir, " `t\/")) + 1), "\")
                 before[rel] := "absent"
                 willExist.Push(rel)
                 newFiles[rel] := ""             ; 빈 파일로 생긴다
             }
-            check := CandidateCheck.Check(this._dataDir, cand.Parts, willExist, ui, this._LiveParts())
+            check := CandidateCheck.Check(this._dataDir, parts, willExist, ui, this._LiveParts())
             refusal := check.Refusal
-            warnings := cand.Parts.Warnings.Clone()
+            warnings := parts.HasProp("Warnings") ? parts.Warnings.Clone() : []
             warnings.Push(check.Warnings*)
             if (refusal = "")
-                refusal := CandidateCheck.NewHiddenAddressProblem(cand.Parts, ui, this._LiveParts())
+                refusal := CandidateCheck.NewHiddenAddressProblem(parts, ui, this._LiveParts())
         } catch as err {
             return { Ok: false, Problem: ui.Tr("settings.checkCrashed", ui.ErrText(err)) }
         }
         if (refusal != "")
-            return { Ok: false, Problem: ui.Tr("settings.refused", refusal) }
+            return { Ok: false, Problem: ui.Tr(refusedKey, refusal) }
 
         ; ★ 차이를 못 내면 **보여줄 것이 없으므로 승인을 받을 수 없다.** 조용히
         ;   넘어가면 "무엇이 달라지는지 보여준다" 는 약속이 거짓이 된다.
@@ -608,14 +643,14 @@ class SettingsChanges {
         try {
             now := this._RunningNow()
             live := IsObject(now.Parts) ? now.Parts : this._repo.Parts()
-            badAfter := CandidateCheck.BodyFileProblems(this._dataDir, cand.Parts.Bodies, newFiles)
-            diff := TableDiff.Compare(live, cand.Parts, ui
+            badAfter := CandidateCheck.BodyFileProblems(this._dataDir, parts.Bodies, newFiles)
+            diff := TableDiff.Compare(live, parts, ui
                 , CandidateCheck.BodyFileProblems(this._dataDir, live.Bodies)
                 , badAfter
                 , now.Stopped)
             ; "바꿀 것이 없다" 는 전달 기능과 **디스크의 파일** 둘 다 같을 때만이다. 기록한 뒤 다시 읽기에 실패했으면
             ;   저장소도 옛것이다 - 파일을 새로 읽어 본다 (못 읽으면 같다고 하지 않는다).
-            unchanged := !diff.HasChanges && (this._DiskState(cand.Parts) = "same")
+            unchanged := !diff.HasChanges && (this._DiskState(parts) = "same")
             ; 전달 기능이 시작되지 않았으면(단축키를 못 걸었다 등) 같은 설정이라도 다시 시작해 볼 길을 남긴다 - "바꿀 것이
             ;   없습니다" 로 끝내면 앱을 껐다 켜는 수밖에 없다 (16라운드).
             retry := unchanged && now.NoEngine
@@ -623,16 +658,82 @@ class SettingsChanges {
             ; 지금 파일이 전달 기능이 쓰는 것과 다르다 (파일을 손으로 고쳤거나, 적용한 뒤 다시 읽지 못했다). 승인하면
             ;   파일의 그 내용은 덮인다 - 비교가 전달 기능 기준이라 목록에는 나오지 않으므로 따로 말한다.
             if !same
-                about := this._DiskAgainst(live, cand.Parts)
+                about := this._DiskAgainst(live, parts)
         } catch as err {
             return { Ok: false, Problem: ui.Tr("settings.diffCrashed", ui.ErrText(err)) }
         }
-        return { Ok: true, Parts: cand.Parts, Path: cand.Path, Fingerprint: cand.Fingerprint
+        return { Ok: true, Parts: parts
             , ToCreate: toCreate, Diff: diff, Same: same
             , BodyProblems: SettingsChanges._BodyProblemKey(badAfter)
             , FilesDiffer: about.Overwritten, FilesAhead: about.Ahead, Retry: retry
             , Before: before, OperationId: op, Absent: absent, EmptyFiles: willExist
             , Warnings: warnings }
+    }
+
+    ; ==========================================================================
+    ; 메뉴 편집 (앱의 표) 적용: 계획 -> (창이 보여 주고 승인) -> 발행
+    ; ==========================================================================
+
+    ; 편집 사본을 만들 때의 마지막 적용 번호. 사본의 기준 지문(BaseStamp)과 짝이다.
+    ; ★ 못 읽으면 던진다 - 창은 편집을 시작하지 않는다 (무엇 위에서 고치는지 모르는 사본은 적용할 수 없다).
+    BaseOperation() => SettingsPublisher().LastOperation(this._dataDir)
+
+    ; 새 본문의 HTML 을 어떻게 할지: 지금 디스크에 같은 이름의 파일이 있는가.
+    ;   없으면 { Kind: "create" }, 있으면 { Kind: "use", Path, Stamp }. 엔진이 읽을 자리(앞 자리 먼저)를 본다.
+    BodyFilePlan(fileName) {
+        for path in BodyTemplate.PathCandidates(this._dataDir, fileName) {
+            if CsvStore.IsRegularFile(path)
+                return { Kind: "use", Path: path, Stamp: SettingsPublisher.FileStamp(path) }
+        }
+        return { Kind: "create" }
+    }
+
+    ; 편집 사본(MenuDraft)을 들여놓을 수 있는지 보고 차이를 계산한다. 아무것도 쓰지 않는다.
+    ;   { Ok: false, Problem }                      적용할 수 없다
+    ;   { Ok: false, BodyId, BodyPlan, Problem }    새 본문의 파일 사정이 정할 때와 다르다 - 창이 다시 묻는다
+    ;   { Ok: true, ... }                           PlanImport 와 같은 모양 (Path · Fingerprint 는 없다)
+    ; ★ 그룹 표는 지문을 확인한 **저장소의 것**이다. 전달 기능이 쥔 것을 쓰면, 그룹을 고쳐 기록한 뒤 얹기만 실패했을 때
+    ;   메뉴 적용이 고친 그룹을 옛것으로 되돌린다 (설계 §3.2).
+    PlanMenuEdit(draft, baseOperation) {
+        ui := this._lang
+        toCreate := []
+        absent := []
+        try {
+            this._repo.AssertLoaded()
+            before := this._repo.LoadedStamp
+            op := SettingsPublisher().LastOperation(this._dataDir)
+            if (op !== baseOperation || !SettingsChanges._SameStamp(before, draft.BaseStamp))
+                return { Ok: false, Problem: ui.Tr("settings.applyStale") }
+            parts := draft.ToParts()
+            parts.Groups := this._repo.Parts().Groups
+            for bod in parts.Bodies {
+                chosen := draft.BodyPlan(bod.BodyId)
+                if !IsObject(chosen)
+                    continue
+                now := this.BodyFilePlan(bod.FileName)
+                if (now.Kind != chosen.Kind || (now.Kind = "use" && (now.Path != chosen.Path || now.Stamp != chosen.Stamp)))
+                    return { Ok: false, BodyId: Trim(bod.BodyId), BodyPlan: now
+                        , Problem: ui.Tr("settings.applyBodyMoved", Trim(bod.BodyId)) }
+                if (now.Kind = "create") {
+                    places := BodyTemplate.PathCandidates(this._dataDir, bod.FileName)
+                    place := BodyTemplate.NewFilePlace(this._dataDir, bod.FileName)
+                    if FileExist(place)
+                        return { Ok: false, Problem: ui.Tr("settings.bodyIsFolder", place) }
+                    toCreate.Push(place)
+                    absent.Push(places*)
+                }
+            }
+        } catch as err {
+            ; 디스크의 표가 읽어 둔 것과 다르다 - 어느 파일인지보다 "편집한 것을 어떻게 하나" 를 말한다
+            moved := err.HasProp("MsgKey") && err.MsgKey = "data.changedFile"
+            return { Ok: false, Problem: moved ? ui.Tr("settings.applyStale") : ui.ErrText(err) }
+        }
+        return this._Judge(parts, before, toCreate, absent, op, "settings.applyRefused")
+    }
+
+    ; 승인한 계획을 발행한다. 돌려주는 것은 Publish 의 결과다.
+    ApplyMenuEdit(plan) {
+        return this.PublishParts(plan.Parts, Map("kind", "app"), "menu-edit", plan)
     }
 
     ; 표가 같아도 본문을 추가하면 네 표와 본문을 한 번에 발행한다.

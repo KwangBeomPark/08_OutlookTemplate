@@ -510,22 +510,15 @@ class PreviewWindow {
     }
 
     ; 확인 필요한 행(비고 칸이 경고 표시로 시작)을 노란 배경으로 칠한다.
-    ; NMLVCUSTOMDRAW 오프셋은 포인터 크기(32/64비트)에 맞춰 계산한다.
     _OnCustomDraw(ctrl, lp) {
-        ptrSz := A_PtrSize
-        stage := NumGet(lp, 3 * ptrSz, "UInt")
-        if (stage = 0x1)              ; CDDS_PREPAINT -> 항목별 알림 요청
-            return 0x20               ; CDRF_NOTIFYITEMDRAW
-        if (stage = 0x10001) {        ; CDDS_ITEMPREPAINT
-            offSpec := 5 * ptrSz + 16
-            offText := offSpec + 3 * ptrSz
+        stage := ListDraw.Stage(lp)
+        if (stage = ListDraw.PrePaint)
+            return ListDraw.WantItems
+        if (stage = ListDraw.ItemPrePaint) {
             try {
-                item := NumGet(lp, offSpec, "UPtr")
-                txt := ctrl.GetText(item + 1, 8)    ; 정렬돼도 안전하도록 화면 텍스트로 판정 (비고 열)
-                if (SubStr(txt, 1, 1) = PreviewWindow.IssueMark) {
-                    NumPut("UInt", 0x004B7A, lp, offText)         ; 글자색 (BGR)
-                    NumPut("UInt", 0xCDF3FF, lp, offText + 4)     ; 배경색 (BGR)
-                }
+                txt := ctrl.GetText(ListDraw.Item(lp), 8)    ; 정렬돼도 안전하도록 화면 텍스트로 판정 (비고 열)
+                if (SubStr(txt, 1, 1) = PreviewWindow.IssueMark)
+                    ListDraw.SetColors(lp, 0x004B7A, 0xCDF3FF)
             }
         }
         return 0                      ; CDRF_DODEFAULT

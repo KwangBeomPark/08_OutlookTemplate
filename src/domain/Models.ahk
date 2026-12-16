@@ -509,6 +509,25 @@ class BodyTemplate {
         return out
     }
 
+    ; 두 이름이 같은 파일을 가리킬 수 있는가. 이름마다 자리가 둘(PathCandidates)이라 team.html 과 bodies\team.html 은 같은 파일이다.
+    static MayShareFile(a, b) {
+        for p in this.PathCandidates("?", a) {
+            for q in this.PathCandidates("?", b) {
+                if (this.PathKey(p) == this.PathKey(q))
+                    return true
+            }
+        }
+        return false
+    }
+
+    ; 없는 HTML 을 새로 만들 자리: 언제나 bodies 폴더 안. 이름이 이미 bodies\ 로 시작하면 한 겹 더 넣지 않는다. 못 쓰는 이름이면 "".
+    static NewFilePlace(dataDir, fileName) {
+        places := this.PathCandidates(dataDir, fileName)
+        if !places.Length
+            return ""
+        return (SubStr(this.PathKey(fileName), 1, 7) == "BODIES\") ? places[1] : places[2]
+    }
+
     ; 본문 HTML 파일이 있을 수 있는 자리. 앞의 것이 우선이다.
     ;
     ; 두 형식이 섞여 있다. 옛 bodies.csv 의 File 열은 **설정 폴더 기준**
