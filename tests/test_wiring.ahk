@@ -452,6 +452,21 @@ CaseOpenPathAcceptsInside() {
 }
 T.Case("OpenPath 는 설정 폴더 안의 파일을 연다", "F-177", CaseOpenPathAcceptsInside)
 
+; 드라이브 맨 위에 내보낸 엑셀 파일: SplitPath 은 폴더를 "C:" 로 준다. 그대로 물으면 그 드라이브의 "지금 폴더" 가 된다
+;   (8묶음 네온 1라운드).
+CaseDriveRootIsAFolder() {
+    sh := ShellRunner("", ObjBindMethod(RunLog(), "Take"))
+    drive := SubStr(A_WinDir, 1, 2), was := A_WorkingDir
+    try {
+        SetWorkingDir(A_WinDir . "\System32")      ; 여기가 "지금 폴더" 면 A_WinDir 은 그 밖이다
+        T.Equal(sh._SafeFull(A_WinDir, drive), A_WinDir, "★ 드라이브 맨 위를 폴더로 보지 않습니다")
+        T.Throws(() => sh._SafeFull("\\server\share\x.html", drive), "")
+    } finally {
+        SetWorkingDir(was)
+    }
+}
+T.Case("★ 드라이브 맨 위도 허용 폴더가 된다", "F-177", CaseDriveRootIsAFolder)
+
 CaseOpenPathRejectsEscape() {
     log := RunLog()
     sh := ShellRunner("", ObjBindMethod(log, "Take"))

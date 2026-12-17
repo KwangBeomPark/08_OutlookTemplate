@@ -23,9 +23,9 @@ class StringsWorkbook {
             , "The workbook does not exist: {1}"
             , "Skoroszyt nie istnieje: {1}"],
         ["wb.openInExcel"
-            , "통합문서가 지금 엑셀에서 열려 있습니다.`n`n    {1}`n`n엑셀에서 **저장하고 닫은 뒤** 다시 눌러 주세요. 저장하지 않은 수정은 파일에 들어 있지 않으므로, 닫지 않고 읽으면 고치신 것이 빠집니다."
-            , "The workbook is open in Excel right now.`n`n    {1}`n`n**Save and close it** in Excel, then try again. Edits that were not saved are not in the file, so reading it without closing would miss your changes."
-            , "Skoroszyt jest teraz otwarty w programie Excel.`n`n    {1}`n`n**Zapisz go i zamknij** w programie Excel, a potem spróbuj ponownie. Niezapisane zmiany nie są w pliku, więc odczyt bez zamknięcia pominąłby Twoje poprawki."],
+            , "통합문서가 지금 엑셀에서 열려 있습니다.`n`n    {1}`n`n엑셀에서 저장하고 닫은 뒤 다시 눌러 주세요. 저장하지 않은 수정은 파일에 들어 있지 않으므로, 닫지 않고 읽으면 고치신 것이 빠집니다."
+            , "The workbook is open in Excel right now.`n`n    {1}`n`nSave and close it in Excel, then try again. Edits that were not saved are not in the file, so reading it without closing would miss your changes."
+            , "Skoroszyt jest teraz otwarty w programie Excel.`n`n    {1}`n`nZapisz go i zamknij w programie Excel, a potem spróbuj ponownie. Niezapisane zmiany nie są w pliku, więc odczyt bez zamknięcia pominąłby Twoje poprawki."],
         ["wb.openInExcelShort"
             , "통합문서가 지금 엑셀에서 열려 있습니다. 저장하고 닫아 주세요."
             , "The workbook is open in Excel right now. Please save and close it."
@@ -75,9 +75,9 @@ class StringsWorkbook {
             , "Sheet {1} has too much data (row {2}). Only up to row {3} is read.`nCheck for a stray value further down - even one cell makes the data range reach that far."
             , ""],
         ["wb.strayColumn"
-            , "{1} 시트의 {2}열에 **제목 없이 값만** 있습니다.`n`n1행에 열 제목을 적어 주시거나, 그 열의 값을 지워 주세요.`n제목이 없으면 그 열을 읽지 않으므로, 그대로 두면 적어 두신 값이 조용히 사라집니다."
-            , "Column {2} of sheet {1} has **values but no header**.`n`nEnter a column title in row 1, or clear the values in that column.`nWithout a title the column is not read, so the values you entered would silently disappear."
-            , "W kolumnie {2} arkusza {1} są **wartości bez nagłówka**.`n`nWpisz nagłówek kolumny w wierszu 1 albo usuń wartości z tej kolumny.`nBez nagłówka kolumna nie jest odczytywana, więc wpisane wartości zniknęłyby po cichu."],
+            , "{1} 시트의 {2}열에 제목 없이 값만 있습니다.`n`n1행에 열 제목을 적어 주시거나, 그 열의 값을 지워 주세요.`n제목이 없으면 그 열을 읽지 않으므로, 그대로 두면 적어 두신 값이 조용히 사라집니다."
+            , "Column {2} of sheet {1} has values but no header.`n`nEnter a column title in row 1, or clear the values in that column.`nWithout a title the column is not read, so the values you entered would silently disappear."
+            , "W kolumnie {2} arkusza {1} są wartości bez nagłówka.`n`nWpisz nagłówek kolumny w wierszu 1 albo usuń wartości z tej kolumny.`nBez nagłówka kolumna nie jest odczytywana, więc wpisane wartości zniknęłyby po cichu."],
         ["wb.rangeFailed"
             , "{1} 시트의 범위를 잡지 못했습니다: {2}"
             , "Could not select the range of sheet {1}: {2}"
@@ -94,14 +94,55 @@ class StringsWorkbook {
             , "머리글이 {1}열까지 있습니다. {2}열까지만 읽습니다.`n오른쪽 끝에 실수로 들어간 값이 없는지 보세요 - 한 칸만 있어도 거기까지가 머리글 범위가 됩니다."
             , "The header row extends to column {1}. Only up to column {2} is read.`nCheck for a stray value at the far right - even one cell makes the header range reach that far."
             , ""],
+        ; --- PackageService (공유 파일) ---
+        ["wb.pkgCreateFailed"
+            , "공유 파일을 만들지 못했습니다.`n`n{1}"
+            , "Could not create the share file.`n`n{1}"
+            , "Nie udało się utworzyć pliku udostępniania.`n`n{1}"],
+        ["wb.pkgNoBody"
+            , "본문 {1} 의 HTML 파일이 없습니다: {2}"
+            , "The HTML file of body {1} is missing: {2}"
+            , "Brak pliku HTML treści {1}: {2}"],
+        ["wb.pkgNotHtml"
+            , "본문 {1} 의 파일은 HTML(.htm · .html)이 아니어서 공유 파일에 담을 수 없습니다: {2}"
+            , "The file of body {1} is not HTML (.htm / .html), so it cannot go into a share file: {2}"
+            , "Plik treści {1} nie jest plikiem HTML (.htm / .html), więc nie można go udostępnić: {2}"],
+        ["wb.pkgSameName"
+            , "이름이 같은 본문 파일 둘의 글이 서로 다릅니다: {1}`n`n이메일 본문 탭에서 한쪽을 지우고, 다른 본문 ID 로 새로 추가해 주세요."
+            , "Two body files with the same name have different text: {1}`n`nDelete one of them on the Email bodies tab and add it again with a different body ID."
+            , "Dwa pliki treści o tej samej nazwie mają różny tekst: {1}`n`nUsuń jedną z nich na karcie Treści e-maili i dodaj ponownie z innym ID treści."],
+        ["wb.pkgMissing"
+            , "파일이 없습니다.`n`n    {1}"
+            , "The file does not exist.`n`n    {1}"
+            , "Plik nie istnieje.`n`n    {1}"],
+        ["wb.pkgNotOurs"
+            , "이 앱이 만든 공유 파일이 아닙니다."
+            , "This is not a share file created by this app."
+            , "To nie jest plik udostępniania utworzony przez tę aplikację."],
+        ["wb.pkgNewer"
+            , "더 새로운 판의 앱이 만든 공유 파일입니다. 이 앱을 먼저 업데이트해 주세요."
+            , "This share file was created by a newer version of the app. Please update this app first."
+            , "Ten plik udostępniania utworzyła nowsza wersja aplikacji. Najpierw zaktualizuj tę aplikację."],
+        ["wb.pkgTooBig"
+            , "공유 파일은 {1} MB 까지 됩니다. 본문에 든 큰 그림을 줄여 주세요."
+            , "A share file can be up to {1} MB. Make the large pictures in the email bodies smaller."
+            , "Plik udostępniania może mieć do {1} MB. Zmniejsz duże obrazy w treściach e-maili."],
+        ["wb.pkgDamaged"
+            , "공유 파일이 손상되었거나 내용이 바뀌었습니다. 설정은 그대로입니다. 보낸 사람에게 다시 받아 주세요."
+            , "The share file is damaged or was altered. Your settings are unchanged. Ask the sender for the file again."
+            , "Plik udostępniania jest uszkodzony lub zmieniony. Ustawienia pozostały bez zmian. Poproś nadawcę o ponowne przesłanie pliku."],
+        ["wb.pkgTableBad"
+            , "공유 파일의 표 {1} 을(를) 읽을 수 없습니다. 설정은 그대로입니다.{2}"
+            , "Table {1} in the share file cannot be read. Your settings are unchanged.{2}"
+            , "Nie można odczytać tabeli {1} w pliku udostępniania. Ustawienia pozostały bez zmian.{2}"],
         ["wb.noPath"
             , "통합문서 경로가 없습니다."
             , "There is no workbook path."
             , ""],
         ["wb.missingWorkbook"
-            , "통합문서가 없습니다.`n`n    {1}`n`n설정 창에서 [엑셀에서 편집하기] 를 먼저 누르시면 만들어집니다."
-            , "The workbook does not exist.`n`n    {1}`n`nClick [Edit in Excel] in the settings window first and it will be created."
-            , "Skoroszyt nie istnieje.`n`n    {1}`n`nNajpierw kliknij [Edytuj w Excelu] w oknie ustawień, a zostanie utworzony."],
+            , "엑셀 파일이 없습니다.`n`n    {1}"
+            , "The Excel file does not exist.`n`n    {1}"
+            , "Plik Excela nie istnieje.`n`n    {1}"],
         ["wb.missingSheets"
             , "통합문서에 시트가 없습니다: {1}`n`n시트 이름을 바꾸거나 지우셨는지 보세요. 이름은 그대로 두셔야 합니다. 따로 만드신 시트는 그냥 두어도 됩니다 - 읽지 않습니다."
             , "The workbook is missing sheets: {1}`n`nCheck whether you renamed or deleted them. The names must stay as they are. Sheets you added yourself can stay - they are not read."
@@ -134,22 +175,6 @@ class StringsWorkbook {
             , "{1} 시트 {2}행: 머리글보다 칸이 많습니다 ({3}). 그 칸은 읽지 않았습니다."
             , "Sheet {1}, row {2}: more cells than headers ({3}). Those cells were not read."
             , "Arkusz {1}, wiersz {2}: komórek jest więcej niż nagłówków ({3}). Te komórki nie zostały odczytane."],
-        ["wb.adoptTargetExists"
-            , "이미 {1} 가 있습니다. 옛 통합문서는 그대로 두었습니다.`n`n    {2}"
-            , "{1} already exists. The old workbook was left as it is.`n`n    {2}"
-            , ""],
-        ["wb.adoptInUse"
-            , "옛 통합문서가 엑셀에서 열려 있어 이름을 바꾸지 못했습니다. 엑셀에서 닫은 뒤 다시 눌러 주세요.`n`n    {1}"
-            , "The old workbook is open in Excel, so it could not be renamed. Close it in Excel and try again.`n`n    {1}"
-            , "Stary skoroszyt jest otwarty w programie Excel, więc nie można zmienić jego nazwy. Zamknij go w programie Excel i spróbuj ponownie.`n`n    {1}"],
-        ["wb.adoptFailed"
-            , "옛 통합문서의 이름을 바꾸지 못했습니다. 아무것도 바뀌지 않았습니다.`n`n    {1}`n`n원래 오류: {2}"
-            , "Could not rename the old workbook. Nothing was changed.`n`n    {1}`n`nOriginal error: {2}"
-            , ""],
-        ["wb.adoptUnverified"
-            , "옛 통합문서의 이름을 바꿨는지 확인하지 못했습니다.`n`n    {1}`n    {2}"
-            , "Could not confirm that the old workbook was renamed.`n`n    {1}`n    {2}"
-            , ""],
         ["wb.unknownSheet"
             , "모르는 시트입니다: {1}"
             , "Unknown sheet: {1}"
@@ -191,8 +216,8 @@ class StringsWorkbook {
             , "    {1} hides {2}"
             , ""],
         ["wb.snapShadowed"
-            , "되돌려도 읽히지 않는 본문이 있어 멈췄습니다.`n`n{1}`n이 앱은 설정 폴더 뿌리의 파일을 `"bodies`" 안의 같은 이름보다 **먼저** 씁니다. 그래서 되돌려 놓아도 뿌리의 파일이 계속 읽힙니다.`n`n뿌리에 있는 그 파일들을 다른 이름으로 바꾸거나 다른 폴더로 옮기신 뒤 다시 눌러 주세요. 지금은 아무것도 바꾸지 않았습니다."
-            , "Stopped because some bodies would not be read even after restoring.`n`n{1}`nThis app uses a file in the root of the settings folder **before** a file of the same name inside `"bodies`". So after restoring, the root file would still be read.`n`nRename those root files or move them to another folder, then try again. Nothing was changed."
+            , "되돌려도 읽히지 않는 본문이 있어 멈췄습니다.`n`n{1}`n이 앱은 설정 폴더 뿌리의 파일을 `"bodies`" 안의 같은 이름보다 먼저 씁니다. 그래서 되돌려 놓아도 뿌리의 파일이 계속 읽힙니다.`n`n뿌리에 있는 그 파일들을 다른 이름으로 바꾸거나 다른 폴더로 옮기신 뒤 다시 눌러 주세요. 지금은 아무것도 바꾸지 않았습니다."
+            , "Stopped because some bodies would not be read even after restoring.`n`n{1}`nThis app uses a file in the root of the settings folder before a file of the same name inside `"bodies`". So after restoring, the root file would still be read.`n`nRename those root files or move them to another folder, then try again. Nothing was changed."
             , ""],
         ["wb.snapTableUnreadable"
             , "그 한 벌의 {1} 를 읽지 못했습니다. 아무것도 바꾸지 않았습니다.`n`n{2}"
@@ -219,9 +244,9 @@ class StringsWorkbook {
             , "No body files will change."
             , "Żadna treść się nie zmieni."],
         ["wb.sumKept"
-            , "★ 그 한 벌에 없는 본문 {1}개는 **그대로 둡니다** (지우지 않습니다)."
-            , "* {1} body file(s) that are not in that set are **left as they are** (not deleted)."
-            , "* Treści niewystępujące w tym zestawie ({1}) **pozostają bez zmian** (nie są usuwane)."],
+            , "★ 그 한 벌에 없는 본문 {1}개는 그대로 둡니다 (지우지 않습니다)."
+            , "* {1} body file(s) that are not in that set are left as they are (not deleted)."
+            , "* Treści niewystępujące w tym zestawie ({1}) pozostają bez zmian (nie są usuwane)."],
         ["wb.filesDiffer"
             , "★ 저장된 설정 파일과 전달 기능이 지금 쓰는 설정이 서로 다릅니다. 받아들이면 둘 다 새 내용으로 맞춥니다 (파일을 직접 고치셨다면 그 내용은 자동 백업에만 남습니다)."
             , "★ The saved settings files and the settings forwarding is using now are different. If you accept, both are set to the new content (if you edited the files yourself, your edits remain only in the automatic backup)."

@@ -123,8 +123,6 @@ class SettingsPublisher {
             ? String(opts.AppVersion) : ""
         ; 화면 언어 (Lang). 안 주면 한국어다 - Problem 글이 이 언어로 나온다.
         this._lang := (IsObject(opts) && opts.HasProp("Lang")) ? opts.Lang : Lang("ko")
-        ; 시험이 읽기와 쓰기 사이에 끼어드는 자리 (MarkWorkbookChecked)
-        this._beforeMarkWrite := (IsObject(opts) && opts.HasProp("BeforeMarkWrite")) ? opts.BeforeMarkWrite : ""
     }
 
     ; ------------------------------------------------------------------------------
@@ -133,12 +131,6 @@ class SettingsPublisher {
     static StateDirFor(dataDir) {
         base := RTrim(String(dataDir), " `t\/")
         return (base = "") ? "" : base . "\" . SettingsPublisher.StateFolderName
-    }
-    ; 통합문서를 만들었거나 읽어 보았을 때 그 파일의 지문 (applied 기록이 아직 없는 새 설치의 기준선)
-    static BaselineName := "workbook-checked.tsv"
-    static BaselinePathFor(dataDir) {
-        d := SettingsPublisher.StateDirFor(dataDir)
-        return (d = "") ? "" : d . "\" . SettingsPublisher.BaselineName
     }
     static PendingPathFor(dataDir) {
         d := SettingsPublisher.StateDirFor(dataDir)
@@ -210,7 +202,9 @@ class SettingsPublisher {
         p := String(path)
         if (base = "" || p = "")
             return p
-        if (StrLen(p) > StrLen(base) && StrCompare(SubStr(p, 1, StrLen(base)), base, false) = 0)
+        ; 구분자까지 본다 - C:\OT 안의 파일이 아닌 C:\OT_share\a 를 "_share\a" 로 줄이지 않게
+        if (InStr("\/", SubStr(p, StrLen(base) + 1, 1)) && StrLen(p) > StrLen(base)
+            && StrCompare(SubStr(p, 1, StrLen(base)), base, false) = 0)
             return LTrim(SubStr(p, StrLen(base) + 1), "\/")
         return p
     }
@@ -265,107 +259,6 @@ class SettingsPublisher {
     }
     ReadApplied(dataDir) {
         return this._ReadRecord(SettingsPublisher.AppliedPathFor(dataDir))
-    }
-
-    ; 기준선: { Sha, Operation } 또는 읽을 수 없으면 "" (던지지 않는다).
-    ;   Operation: 그 통합문서를 만들거나 "설정과 같다" 고 확인한 때의 마지막 적용 번호 (모르면 "")
-    ReadWorkbookBaseline(dataDir) {
-        try {
-            rec := this._ReadRecord(SettingsPublisher.BaselinePathFor(dataDir))
-            if IsObject(rec) && rec.Has("source.sha256") && Trim(rec["source.sha256"]) != ""
-                return { Sha: Trim(rec["source.sha256"]), Operation: rec.Get("operationId", "") }
-        }
-        return ""
-    }
-
-    ; 기준선을 원자적으로 쓴다 (표 · applied · pending 은 건드리지 않는다). { Ok, Problem }
-    WriteWorkbookBaseline(dataDir, fingerprint, operation := "") {
-        sha := Trim(String(fingerprint))
-        path := SettingsPublisher.BaselinePathFor(dataDir)
-        if (path = "" || sha = "")
-            return { Ok: false, Problem: "" }
-        try {
-            SettingsPublisher._EnsureParent(path)
-            rec := Map()
-            rec["source.sha256"] := sha
-            rec["operationId"] := operation
-            rec["source.checkedAtUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
-            this._WriteRecord(path, rec)
-        } catch as err {
-            return { Ok: false, Problem: this._lang.ErrText(err) }
-        }
-        return { Ok: true }
-    }
-
-    ; 통합문서를 다시 읽어 봤더니 설정과 같았다 - 발행 원본 지문은 보존하고 checked.sha256 과
-    ; checked.atUtc 를 적는다 (applied.tsv 를 원자적으로 다시 쓴다).
-    ;   * 마지막 기록의 source.kind 가 workbook 일 때만 (표가 그 통합문서에서 온 것일 때만 "같다" 가 말이 된다)
-    ;   * pending 이 있으면 손대지 않는다 (하던 일이 applied 를 쓸 차례다)
-    ;   * 표 · 백업 · pending 은 건드리지 않는다
-    ;   { Ok, Problem }
-    MarkWorkbookChecked(dataDir, fingerprint, verify := "") {
-        try {
-            lock := SettingsPublisher.Lock(dataDir)
-            if IsObject(verify)
-                verify.Call()
-            return this._MarkChecked(dataDir, fingerprint)
-        } catch as err {
-            return { Ok: false, Problem: this._lang.ErrText(err) }
-        }
-    }
-
-    _MarkChecked(dataDir, fingerprint) {
-        base := RTrim(String(dataDir), " `t\/")
-        sha := Trim(String(fingerprint))
-        if (base = "" || sha = "")
-            return { Ok: false, Problem: "" }
-        if SettingsPublisher.HasPending(base)
-            return { Ok: false, Problem: "" }
-        ; 기준선도 이 지문으로 (applied 기록이 통합문서 것이 아니어도 "읽어 본 파일" 은 알아 둔다)
-        op := ""
-        try op := this.LastOperation(base)
-        baseline := this.WriteWorkbookBaseline(base, sha, op)
-        rec := ""
-        try {
-            rec := this.ReadApplied(base)
-        } catch {
-            return { Ok: false, Problem: "" }
-        }
-        if !IsObject(rec)
-            return baseline
-        if !(rec.Has("source.kind") && rec["source.kind"] = "workbook")
-            return baseline
-        ; 읽은 기록의 사본 (아래에서 "그 사이 바뀌지 않았는가" 를 본다)
-        before := Map()
-        before.CaseSense := "Off"
-        for k, v in rec
-            before[k] := v
-        rec["checked.sha256"] := sha
-        rec["checked.atUtc"] := FormatTime(A_NowUTC, "yyyy-MM-dd HH:mm:ss")
-        ; ★ 쓰기 직전에 다시 읽는다. 그 사이 다른 적용이 applied 를 새로 썼다면(operationId · 표 지문이 다르다)
-        ;   그 기록을 우리가 읽은 옛 기록으로 덮어쓰면 안 된다 - 아무것도 하지 않는다.
-        if HasMethod(this._beforeMarkWrite)
-            this._beforeMarkWrite.Call()
-        if SettingsPublisher.HasPending(base)
-            return { Ok: false, Problem: "" }
-        now := ""
-        try {
-            now := this.ReadApplied(base)
-        } catch {
-            return { Ok: false, Problem: "" }
-        }
-        if !IsObject(now) || now.Count != before.Count
-            return { Ok: false, Problem: "" }
-        for k, v in before {
-            if !now.Has(k) || now[k] != v
-                return { Ok: false, Problem: "" }
-        }
-        try {
-            this._WriteRecord(SettingsPublisher.AppliedPathFor(base), rec)
-        } catch as err {
-            return { Ok: false, Problem: this._lang.ErrText(err) }
-        }
-        return { Ok: true }
     }
 
     ; ------------------------------------------------------------------------------

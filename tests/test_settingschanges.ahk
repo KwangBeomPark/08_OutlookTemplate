@@ -38,6 +38,7 @@
 #Include ..\src\infra\ExcelBridge.ahk
 #Include ..\src\app\Repository.ahk
 #Include ..\src\app\WorkbookService.ahk
+#Include ..\src\app\PackageService.ahk
 #Include ..\src\app\CandidateCheck.ahk
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\SnapshotRestore.ahk
@@ -381,6 +382,9 @@ T.Case("CopyInto 는 하위 폴더까지 복사하고, 없는 파일은 화면 �
 
 ; --- 통합문서 읽어오기: 후보 읽기 -> 계획 -> 적용 -------------------------------------------
 
+; 시험이 "고른 엑셀 파일" 로 쓰는 경로
+XlsxIn(dir) => dir . "\AppSetting.xlsx"
+
 ; 통합문서 대신 정해 둔 후보를 돌려주는 가짜
 class FakeWorkbook {
     __New(parts, ok := true) {
@@ -410,12 +414,12 @@ CaseReadCandidateReportsMissingBodiesAndProblems() {
     dir := NewDir()
     repo := Repository(dir)
     repo.Load()
-    got := NewImportChanges(dir, repo, NewBodiesCandidate(repo)).ReadCandidate()
+    got := NewImportChanges(dir, repo, NewBodiesCandidate(repo)).ReadCandidate(XlsxIn(dir))
     T.True(got.Ok)
-    T.Equal(got.Path, WorkbookService.PathFor(dir))
+    T.Equal(got.Path, XlsxIn(dir))
     T.Equal(got.Missing.Length, 1)
     T.Equal(got.Missing[1].BodyId, "BODY9")
-    bad := NewImportChanges(dir, repo, "", false).ReadCandidate()
+    bad := NewImportChanges(dir, repo, "", false).ReadCandidate(XlsxIn(dir))
     T.False(bad.Ok)
     T.Equal(bad.Problem, "읽지 못했습니다")
 }
@@ -426,14 +430,14 @@ CasePlanImportRefusesOrPlansTheEmptyFile() {
     repo := Repository(dir)
     repo.Load()
     ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
-    cand := ch.ReadCandidate()
+    cand := ch.ReadCandidate(XlsxIn(dir))
     no := ch.PlanImport(cand, false)
     T.False(no.Ok, "★ 만들지 않겠다고 했는데 HTML 없는 본문을 허락했습니다")
     T.Contains(no.Problem, "BODY9", "무엇이 없는지 말하지 않습니다")
     yes := ch.PlanImport(cand, true)
     T.True(yes.Ok, yes.HasProp("Problem") ? yes.Problem : "")
-    T.Equal(yes.ToCreate.Length, 1)
-    T.Equal(yes.ToCreate[1], dir . "\bodies\body9.html", "빈 본문은 bodies 폴더 안에 만듭니다")
+    T.Equal(yes.NewFiles.Length, 1)
+    T.Equal(yes.NewFiles[1], "bodies\body9.html", "빈 본문은 bodies 폴더 안에 만듭니다")
     T.False(yes.Same, "본문이 하나 늘었는데 같다고 합니다")
     T.True(yes.Diff.HasChanges)
     T.True(yes.Warnings.Length > 0, "사용하지 않는 새 본문의 경고가 빠졌습니다")
@@ -441,7 +445,7 @@ CasePlanImportRefusesOrPlansTheEmptyFile() {
     sameParts := repo.Parts()
     sameParts.Warnings := []
     same := NewImportChanges(dir, repo, sameParts)
-    T.True(same.PlanImport(same.ReadCandidate(), false).Same)
+    T.True(same.PlanImport(same.ReadCandidate(XlsxIn(dir)), false).Same)
 }
 T.Case("★ 계획: [아니요] 면 거절하고, [예] 면 만들 파일을 정하며, 같으면 Same", "CHG-07", CasePlanImportRefusesOrPlansTheEmptyFile)
 
@@ -450,7 +454,7 @@ CaseApplyImportCreatesPublishesAndKeepsEmptyFilesOutOfTheBackup() {
     repo := Repository(dir)
     repo.Load()
     ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
     res := ch.ApplyImport(plan)
     T.True(res.Ok && res.Published, "발행되지 않았습니다")
     T.Equal(res.Created, 1)
@@ -474,7 +478,7 @@ CaseTwoImportedBodiesShareOneMissingFile() {
         for i, id in ids
             parts.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", id, "file_name", names[i]), BodyTemplate.TableName))
         ch := NewImportChanges(dir, repo, parts)
-        plan := ch.PlanImport(ch.ReadCandidate(), true)
+        plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
         T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
         res := ch.ApplyImport(plan)
         T.False(SettingsPublisher.HasPending(dir), "★★ 적용이 도중에 멈췄습니다 (" . ids[1] . " " . names[2] . ")")
@@ -493,9 +497,9 @@ CaseApplyImportSameTablesOnlyCreatesFiles() {
     sameParts := repo.Parts()
     sameParts.Warnings := []
     ch := NewImportChanges(dir, repo, sameParts)
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
     T.True(plan.Same)
-    T.Equal(plan.ToCreate.Length, 1)
+    T.Equal(plan.NewFiles.Length, 1)
     res := ch.ApplyImport(plan)
     T.True(res.Ok)
     T.True(res.Published, "본문 추가도 발행을 거쳐야 합니다")
@@ -516,9 +520,9 @@ CaseApplyImportStopsWhenAFolderTakesTheBodyName() {
     sameParts := repo.Parts()
     sameParts.Warnings := []
     ch := SettingsChanges({ Repo: repo, DataDir: dir, Workbook: FakeWorkbook(sameParts, true) })
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
-    T.Equal(plan.ToCreate.Length, 1, "전제가 깨졌습니다")
-    DirCreate(plan.ToCreate[1])
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
+    T.Equal(plan.NewFiles.Length, 1, "전제가 깨졌습니다")
+    DirCreate(dir . "\" . plan.NewFiles[1])
     res := ch.ApplyImport(plan)
     T.False(res.Ok, "★★ 본문 자리에 폴더가 생겼는데 적용을 계속했습니다")
     T.False(res.HasProp("Published") && res.Published, "★★ 본문 파일 없이 발행했습니다")
@@ -535,7 +539,7 @@ CaseApplyImportFailureCleansOnlyWithoutPending() {
         pubFn := () => CsvStore.WriteTextAtomic(SettingsPublisher.PendingPathFor(dir), "operationId`tx`n")
         pub := RefusingPublisher(withPending ? pubFn : "")
         ch := SettingsChanges({ Repo: repo, DataDir: dir, Workbook: FakeWorkbook(NewBodiesCandidate(repo)), Publisher: pub })
-        plan := ch.PlanImport(ch.ReadCandidate(), true)
+        plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
         res := ch.ApplyImport(plan)
         T.False(res.Ok)
         T.True(res.Published)
@@ -638,270 +642,6 @@ CaseL2ClassesShowNothing() {
 }
 T.Case("★ SettingsChanges · SettingsSnapshots 는 화면을 띄우지 않는다 (L2)", "CHG-06", CaseL2ClassesShowNothing)
 
-; ------------------------------------------------------------------------------
-; 통합문서의 마지막 저장이 적용됐는가 (WorkbookApplyState)
-; ------------------------------------------------------------------------------
-
-; 설정 폴더에 가짜 통합문서(아무 바이트)와 마지막 적용 기록을 둔다. 엑셀은 필요 없다 - 지문만 본다.
-WriteFakeWorkbook(dir, text) {
-    path := WorkbookService.PathFor(dir)
-    f := FileOpen(path, "w", "UTF-8-RAW")
-    f.Write(text)
-    f.Close()
-    return path
-}
-
-WriteApplied(dir, kind, sha) {
-    DirCreate(SettingsPublisher.StateDirFor(dir))
-    rec := Map()
-    rec["recordVersion"] := "1"
-    if (kind != "")
-        rec["source.kind"] := kind
-    if (sha != "")
-        rec["source.sha256"] := sha
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), rec)
-}
-
-class CountingHasher {
-    Calls := 0
-    Fail := false
-    Sha256(path) {
-        this.Calls++
-        if this.Fail
-            throw Error("hash failed")
-        return FileHasher.Sha256(path)
-    }
-}
-
-CaseApplyStateAppliedChangedUnknown() {
-    dir := NewDir()
-    hs := CountingHasher()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
-    ; 통합문서도 기록도 없다
-    T.Equal(ch.WorkbookApplyState(), "unknown", "아무것도 없는데 unknown 이 아닙니다")
-    wb := WriteFakeWorkbook(dir, "version one")
-    T.Equal(ch.WorkbookApplyState(), "unknown", "기록이 없는데 unknown 이 아닙니다")
-    ; 기록이 통합문서에서 온 것이 아니다
-    WriteApplied(dir, "snapshot", FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "restored", "백업으로 되돌린 기록인데 restored 가 아닙니다")
-    ; 통합문서에서도 백업에서도 오지 않은 기록은 말할 것이 없다
-    WriteApplied(dir, "other", FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "unknown", "알 수 없는 출처인데 unknown 이 아닙니다")
-    ; 같은 지문 -> applied
-    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "applied")
-    ; 지문이 비어 있는 기록
-    WriteApplied(dir, "workbook", "")
-    T.Equal(ch.WorkbookApplyState(), "unknown", "지문 없는 기록은 unknown 입니다")
-    ; 엑셀에서 고쳐 저장했다 (바이트가 달라진다) -> changed
-    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
-    WriteFakeWorkbook(dir, "version two, longer")
-    T.Equal(ch.WorkbookApplyState(), "changed", "★ 바이트가 바뀌었는데 changed 가 아닙니다")
-    ; 통합문서를 지웠다
-    FileDelete(wb)
-    T.Equal(ch.WorkbookApplyState(), "unknown", "통합문서가 없는데 unknown 이 아닙니다")
-}
-T.Case("★ 통합문서 적용 상태: applied · changed · unknown", "CHG-07", CaseApplyStateAppliedChangedUnknown)
-
-CaseApplyStatePendingAndErrors() {
-    dir := NewDir()
-    hs := CountingHasher()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
-    wb := WriteFakeWorkbook(dir, "abc")
-    WriteApplied(dir, "workbook", "0000")
-    T.Equal(ch.WorkbookApplyState(), "changed")
-    ; pending 이 있으면 다른 것보다 먼저
-    pend := Map()
-    pend["operationId"] := "x"
-    SettingsPublisher()._WriteRecord(SettingsPublisher.PendingPathFor(dir), pend)
-    T.Equal(ch.WorkbookApplyState(), "pending", "★ 끝나지 않은 적용이 있는데 pending 이 아닙니다")
-    FileDelete(SettingsPublisher.PendingPathFor(dir))
-    ; 해시가 실패하면 던지지 않고 unknown (새 파일 - 기억에 없다)
-    WriteFakeWorkbook(dir, "abc, but changed so nothing is cached for it")
-    hs.Fail := true
-    got := ""
-    T.NoThrow(() => (got := ch.WorkbookApplyState()), "해시 오류가 밖으로 나왔습니다")
-    T.Equal(got, "unknown", "★ 해시 오류인데 unknown 이 아닙니다")
-    ; 읽을 수 없는 기록 (빈 파일) -> unknown, 던지지 않는다
-    hs.Fail := false
-    f := FileOpen(SettingsPublisher.AppliedPathFor(dir), "w")
-    f.Close()
-    T.NoThrow(() => (got := ch.WorkbookApplyState()))
-    T.Equal(got, "unknown", "★ 못 읽는 기록인데 unknown 이 아닙니다")
-}
-T.Case("★ 끝나지 않은 적용은 pending, 읽기 · 해시 오류는 던지지 않고 unknown", "CHG-07", CaseApplyStatePendingAndErrors)
-
-CaseApplyStateDetectsSameSizeSameSecondReplacement() {
-    dir := NewDir()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
-    wb := WriteFakeWorkbook(dir, "AAAA bytes")
-    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
-    T.Equal(ch.WorkbookApplyState(), "applied")
-    ; 같은 크기 · 같은 수정 시각으로 바꿔치기한다 (동기화 도구)
-    stamp := FileGetTime(wb, "M")
-    WriteFakeWorkbook(dir, "BBBB bytes")
-    FileSetTime(stamp, wb, "M")
-    T.Equal(ch.WorkbookApplyState(), "changed", "★ 같은 크기 · 같은 초의 교체를 놓칩니다")
-}
-T.Case("★ 같은 크기 · 같은 초에 바꿔치기한 통합문서도 changed 로 본다", "CHG-07", CaseApplyStateDetectsSameSizeSameSecondReplacement)
-
-CaseSameReadPersistsAcrossInstances() {
-    dir := NewDir()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
-    wb := WriteFakeWorkbook(dir, "saved again without edits")
-    WriteApplied(dir, "workbook", "0000")
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("recordVersion", "1"
-        , "source.kind", "workbook", "source.sha256", "0000", "operation", "workbook-import"))
-    T.Equal(ch.WorkbookApplyState(), "changed")
-    T.True(ch.NoteWorkbookRead(wb, FileHasher.Sha256(wb)), "기록을 고치지 못했습니다")
-    ; 다시 시작한 것과 같다: 새 인스턴스
-    ch2 := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
-    T.Equal(ch2.WorkbookApplyState(), "applied", "★ 변경 없이 읽어 온 통합문서를 다시 시작하면 changed 라고 합니다")
-    rec := SettingsPublisher().ReadApplied(dir)
-    T.Equal(rec["operation"], "workbook-import", "다른 칸이 바뀌었습니다")
-    T.Equal(rec["source.sha256"], "0000")
-    T.Equal(rec["checked.sha256"], FileHasher.Sha256(wb))
-    T.True(rec.Has("checked.atUtc"), "확인 시각이 없습니다")
-    ; 엑셀에서 또 고쳤다 -> 다시 changed
-    WriteFakeWorkbook(dir, "saved again, edited this time")
-    T.Equal(ch2.WorkbookApplyState(), "changed")
-}
-T.Case("★ 변경 없이 읽어 온 통합문서는 적용 기록에 남아 새 인스턴스에서도 applied", "CHG-07", CaseSameReadPersistsAcrossInstances)
-
-CaseSameReadLeavesOtherRecordsAlone() {
-    dir := NewDir()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
-    wb := WriteFakeWorkbook(dir, "x")
-    ; 기록이 통합문서에서 온 것이 아니면 고치지 않는다
-    WriteApplied(dir, "snapshot", "0000")
-    T.False(ch.NoteWorkbookRead(wb, "ABCD"), "스냅샷 기록을 고쳤습니다")
-    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "0000")
-    ; pending 이 있으면 손대지 않는다
-    WriteApplied(dir, "workbook", "0000")
-    SettingsPublisher()._WriteRecord(SettingsPublisher.PendingPathFor(dir), Map("operationId", "x"))
-    T.False(ch.NoteWorkbookRead(wb, "ABCD"), "★ pending 이 있는데 기록을 고쳤습니다")
-    T.Equal(SettingsPublisher().ReadApplied(dir)["source.sha256"], "0000")
-    T.True(FileExist(SettingsPublisher.PendingPathFor(dir)) != "", "pending 이 사라졌습니다")
-    ; 기록이 없으면 만들지 않는다
-    FileDelete(SettingsPublisher.PendingPathFor(dir))
-    FileDelete(SettingsPublisher.AppliedPathFor(dir))
-    T.False(ch.NoteWorkbookRead(wb, "ABCD"))
-    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) = "", "없던 기록을 만들었습니다")
-}
-T.Case("변경 없음 기록은 통합문서 기록에만, pending 이 없을 때만 고친다", "CHG-07", CaseSameReadLeavesOtherRecordsAlone)
-
-CaseApplyStateCachesByPathSizeFileTime() {
-    dir := NewDir()
-    hs := CountingHasher()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9", Hasher: hs })
-    wb := WriteFakeWorkbook(dir, "cache me")
-    WriteApplied(dir, "workbook", FileHasher.Sha256(wb))
-    loop 3
-        T.Equal(ch.WorkbookApplyState(), "applied")
-    T.Equal(hs.Calls, 1, "★ 바뀌지 않은 파일을 매번 다시 해시합니다: " . hs.Calls)
-    WriteFakeWorkbook(dir, "cache me, now a different size")
-    T.Equal(ch.WorkbookApplyState(), "changed")
-    T.Equal(hs.Calls, 2, "크기가 바뀐 파일은 다시 해시해야 합니다")
-    ; 같은 크기로 바꿔치기하고 초 단위 수정 시각을 되돌려도 FILETIME(100 ns)이 달라 다시 해시한다
-    stamp := FileGetTime(wb, "M")
-    WriteFakeWorkbook(dir, "cache me, now a DIFFERENT size")
-    FileSetTime(stamp, wb, "M")
-    ch.WorkbookApplyState()
-    T.Equal(hs.Calls, 3, "★ 같은 크기 · 같은 초의 교체에 기억을 썼습니다")
-}
-T.Case("★ 바뀌지 않은 통합문서는 다시 해시하지 않는다 (경로 · 크기 · FILETIME)", "CHG-07", CaseApplyStateCachesByPathSizeFileTime)
-
-CaseApplyStateRestoredAfterBackupRestore() {
-    dir := NewDir()
-    ch := SettingsChanges({ Repo: "", DataDir: dir, Version: "9.9.9" })
-    ; 통합문서가 없으면 말할 것이 없다
-    WriteApplied(dir, "snapshot", "")
-    T.Equal(ch.WorkbookApplyState(), "unknown")
-    WriteFakeWorkbook(dir, "workbook from before the restore")
-    T.Equal(ch.WorkbookApplyState(), "restored", "★ 백업 복원 뒤인데 restored 가 아닙니다")
-    ; 통합문서를 읽어 오면(기록이 workbook 이 된다) restored 가 아니다
-    WriteApplied(dir, "workbook", "0000")
-    T.Equal(ch.WorkbookApplyState(), "changed")
-}
-T.Case("★ 자동 백업으로 되돌린 뒤에는 restored", "CHG-07", CaseApplyStateRestoredAfterBackupRestore)
-
-CaseMarkCheckedRefusesWhenRecordReplaced() {
-    dir := NewDir()
-    wb := WriteFakeWorkbook(dir, "x")
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("operationId", "op-1"
-        , "source.kind", "workbook", "source.sha256", "0000", "table.1.sha256", "AAAA"))
-    ; 읽은 뒤 쓰기 전에 다른 적용이 applied 를 새로 썼다
-    swap := () => SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("operationId", "op-2"
-        , "source.kind", "workbook", "source.sha256", "1111", "table.1.sha256", "BBBB"))
-    pub := SettingsPublisher({ BeforeMarkWrite: swap })
-    res := pub.MarkWorkbookChecked(dir, "ABCD")
-    T.False(res.Ok, "★ 그 사이 바뀐 기록을 덮어썼습니다")
-    rec := SettingsPublisher().ReadApplied(dir)
-    T.Equal(rec["operationId"], "op-2")
-    T.Equal(rec["source.sha256"], "1111", "새 기록의 지문이 바뀌었습니다")
-    T.False(rec.Has("checked.atUtc"), "새 기록에 확인 시각을 적었습니다")
-    ; 바뀌지 않았으면 쓴다
-    res := SettingsPublisher().MarkWorkbookChecked(dir, "ABCD")
-    T.True(res.Ok)
-    T.Equal(SettingsPublisher().ReadApplied(dir)["checked.sha256"], "ABCD")
-}
-T.Case("★ 확인 기록은 읽은 뒤 applied 가 바뀌었으면 쓰지 않는다", "CHG-07", CaseMarkCheckedRefusesWhenRecordReplaced)
-
-; [엑셀에서 편집하기] 가 통합문서를 만드는 일을 흉내 낸다 (엑셀 없이). 진짜 Create 처럼 지문을 돌려준다.
-class FakeWorkbookMaker {
-    Create(parts, path, useLang) {
-        f := FileOpen(path, "w", "UTF-8-RAW")
-        f.Write("created from current settings")
-        f.Close()
-        return { Ok: true, Path: path, Fingerprint: FileHasher.Sha256(path) }
-    }
-}
-class FakePartsRepo {
-    Parts() => ""
-}
-
-CaseFreshInstallBaselineFromCreatedWorkbook() {
-    dir := T.TempDir()          ; 새 설치: 표도 applied 기록도 없다
-    opts := { Repo: FakePartsRepo(), DataDir: dir, Version: "9.9.9", Workbook: FakeWorkbookMaker() }
-    ch := SettingsChanges(opts)
-    path := ch.WorkbookPath()
-    T.Equal(ch.WorkbookApplyState(), "unknown", "통합문서가 없는데 unknown 이 아닙니다")
-    T.True(ch.CreateWorkbook(path).Ok)
-    T.True(FileExist(SettingsPublisher.AppliedPathFor(dir)) = "", "시험 전제: applied 기록이 없어야 합니다")
-    T.Equal(ch.WorkbookApplyState(), "applied", "★ 갓 만든 통합문서가 applied 가 아닙니다")
-    ; 엑셀에서 고쳐 저장한다 -> 새 인스턴스(다시 시작)에서도 changed
-    f := FileOpen(path, "w", "UTF-8-RAW")
-    f.Write("recipients edited in Excel and saved")
-    f.Close()
-    ch2 := SettingsChanges(opts)
-    T.Equal(ch2.WorkbookApplyState(), "changed", "★ 새 설치에서 고쳐 저장한 통합문서를 알리지 않습니다")
-    ; 변경 없이 읽어 왔다 -> 기준선이 새 지문으로
-    T.True(ch2.NoteWorkbookRead(path, FileHasher.Sha256(path)), "새 설치에서 기준을 남기지 않았습니다")
-    T.Equal(SettingsChanges(opts).WorkbookApplyState(), "applied", "★ 읽어 본 파일이 기준선이 되지 않았습니다")
-    ; 성공한 통합문서 발행은 applied 기록을 정본으로 되돌린다 (기준선과 달라도 applied 기록을 따른다)
-    f := FileOpen(path, "w", "UTF-8-RAW")
-    f.Write("published later")
-    f.Close()
-    WriteApplied(dir, "workbook", FileHasher.Sha256(path))
-    T.Equal(ch2.WorkbookApplyState(), "applied", "★ 발행 뒤에 applied 기록이 이기지 않습니다")
-    f := FileOpen(path, "w", "UTF-8-RAW")
-    f.Write("published later, then edited again")
-    f.Close()
-    T.Equal(ch2.WorkbookApplyState(), "changed")
-}
-T.Case("★ 새 설치: 만든 통합문서가 기준선이 되어, 고쳐 저장하면 알린다 (발행 뒤에는 applied 기록이 정본)", "CHG-07", CaseFreshInstallBaselineFromCreatedWorkbook)
-
-CaseCreateRefreshesWorkbookAppliedRecord() {
-    ; applied 기록이 통합문서 것인데 통합문서를 새로 만들었다 (지웠다가 다시) - 새 파일은 지금 설정 그대로다
-    dir := T.TempDir()
-    opts := { Repo: FakePartsRepo(), DataDir: dir, Version: "9.9.9", Workbook: FakeWorkbookMaker() }
-    ch := SettingsChanges(opts)
-    WriteApplied(dir, "workbook", "OLD0")
-    T.True(ch.CreateWorkbook(ch.WorkbookPath()).Ok)
-    T.Equal(ch.WorkbookApplyState(), "applied", "★ 새로 만든 통합문서를 옛 기록과 달라 changed 라고 합니다")
-}
-T.Case("통합문서 기록이 있는데 새로 만들면 그 기록의 지문도 새 파일로", "CHG-07", CaseCreateRefreshesWorkbookAppliedRecord)
-
 ; 지금 본문 파일이 없어 막혀 있던 메뉴는, 빈 파일을 만들며 읽어오면 이제 전달된다 - 확인 창이 그것을 말해야 한다
 CasePlanImportKnowsMissingLiveBody() {
     dir := NewDir()
@@ -909,7 +649,7 @@ CasePlanImportKnowsMissingLiveBody() {
     repo.Load()
     FileDelete(dir . "\bodies\body1.html")
     ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
     T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
     text := ""
     for l in plan.Diff.Lines
@@ -928,7 +668,7 @@ CasePlanImportRefusesHiddenAddress() {
     g := cand.Groups[1]          ; 새 줄로 넣는다 - 후보의 줄은 지금 설정의 줄과 같은 객체다
     cand.Groups.Push(Fx.Rcpt(g.GroupId, "anna@corp.internal" . Chr(0x200B)))
     ch := NewImportChanges(dir, repo, cand)
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
     T.False(plan.Ok, "★ 보이지 않는 글자가 든 주소를 받았습니다")
     T.Contains(plan.HasProp("Problem") ? plan.Problem : "", "anna@corp.internal[U+200B]", "어느 주소인지 말해야 합니다")
 }
@@ -942,7 +682,7 @@ CasePlanImportFromStoppedEngineShowsWhoReceives() {
     good.Warnings := []
     repo._menuRows.Push(Fx.ItemExtra("1", "Broken", "Link", Map("action", "openurl", "target", "")))
     ch := NewImportChanges(dir, repo, good)
-    plan := ch.PlanImport(ch.ReadCandidate(), true)
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
     T.True(plan.Ok, plan.HasProp("Problem") ? plan.Problem : "")
     T.True(plan.Diff.Recipients.NowSends.Length > 0, "★ 엑셀로 고쳐 다시 전달되는 메뉴를 보이지 않습니다")
 }
@@ -964,7 +704,7 @@ CasePlanImportComparesWithWhatRuns() {
         }
     }
     T.True(row != "", "시험 자료에 전달 메뉴가 없습니다")
-    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     got.Parts.Warnings := []
     plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old }).PlanImport(got, false)
     T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
@@ -974,7 +714,7 @@ CasePlanImportComparesWithWhatRuns() {
         text .= l . "`n"
     T.Contains(text, "alice@corp.internal", "★ 빠지는 사람이 보이지 않습니다")
     ; 전달 기능과는 같아도 저장된 파일이 다르면 "같다" 고 하지 않는다
-    back := { Ok: true, Parts: { Levels: old.Levels, Menus: old.Menus, Groups: old.Groups, Bodies: old.Bodies, Warnings: [] }, Path: "", Fingerprint: "", Missing: [] }
+    back := { Ok: true, Parts: { Levels: old.Levels, Menus: old.Menus, Groups: old.Groups, Bodies: old.Bodies, Warnings: [] }, Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     plan := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old }).PlanImport(back, false)
     T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
     T.False(plan.Same, "★ 저장된 파일이 다른데 바꿀 것이 없다고 합니다 - 다시 켜면 다른 설정이 됩니다")
@@ -1003,7 +743,7 @@ CaseSameLooksAtTheDisk() {
     repo.Fail := true
     res := ch.PublishParts(cand, src, "import")
     T.True(res.Ok && !res.Activated, "시험 준비: 기록은 되고 다시 읽기는 실패해야 합니다")
-    back := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    back := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     back.Parts.Warnings := []
     T.False(ch.PlanImport(back, false).Ok, "다시 읽지 못한 설정으로 계획했습니다")
     FileDelete(dir . "\" . MenuRow.TableName)
@@ -1048,7 +788,7 @@ CaseHandEditedFilesAreMentioned() {
     running := repo.Parts()
     ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => running })
     T.True(ch.Snapshots().Live().Ok)
-    got := { Ok: true, Parts: LateCandidate(repo), Path: "", Fingerprint: "", Missing: [] }
+    got := { Ok: true, Parts: LateCandidate(repo), Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     got.Parts.Warnings := []
     T.False(ch.PlanImport(got, false).FilesDiffer, "같은데 다르다고 합니다")
     FileAppend("Hand_1`thand@corp.internal`t`t1`n", dir . "\" . RecipientEntry.TableName, "UTF-8-RAW")
@@ -1070,7 +810,7 @@ CaseLockedFileIsNeitherSameNorDifferent() {
     repo := Repository(dir)
     repo.Load()
     ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => repo.Parts() })
-    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     got.Parts.Warnings := []
     lock := FileOpen(dir . "\" . MenuRow.TableName, "rw-rwd")
     plan := ch.PlanImport(got, false)
@@ -1089,13 +829,13 @@ CaseBodyThatArrivesMeanwhileIsRead() {
     parts := LateCandidate(repo)
     parts.Warnings := []
     ch := NewImportChanges(dir, repo, parts)
-    cand := ch.ReadCandidate()
+    cand := ch.ReadCandidate(XlsxIn(dir))
     plan := ch.PlanImport(cand, true)
-    T.True(plan.Ok && plan.ToCreate.Length = 1 && plan.Diff.Recipients.NowSends.Length > 0, "시험 준비: 빈 파일로 전달이 풀려야 합니다")
+    T.True(plan.Ok && plan.NewFiles.Length = 1 && plan.Diff.Recipients.NowSends.Length > 0, "시험 준비: 빈 파일로 전달이 풀려야 합니다")
     FileAppend("<p>za" . Chr(0x17C) . Chr(0xF3) . Chr(0x142) . "</p>", body, "CP1250")
     late := ch.PlanImport(cand, true)
     T.True(late.Ok, late.Ok ? "" : late.Problem)
-    T.Equal(late.ToCreate.Length, 0, "★ 이미 있는 파일을 만들겠다고 합니다")
+    T.Equal(late.NewFiles.Length, 0, "★ 이미 있는 파일을 만들겠다고 합니다")
     T.Equal(late.Diff.Recipients.NowSends.Length, 0, "★ 읽지 못하는 본문인데 이제 전달된다고 합니다")
     ; 계획과 적용 사이에 들어와도 표를 들여놓지 않는다
     res := ch.ApplyImport(plan)
@@ -1122,7 +862,7 @@ CaseSameSettingsCanRetryTheStart() {
     dir := NewDir()
     repo := Repository(dir)
     repo.Load()
-    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [] }
+    got := { Ok: true, Parts: repo.Parts(), Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     got.Parts.Warnings := []
     ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => 0 })
     T.True(ch.Snapshots().Live().Ok)
@@ -1152,7 +892,7 @@ CaseFilesAlreadyThereAreNotOverwritten() {
     cand := LateCandidate(repo)
     cand.Warnings := []
     ch := SettingsChanges({ Repo: repo, DataDir: dir, Running: () => old })
-    got := { Ok: true, Parts: cand, Path: "", Fingerprint: "", Missing: [] }
+    got := { Ok: true, Parts: cand, Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }
     repo.WriteParts(cand, dir)
     stale := ch.PlanImport(got, false)
     T.False(stale.Ok, "다시 읽지 않은 설정으로 적용을 계획했습니다")
@@ -1188,7 +928,7 @@ CaseWhatIsRefusedAndWhatIsOnlyFlagged() {
                 m.ToEmails := "'kim@corp.internal"
             break
         }
-        plan := NewImportChanges(dir, repo, parts).PlanImport({ Ok: true, Parts: parts, Path: "", Fingerprint: "", Missing: [] }, false)
+        plan := NewImportChanges(dir, repo, parts).PlanImport({ Ok: true, Parts: parts, Path: "", Fingerprint: "", Missing: [], Html: [], Kind: "xlsx" }, false)
         refused := (how = "noTo" || how = "badEmail")
         T.Equal(plan.Ok ? 0 : 1, refused ? 1 : 0, how . ": " . (plan.Ok ? "거절하지 않았습니다" : plan.Problem))
         if plan.Ok
@@ -1220,13 +960,12 @@ CaseWorkbookBytesChangedAfterRead() {
         parts := same ? repo.Parts() : NewBodiesCandidate(repo)
         parts.Warnings := []
         ch := NewImportChanges(dir, repo, parts)
-        plan := ch.PlanImport(ch.ReadCandidate(), true)
+        plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
         T.True(plan.Ok && plan.Same = same)
         before := TablesText(dir)
         CsvStore.WriteTextAtomic(plan.Path, "new workbook")
         T.False(ch.ApplyImport(plan).Ok)
         T.Equal(TablesText(dir), before)
-        T.False(IsObject(SettingsPublisher().ReadWorkbookBaseline(dir)))
         T.False(SettingsPublisher.HasPending(dir))
         T.Equal(FileExist(dir . "\bodies\body9.html"), "")
     }
@@ -1289,5 +1028,244 @@ CaseMenuFormatAndActivationStamp() {
     T.True(repo.Current = current)
 }
 T.Case("승인한 지문과 다르거나 주소 열이 사라지면 엔진을 유지한다", "CHG-12", CaseMenuFormatAndActivationStamp)
+
+; ==============================================================================
+; 공유 파일 (.otset) - 내보낸 것을 다른 PC 의 설정 폴더에 들여놓는다
+; ==============================================================================
+
+OneRow(seq, l1, l2, action, target, on := "1") => RowMapper.Hydrate(MenuRow, Map("seq", seq, "level1", l1, "level2", l2
+    , "action", action, "target", target, "enabled", on), MenuRow.TableName)
+
+; dir 의 설정에 메뉴 줄을 더해 공유 파일로 만든다
+ShareWith(rows*) {
+    dir := NewDir(), repo := Repository(dir)
+    repo.Load()
+    parts := repo.Parts()
+    parts.Groups.Push(Fx.Rcpt("Late_1", "late@corp.internal", "늦게"))
+    parts.Menus.Push(rows*)
+    repo.WriteParts(parts, dir)
+    CsvStore.WriteTextAtomic(dir . "\bodies\body1.html", "<p>보낸 사람의 글</p>")
+    path := T.TempDir() . "\share.otset"
+    res := NewChanges(dir).Export(path)
+    T.True(res.Ok, res.Ok ? "" : res.Problem)
+    return { Dir: dir, Path: path }
+}
+Planned(ch, path, createMissing := false) {
+    cand := ch.ReadCandidate(path)
+    T.True(cand.Ok, cand.Ok ? "" : cand.Problem)
+    plan := ch.PlanImport(cand, createMissing)
+    T.True(plan.Ok, plan.Ok ? "" : plan.Problem)
+    return plan
+}
+
+CaseShareReachesAnotherPc() {
+    from := ShareWith(), dir := NewDir(), ch := NewChanges(dir)
+    FileAppend("[App]`nMine=1`n", dir . "\settings.ini", "UTF-8")
+    ini := FileRead(dir . "\settings.ini", "UTF-8"), old := TablesText(dir)
+    plan := Planned(ch, from.Path)
+    T.Equal(TablesText(dir), old, "★ 승인 전에 썼습니다")
+    T.Equal(plan.ChangedFiles.Length, 1), T.Equal(plan.ChangedFiles[1], "bodies\body1.html")
+    T.Equal(plan.Put.Count, 1, "글이 같은 본문까지 다시 씁니다")
+    res := ch.ApplyImport(plan)
+    T.True(res.Ok, res.Ok ? "" : res.Publish.Problem)
+    T.Equal(TablesText(dir), TablesText(from.Dir), "★★ 받은 설정이 보낸 설정과 다릅니다")
+    T.Equal(CsvStore.ReadText(dir . "\bodies\body1.html"), "<p>보낸 사람의 글</p>", "★★ 본문 글이 오지 않았습니다")
+    T.Equal(FileRead(dir . "\settings.ini", "UTF-8"), ini, "★ 이 PC 설정을 건드렸습니다")
+    sets := AppPaths.SnapshotSets(dir)
+    T.Equal(sets.Length, 1, "★ 들여놓기 전의 한 벌이 없습니다")
+    T.False(InStr(CsvStore.ReadText(sets[1].Path . "\bodies\body1.html"), "보낸 사람의") > 0, "★ 백업의 본문이 이미 새 글입니다")
+    T.Equal(SettingsPublisher().ReadApplied(dir)["source.kind"], "package")
+    again := Planned(NewChanges(dir), from.Path)
+    T.True(again.Same && !again.Put.Count, "★ 같은 파일을 또 골랐는데 바꿀 것이 있다고 합니다")
+}
+T.Case("★★ 공유: 다른 폴더에 표와 본문이 그대로 들어가고 되돌릴 한 벌이 남는다", "SHR-01", CaseShareReachesAnotherPc)
+
+CaseOnlyTheBodyDiffers() {
+    dir := NewDir(), ch := NewChanges(dir), path := T.TempDir() . "\s.otset"
+    T.True(ch.Export(path).Ok)
+    CsvStore.WriteTextAtomic(dir . "\bodies\body1.html", "<p>내가 망친 글</p>")
+    plan := Planned(ch, path)
+    T.True(plan.Same), T.Equal(plan.Put.Count, 1, "★ 본문만 다른 것을 같다고 합니다")
+    T.True(ch.ApplyImport(plan).Ok)
+    T.False(InStr(CsvStore.ReadText(dir . "\bodies\body1.html"), "망친") > 0, "★ 본문이 바뀌지 않았습니다")
+}
+T.Case("★ 본문 글만 달라도 들여놓는다", "SHR-01", CaseOnlyTheBodyDiffers)
+
+CaseBodyGoesWhereThisPcReads() {
+    from := ShareWith(), dir := NewDir(), ch := NewChanges(dir)
+    CsvStore.WriteTextAtomic(dir . "\body1.html", "<p>설정 폴더 바로 아래의 옛 글</p>")
+    plan := Planned(ch, from.Path)
+    T.Equal(plan.ChangedFiles[1], "body1.html")
+    T.True(ch.ApplyImport(plan).Ok)
+    T.Contains(CsvStore.ReadText(dir . "\body1.html"), "보낸 사람의", "★★ 전달할 때 읽는 파일에는 옛 글이 남았습니다")
+    ; 계획 뒤에 그 앞자리에 파일이 생기면 멈춘다
+    dir := NewDir(), ch := NewChanges(dir), plan := Planned(ch, from.Path)
+    CsvStore.WriteTextAtomic(dir . "\body1.html", "끼어든 글")
+    T.False(ch.ApplyImport(plan).Ok, "★★ 들여놓아도 옛 글이 전달되는 자리를 놓쳤습니다")
+}
+T.Case("★★ 본문은 이 PC 가 읽는 자리에 놓는다", "SHR-02", CaseBodyGoesWhereThisPcReads)
+
+; 설정 폴더 바로 아래에 글이 같은 파일이 있으면 쓸 것이 없다. 지금 표가 그 파일을 쓰지 않으면 백업에도 없다 - 그래서
+;   발행이 언제나 멈췄다 (8묶음 네온 1라운드, 중대).
+CaseSameBodyAlreadyThere() {
+    from := ShareWith(), dir := NewDir(), ch := NewChanges(dir)
+    repo := Repository(dir), repo.Load()
+    parts := repo.Parts()
+    parts.Bodies := [RowMapper.Hydrate(BodyTemplate, Map("body_id", "MINE", "file_name", "mine.html"), BodyTemplate.TableName)]
+    CsvStore.WriteTextAtomic(dir . "\bodies\mine.html", "x")
+    for row in parts.Menus
+        row.BodyId := (row.BodyId = "NONE" || row.BodyId = "") ? row.BodyId : "MINE"
+    repo.WriteParts(parts, dir)
+    for one in ch.ReadCandidate(from.Path).Html
+        CsvStore.WriteTextAtomic(dir . "\" . one.FileName, one.Text)
+    ch := NewChanges(dir), plan := Planned(ch, from.Path)
+    T.True(plan.Put.Count = 0 && plan.Kept.Count > 0, "시험 준비: 쓸 본문이 없어야 합니다")
+    res := ch.ApplyImport(plan)
+    T.True(res.Ok, "★★ 글이 같은 파일이 있으면 들여놓을 수 없습니다: " . res.Problem)
+    ; 승인한 뒤 그 파일이 바뀌면 멈춘다
+    repo.WriteParts(parts, dir), ch := NewChanges(dir), plan := Planned(ch, from.Path)
+    for rel in plan.Kept
+        CsvStore.WriteTextAtomic(dir . "\" . rel, "그 사이 바뀐 글")
+    T.False(ch.ApplyImport(plan).Ok, "★★ 확인 창에 없던 글이 전달됩니다")
+}
+T.Case("★★ 글이 같은 본문이 이미 있어도 들여놓는다", "SHR-02", CaseSameBodyAlreadyThere)
+
+CaseCommandsComeInOff() {
+    cmd := "notepad.exe C:\x.txt", other := "calc.exe"
+    from := ShareWith(OneRow("1", "Tools", "Run it", "runcommand", cmd), OneRow("1", "Tools", "Already off", "runcommand", other, "0")
+        , OneRow("1", "Tools", "Site", "openurl", "https://intranet.corp.internal/"))
+    dir := NewDir(), ch := NewChanges(dir), plan := Planned(ch, from.Path)
+    T.Equal(plan.CommandsOff.Length, 1), T.Contains(plan.CommandsOff[1], cmd), T.Contains(plan.CommandsOff[1], "Run it")
+    T.Equal(plan.NewLinks.Length, 1), T.Contains(plan.NewLinks[1], "https://intranet.corp.internal/")
+    T.True(ch.ApplyImport(plan).Ok)
+    repo := Repository(dir)
+    repo.Load()
+    for row in repo.Parts().Menus {
+        if (row.ActionName = "runcommand")
+            T.False(row.IsEnabled, "★★ 남의 명령이 켜진 채로 들어왔습니다: " . row.Level2)
+    }
+    ; 내가 이미 켜 둔 같은 명령은 그대로 - 글자 하나라도 다르면 끈다
+    for mine, off in Map(cmd, 0, "NOTEPAD.exe C:\x.txt", 1) {
+        dir := NewDir(), repo := Repository(dir), repo.Load()
+        parts := repo.Parts(), parts.Menus.Push(OneRow("1", "Mine", "Old", "runcommand", mine))
+        repo.WriteParts(parts, dir)
+        T.Equal(Planned(NewChanges(dir), from.Path).CommandsOff.Length, off, "★ " . mine)
+    }
+    ; 꺼 둔 누름 횟수의 줄은 지금 실행되지 않는다 - 허락한 명령으로 보지 않는다
+    dir := NewDir(), repo := Repository(dir), repo.Load()
+    parts := repo.Parts(), parts.Menus.Push(OneRow("9", "Mine", "Old", "runcommand", cmd))
+    parts.Levels.Push(RowMapper.Hydrate(ApprovalLevel, Map("seq", "9", "level_name", "Off", "enabled", "0"), ApprovalLevel.TableName))
+    T.Equal(SettingsChanges._Received(PackageService().ReadCandidate(from.Path, Lang("ko")).Parts, parts, Lang("ko")).CommandsOff.Length, 1
+        , "★★ 꺼 둔 곳에 있던 명령이라고 켜서 들입니다")
+    ; 보이지 않는 글자는 드러내 보인다
+    sly := ShareWith(OneRow("1", "Tools", "Site" . Chr(0x202E), "openurl", "https://a.corp.internal/" . Chr(0x202E) . "x"))
+    seen := Planned(NewChanges(NewDir()), sly.Path).NewLinks[1]
+    T.True(InStr(seen, "Site[U+202E]") && InStr(seen, "/[U+202E]x"), "★ 숨은 글자가 그대로 보입니다: " . seen)
+}
+T.Case("★★ 명령을 실행하는 줄은 꺼서 들이고, 새 웹 주소를 알린다", "SHR-03", CaseCommandsComeInOff)
+
+CaseShareFileChangedAfterApproval() {
+    from := ShareWith(), dir := NewDir(), ch := NewChanges(dir), plan := Planned(ch, from.Path), old := TablesText(dir)
+    FileCopy(ShareWith(OneRow("1", "Tools", "Site", "openurl", "https://other.corp.internal/")).Path, from.Path, true)
+    T.False(ch.ApplyImport(plan).Ok, "★ 승인한 파일이 아닌데 들여놓았습니다")
+    T.Equal(TablesText(dir), old), T.False(SettingsPublisher.HasPending(dir))
+}
+; 쓰이는 그룹의 주소가 통째로 빠진 파일 (엑셀에서 줄을 지웠다) 은 거절한다. 전부터 주소가 없던 그룹은 막지 않는다 (설계 §3.4)
+CaseImportThatEmptiesAUsedGroup() {
+    from := NewDir(), repo := Repository(from), repo.Load()
+    parts := repo.Parts(), name := parts.Groups[1].GroupId, left := []
+    for row in parts.Groups {
+        if (row.GroupId != name)
+            left.Push(row)
+    }
+    parts.Groups := left
+    repo.WriteParts(parts, from)
+    path := T.TempDir() . "\s.otset"
+    T.True(NewChanges(from).Export(path).Ok, "시험 준비")
+    ch := NewChanges(NewDir()), plan := ch.PlanImport(ch.ReadCandidate(path), false)
+    T.False(plan.Ok, "★ 쓰이는 그룹의 주소가 모두 사라지는데 받았습니다")
+    T.Contains(plan.Problem, name)
+    ch := NewChanges(from), plan := ch.PlanImport(ch.ReadCandidate(path), false)
+    T.True(plan.Ok, "★ 전부터 주소가 없던 그룹 때문에 막았습니다: " . (plan.Ok ? "" : plan.Problem))
+}
+T.Case("★ 쓰이는 그룹의 주소가 모두 사라지는 파일은 거절한다", "SHR-04", CaseImportThatEmptiesAUsedGroup)
+
+T.Case("★ 승인한 뒤 공유 파일이 바뀌면 들여놓지 않는다", "SHR-04", CaseShareFileChangedAfterApproval)
+
+CaseBodyFolderBlockedByAFile() {
+    dir := NewDir(), repo := Repository(dir), repo.Load()
+    parts := repo.Parts(), parts.Bodies.Push(RowMapper.Hydrate(BodyTemplate, Map("body_id", "SUB", "file_name", "sub\a.html"), BodyTemplate.TableName))
+    CsvStore.WriteTextAtomic(dir . "\bodies\sub\a.html", "<p>a</p>"), repo.WriteParts(parts, dir)
+    path := T.TempDir() . "\s.otset"
+    T.True(NewChanges(dir).Export(path).Ok)
+    to := NewDir(), ch := NewChanges(to)
+    CsvStore.WriteTextAtomic(to . "\bodies\sub", "폴더가 아니라 파일")
+    plan := ch.PlanImport(ch.ReadCandidate(path), false)
+    T.False(plan.Ok, "★★ 놓을 수 없는 자리인데 시작합니다 - 끝나지 않은 적용으로 남습니다")
+}
+T.Case("★★ 본문을 놓을 수 없으면 시작하기 전에 거절한다", "SHR-04", CaseBodyFolderBlockedByAFile)
+
+CaseExportRefusesWhatCannotBeUsed() {
+    dir := NewDir(), ch := NewChanges(dir), path := T.TempDir() . "\s.otset"
+    menus := dir . "\menus_current.tsv"
+    CsvStore.WriteTextAtomic(menus, RTrim(CsvStore.ReadText(menus), "`r`n") . "`n1`tX`tY`t`t`t`t`t`tforward`t`t1`t`n")
+    T.False(ch.Export(path).Ok, "★ 읽어 둔 것과 파일이 다른데 내보냈습니다")
+    dir := NewDir(), ch := NewChanges(dir)
+    FileDelete(dir . "\bodies\body1.html")
+    res := ch.Export(path)
+    T.False(res.Ok, "★ 본문 글이 없는 설정을 공유 파일로 만들었습니다")
+    T.Contains(res.Problem, "공유 파일을 만들지")
+    T.Equal(FileExist(path), "")
+    ; 파일은 다 있어도 검증에 걸리는 설정 - 받는 쪽이 거절할 것을 미리 말한다
+    dir := NewDir(), repo := Repository(dir), repo.Load()
+    parts := repo.Parts(), parts.Groups.Push(Fx.Rcpt("Late_1", "not-an-address", "x"))
+    repo.WriteParts(parts, dir)
+    T.False(NewChanges(dir).Export(path).Ok, "★ 검증에 걸리는 설정을 공유 파일로 만들었습니다")
+    parts.Groups[parts.Groups.Length] := Fx.Rcpt("Late_1", "late" . Chr(0x200B) . "@corp.internal", "x")
+    repo.WriteParts(parts, dir)
+    T.False(NewChanges(dir).Export(path).Ok, "★ 숨은 글자가 든 주소 - 받는 쪽이 거절할 것을 만들었습니다")
+    T.Equal(FileExist(path), "")
+}
+T.Case("★ 받는 쪽이 못 쓸 설정은 공유 파일로 만들지 않는다", "SHR-05", CaseExportRefusesWhatCannotBeUsed)
+
+CaseExportStaysOutOfTheAppsFolders() {
+    dir := NewDir(), ch := NewChanges(dir)
+    for rel in ["bodies\s.otset", "presets\_snapshots\s.otset", ".ot-state\s.xlsx", "menus_current.tsv", "bodies\body1.html"]
+        T.False(ch.Export(dir . "\" . rel).Ok, "★ " . rel)
+    T.Equal(FileExist(dir . "\bodies\s.otset"), "")
+    T.True(ch.Export(dir . "\s.otset").Ok)
+    T.Equal(SettingsPublisher.Relative("C:\OT", "C:\OTbodies\a.otset"), "C:\OTbodies\a.otset", "★ 이름만 비슷한 폴더를 안쪽으로 봅니다")
+    T.Equal(SettingsPublisher.Relative("C:\OT", "c:\ot\bodies\a"), "bodies\a")
+}
+T.Case("★ 본문 · 백업 폴더와 설정 표에는 내보내지 않는다", "SHR-05", CaseExportStaysOutOfTheAppsFolders)
+
+; 엑셀 없이: 만들기에 성공하거나 실패하는 가짜
+class BookMaker {
+    __New(ok) {
+        this.OkFlag := ok
+    }
+    Create(parts, path, useLang) {
+        T.Equal(FileExist(path), "", "★ 있는 파일 위에 바로 만듭니다")
+        if this.OkFlag
+            FileAppend("new", path, "UTF-8-RAW")
+        return this.OkFlag ? { Ok: true, Path: path } : { Ok: false, Problem: "엑셀이 없습니다" }
+    }
+}
+CaseExcelExportReplacesOnlyWhenDone() {
+    for ok in [true, false] {
+        dir := NewDir(), repo := Repository(dir), repo.Load()
+        folder := T.TempDir(), path := folder . "\mine.XLSX"
+        FileAppend("old", path, "UTF-8-RAW")
+        res := SettingsChanges({ Repo: repo, DataDir: dir, Workbook: BookMaker(ok) }).Export(path)
+        T.Equal(res.Ok ? 1 : 0, ok), T.Equal(FileRead(path), ok ? "new" : "old", "★ 있던 파일")
+        n := 0
+        loop files folder . "\*.*"
+            n++
+        T.Equal(n, 1, "★ 임시 파일이 남았습니다")
+    }
+    got := NewChanges(NewDir()).ReadCandidate("C:\x\notes.txt")
+    T.False(got.Ok), T.Contains(got.Problem, ".otset")
+}
+T.Case("★ 엑셀 파일은 다 만든 뒤에 바꿔 놓고, 모르는 파일은 고르라고 말한다", "SHR-05", CaseExcelExportReplacesOnlyWhenDone)
 
 ExitApp T.Summary()

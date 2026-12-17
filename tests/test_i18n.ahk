@@ -232,6 +232,21 @@ CasePlaceholderSetsAgree() {
 }
 T.Case("★ {n} 자리 표시자 집합이 세 언어에서 같다", "F-231", CasePlaceholderSetsAgree)
 
+; 이 앱의 창은 글자를 꾸미지 않는다 - 굵게 표시(**)를 적으면 별표가 그대로 보인다 (1.5.2 까지 그랬다).
+CaseNoMarkdownInShownText() {
+    for src in I18n.Sources() {
+        for row in src.Rows {
+            for i, text in row {
+                T.False(InStr(text, "**") > 0, "★ " . row[1] . ": 별표가 화면에 그대로 보입니다")
+                ; 1.6.0 에서 없앤 단추를 누르라고 하지 않는다
+                for gone in ["엑셀에서 읽어오기", "엑셀에서 편집하기", "Import from Excel", "Importuj z Excela"]
+                    T.False(InStr(text, gone) > 0, "★ " . row[1] . ": 없는 단추를 말합니다 - " . gone)
+            }
+        }
+    }
+}
+T.Case("★ 화면 글자에 굵게 표시(**)가 없다", "F-231", CaseNoMarkdownInShownText)
+
 CaseNoDuplicateKeys() {
     dupes := I18n.Duplicates()
     T.Equal(dupes.Length, 0, "★ 키가 겹칩니다: " . (dupes.Length ? dupes[1] : ""))
@@ -242,7 +257,7 @@ T.Case("★ 키가 겹치지 않는다", "F-231", CaseNoDuplicateKeys)
 CaseKeysMatchUsage() {
     used := Map()
     for rel in ["ui\MenuPresenter.ahk", "ui\UpdateWindow.ahk", "domain\UpdatePlan.ahk", "app\UpdateManager.ahk", "ui\SettingsWindow.ahk", "ui\MenuTable.ahk", "ui\GroupTable.ahk", "ui\MenuDialogs.ahk", "domain\ActionRegistry.ahk", "OutlookTemplate.ahk", "ui\PreviewWindow.ahk"
-        , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk", "app\SettingsChanges.ahk"
+        , "app\ComposeAdapter.ahk", "app\Wiring.ahk", "app\WorkbookService.ahk", "app\PackageService.ahk", "domain\WorkbookSchema.ahk", "infra\ExcelBridge.ahk", "app\SnapshotRestore.ahk", "app\SettingsSnapshots.ahk", "app\SettingsChanges.ahk"
         , "domain\Catalog.ahk", "domain\TableDiff.ahk", "domain\GroupDraft.ahk", "domain\MenuDraft.ahk", "domain\MenuTableView.ahk", "domain\Models.ahk", "domain\HtmlTidy.ahk", "domain\RecipientMigration.ahk"
         , "infra\HttpClient.ahk", "infra\ShellRunner.ahk", "infra\FileHasher.ahk", "infra\SignatureVerifier.ahk"
         , "infra\WindowDriver.ahk", "infra\HtmlClipboard.ahk"] {

@@ -26,67 +26,6 @@
 ; ==============================================================================
 
 class WorkbookService {
-    ; 통합문서 파일 이름. 설정 폴더 안에 둔다 - 이제 이것이 **원본**이므로
-    ; 백업에 들어가야 한다 (Manage-UserData.ps1 이 UserSetting 전체를 담는다).
-    ;
-    ; ★ 영어 이름이다 (1.3.1). 1.3.0 은 "설정.xlsx" 였다. 시스템 코드페이지가 1252 인
-    ;   PC 가 있고(이 전환을 하게 만든 바로 그 사정이다), 그런 곳에서 한글 파일 이름은
-    ;   압축 · 메일 첨부 · 오래된 도구에서 깨진다. 설정의 원본 이름이 깨지면 안 된다.
-    static FileName := "AppSetting.xlsx"
-
-    ; 앞선 판이 쓰던 이름. 새 이름이 없고 이것만 있으면 **이름을 바꿔 계속 쓰자고
-    ; 묻는다** (AdoptLegacy). 조용히 새로 만들면 원본이 둘이 되고, 거기 고쳐 둔 것이
-    ; 다음 [읽어오기] 에 들어가지 않는다.
-    static LegacyFileNames := ["설정.xlsx"]  ; i18n-keep
-
-    static PathFor(dataDir) {
-        base := RTrim(String(dataDir), " `t\/")
-        return (base = "") ? "" : base . "\" . WorkbookService.FileName
-    }
-
-    ; 새 이름이 **없고** 옛 이름이 있으면 그 옛 경로. 아니면 "".
-    static LegacyPathFor(dataDir) {
-        base := RTrim(String(dataDir), " `t\/")
-        if (base = "")
-            return ""
-        if (FileExist(WorkbookService.PathFor(base)) != "")
-            return ""
-        for old in WorkbookService.LegacyFileNames {
-            p := base . "\" . old
-            if (FileExist(p) != "")
-                return p
-        }
-        return ""
-    }
-
-    ; 옛 이름의 통합문서를 새 이름으로 옮긴다. **내용은 손대지 않는다.**
-    ;
-    ; { Ok: true,  From, To }        옮겼다 (또는 옮길 것이 없다: From = "")
-    ; { Ok: false, Problem }         못 옮겼다. 아무것도 바뀌지 않았다
-    ;
-    ; ★ 덮어쓰지 않는다. 그 사이에 새 이름이 생겼으면 거절한다.
-    ; ★ 엑셀이 쥐고 있으면 이름을 바꿀 수 없다 - 그대로 알린다.
-    ; useLang: 화면 언어(Lang). 안 주면 한국어다.
-    static AdoptLegacy(dataDir, useLang := "") {
-        useLang := WorkbookService._LangOf(useLang)
-        from := WorkbookService.LegacyPathFor(dataDir)
-        if (from = "")
-            return { Ok: true, From: "", To: "" }
-        to := WorkbookService.PathFor(dataDir)
-        if (FileExist(to) != "")
-            return { Ok: false, Problem: useLang.Tr("wb.adoptTargetExists", WorkbookService.FileName, from) }
-        if ExcelBridge.InUse(from)
-            return { Ok: false, Problem: useLang.Tr("wb.adoptInUse", from) }
-        try {
-            FileMove(from, to, false)
-        } catch as err {
-            return { Ok: false, Problem: useLang.Tr("wb.adoptFailed", from, useLang.ErrText(err)) }
-        }
-        if (FileExist(to) = "" || FileExist(from) != "")
-            return { Ok: false, Problem: useLang.Tr("wb.adoptUnverified", from, to) }
-        return { Ok: true, From: from, To: to }
-    }
-
     ; useLang 를 Lang 으로. 안 주거나 Lang 이 아니면 한국어.
     static _LangOf(useLang) {
         if (IsObject(useLang) && HasMethod(useLang, "Tr"))
@@ -344,10 +283,14 @@ class WorkbookService {
         return [
             ["English", "한국어"],
             ["", ""],
-            ["This workbook is the master copy of the settings. Edit it, save it, then"
-                . " press [엑셀에서 읽어오기] (Import from Excel) in the app's settings window."
-            , "이 통합문서가 설정의 원본입니다. 고치고 저장하신 뒤, 앱의 설정 창에서"
-                . " [엑셀에서 읽어오기] 를 누르시면 반영됩니다."],
+            ["This is a copy of the settings at the time you exported them. Edit it, save it, then"
+                . " press [설정 가져오기…] (Import settings…) in the app's settings window and choose this file."
+            , "내보낸 때의 설정을 옮겨 적은 파일입니다. 고치고 저장하신 뒤, 앱의 설정 창에서"
+                . " [설정 가져오기…] 를 눌러 이 파일을 고르시면 반영됩니다."],
+            ["Importing replaces all settings. What you changed in the app after exporting"
+                . " this file would be undone, so export a fresh copy each time."
+            , "가져오면 설정이 통째로 바뀝니다. 내보낸 뒤에 앱에서 고친 것은 되돌아가니,"
+                . " 고치실 때마다 새로 내보내세요."],
             ["Before importing, SAVE and CLOSE this workbook in Excel. Unsaved edits are"
                 . " not in the file and would be left out."
             , "읽어올 때는 엑셀에서 저장하고 닫아 주세요. 저장하지 않은 수정은"
@@ -418,15 +361,7 @@ class WorkbookService {
                 . " UserSetting\bodies\*.html 입니다. 그건 앱에서 고치십니다."],
             ["  · Per-PC settings (Tab count, Outlook profile, update channel) live in"
                 . " settings.ini."
-            , "  · 이 PC 설정(Tab 횟수 · Outlook 프로필 · 갱신 채널)은 settings.ini 입니다."],
-            ["", ""],
-            ["Restoring an automatic backup does not change this workbook. After a restore,"
-                . " importing this workbook brings the old content back. To keep the"
-                . " restored state, rename this file and press [엑셀에서 편집하기]"
-                . " (Edit in Excel) to create a new one."
-            , "[이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기] 를 해도 이 통합문서는 그대로입니다. 되돌린 뒤 이것을 읽어오면"
-                . " 되돌리기 전 내용이 다시 들어갑니다. 되돌린 상태를 유지하시려면 이 파일의"
-                . " 이름을 바꿔 두시고 [엑셀에서 편집하기] 로 새로 만드십시오."]
+            , "  · 이 PC 설정(Tab 횟수 · Outlook 프로필 · 갱신 채널)은 settings.ini 입니다."]
         ]
     }
     ; i18n-keep-end

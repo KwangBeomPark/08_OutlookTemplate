@@ -138,6 +138,8 @@ class ShellRunner {
 
     ; 파일에 접근하지 않고 경로 문자열만 정규화한다 (`..`, `.`, 상대경로 해소).
     _Canon(p) {
+        if RegExMatch(p, "^[A-Za-z]:$")       ; SplitPath 이 주는 드라이브 뿌리. 그대로 물으면 그 드라이브의 "지금 폴더" 가 된다
+            p .= "\"
         need := DllCall("GetFullPathNameW", "Str", p, "UInt", 0, "Ptr", 0, "Ptr", 0, "UInt")
         if (need = 0)
             return ""

@@ -2,7 +2,7 @@
 
 ; ==============================================================================
 ; src/ui/SettingsWindow.ahk  (L3 UI)
-; 설정 화면: 메뉴 표 · 누름 횟수 · 그룹의 주소를 고치고(1.6), 통합문서를 열고 읽어 들이고,
+; 설정 화면: 메뉴 표 · 누름 횟수 · 그룹의 주소를 고치고(1.6), 설정을 내보내고 가져오고,
 ; 스냅샷에서 되돌린다. 본문 HTML 과 이 PC 설정도 여기서 고친다 (SPEC.md §6)
 ;
 ; ★ 표의 원본은 *_current.tsv 네 장이다. 메뉴와 그룹의 편집은 **편집 사본**(MenuDraft)에만 쌓이고 [적용] 을 눌러야
@@ -13,7 +13,7 @@
 ; 이 창이 하는 일은 **보여주고 누르는 것뿐**이다. 판단은 다른 곳에 있다.
 ;   - 들여놓을 수 있는가          app/CandidateCheck.ahk (읽어오기·되돌리기가 함께 쓴다)
 ;   - 네 표를 함께 갈아 끼우기     app/SettingsPublisher.ahk (끊기면 다음 시작에 마저 한다)
-;   - 통합문서 읽기·만들기         app/WorkbookService.ahk -> infra/ExcelBridge.ahk
+;   - 공유 파일 · 엑셀 파일        app/PackageService.ahk · app/WorkbookService.ahk -> infra/ExcelBridge.ahk
 ;   - 되돌리기 계획                app/SnapshotRestore.ahk
 ;   - 설정을 바꾸는 일의 순서      app/SettingsChanges.ahk (발행 · 되돌리기 · 읽어오기 · 본문 쓰기)
 ;   - 덮어쓰기 직전 자동 백업      app/SettingsSnapshots.ahk
@@ -92,7 +92,7 @@ class SettingsWindow {
 
     ; 본문 목록의 '파일' 칸. 있으면 크기, 없거나 비었으면 경고.
     ;   blank : 파일은 있고 크기도 있지만 **보이는 글자가 없다** (HtmlTidy.ToText 가 빈 글).
-    ;           [엑셀에서 읽어오기] 가 만든 빈 본문 파일이 그렇다 - 크기는 0 이 아니다.
+    ;           [설정 가져오기…] 가 만든 빈 본문 파일이 그렇다 - 크기는 0 이 아니다.
     static FileStateText(exists, size := 0, blank := false, useLang := 0) {
         tr := SettingsWindow.PickLang(useLang)
         if !exists
@@ -162,19 +162,12 @@ class SettingsWindow {
 
     ;   emptyBodies : 보이는 글자가 없는 본문의 수. 오류가 아니라 **경고**다 - 전달은 동작하되
     ;                 붙여넣을 글이 없다.
-    static StatusLine(res, emptyBodies := 0, useLang := 0, applyState := "") {
+    static StatusLine(res, emptyBodies := 0, useLang := 0, pending := false) {
         if (!IsObject(res))
             return ""
         tr := SettingsWindow.PickLang(useLang)
-        ; 통합문서의 마지막 저장이 적용됐는가 - changed · pending 일 때만 윗줄을 더한다 (applied · unknown 은 말이 없다)
-        if (applyState = "changed")
-            return tr.Tr("settings.statusWbChanged", tr.Tr("settings.btnImportExcel")) . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
-        if (applyState = "restored")
-            return tr.Tr("settings.statusWbRestored") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
-        if (applyState = "edited")
-            return tr.Tr("settings.statusWbEdited") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
-        if (applyState = "pending")
-            return tr.Tr("settings.statusWbPending") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
+        if pending                       ; 끝나지 않은 설정 적용이 있다 - 윗줄에 먼저 말한다
+            return tr.Tr("settings.statusPendingApply") . "`n" . SettingsWindow.StatusLine(res, emptyBodies, useLang)
         btnCheck := tr.Tr("settings.btnValidate")
         ; ★ 여기는 **지금 돌고 있는 설정**의 상태를 말한다. 적용하지 않은 메뉴 편집의 상태(틀린 칸 · 변경 건수)는
         ;   메뉴 표 아래 줄이 따로 말한다.
@@ -230,13 +223,10 @@ class SettingsWindow {
     _choose := ""
     _publisher := ""          ; 시험이 끼워 넣는 발행기 (안 주면 진짜 SettingsPublisher)
     _pick := ""               ; 시험이 목록 고르기 창 대신 답을 주는 함수 ((title, prompt, items, preselect) -> 번호)
+    _pickFile := ""          ; 시험이 파일 고르기 창 대신 답을 주는 함수
     _workbook := ""           ; 시험이 끼워 넣는 통합문서 서비스 (안 주면 진짜 WorkbookService)
 
     _gui := ""
-    _onActivate := ""    ; WM_ACTIVATE 수신자 (Destroy 에서 뗀다)
-    _tSoon := ""         ; 활성이 된 직후의 새로 고침 타이머
-    _tLater := ""        ; 2 초 뒤의 새로 고침 타이머 (Destroy 에서 끈다)
-    _laterArmed := false
     _tab := ""
     _ddLevel := ""
     _table := ""             ; MenuTable (메뉴 표)
@@ -285,9 +275,9 @@ class SettingsWindow {
         return (v = "") ? base : (base . " (v" . v . ")")
     }
 
-    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Pick, Publisher, Workbook }
+    ; deps: { Repo, DataDir, Clip, Shell, OnApplied, Settings, Notify, Version, Lang, Confirm, Choose, Pick, PickFile, Publisher, Workbook }
     ;   Prompt · AskRename: 시험이 글자 묻는 창 · 1단 이름 창 대신 답을 주는 함수.
-    ;   Confirm · Choose · Pick: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호 · 목록 번호).
+    ;   Confirm · Choose · Pick · PickFile: 시험이 질문 창 대신 답을 주는 함수 (예/아니요 · 단추 번호 · 목록 번호 · 파일 경로).
     ;   Publisher · Workbook: 시험이 끼워 넣는 발행기 · 통합문서 서비스 (조립 루트는 주지 않는다).
     ;   Lang: 화면 글자를 고르는 Lang 객체. 조립 루트가 만들어 넘긴다 (없으면 한국어).
     __New(deps) {
@@ -298,6 +288,7 @@ class SettingsWindow {
         this._publisher := deps.HasProp("Publisher") ? deps.Publisher : ""
         this._workbook := deps.HasProp("Workbook") ? deps.Workbook : ""
         this._pick := deps.HasProp("Pick") ? deps.Pick : ""
+        this._pickFile := deps.HasProp("PickFile") ? deps.PickFile : ""
         this._prompt := deps.HasProp("Prompt") ? deps.Prompt : ""
         this._askRename := deps.HasProp("AskRename") ? deps.AskRename : ""
         this._repo := deps.HasProp("Repo") ? deps.Repo : ""
@@ -351,29 +342,12 @@ class SettingsWindow {
             this._Build()
             this.RefreshAll()
             this._GoToTab(tabIndex)
-            ; 엑셀에서 저장하고 돌아오면 (이 창이 다시 활성이 되면) 통합문서 적용 상태를 다시 본다.
-            this._onActivate := ObjBindMethod(this, "_OnActivateMsg")
-            this._tSoon := ObjBindMethod(this, "_RefreshStatusSoon")
-            this._tLater := ObjBindMethod(this, "_RefreshStatusLater")
-            OnMessage(0x0006, this._onActivate)    ; WM_ACTIVATE
             if display
                 this._gui.Show()
         } catch as err {
             this.Destroy()           ; 반쯤 만든 창이 남으면 열린 창으로 보여 업데이트와 다시 열기를 막는다
             throw err
         }
-    }
-
-    ; WM_ACTIVATE: 이 창이 활성이 될 때만. 해시는 바로 하지 않고 메시지 처리를 벗어난 뒤에 한다.
-    _OnActivateMsg(wParam, lParam, msg, hwnd) {
-        own := 0
-        try own := this._gui.Hwnd              ; 앱이 끝나는 중이면 창이 먼저 없어져 있다 (물으면 오류 창이 뜬다)
-        if (own = 0 || hwnd != own || (wParam & 0xFFFF) = 0)
-            return
-        ; 한 번은 바로, 한 번은 2 초 뒤에: 엑셀이 저장하는 중(임시 파일 -> 이름 바꾸기)에 첫 확인이 걸릴 수 있다.
-        SetTimer(this._tSoon, -10)
-        SetTimer(this._tLater, -2000)
-        this._laterArmed := true
     }
 
     ; 첫 세팅(§2.8): 새로 설치한 설정이면 메뉴 탭에서 예시 줄의 주소 칸을 고치는 상태로 연다.
@@ -398,17 +372,6 @@ class SettingsWindow {
             return this._table.BeginEdit(row, MenuTableView.ColumnIndex("to_emails"))
         }
         return false
-    }
-
-    _RefreshStatusSoon() {
-        if (this._gui != "")
-            try this.RefreshStatus()
-    }
-
-    _RefreshStatusLater() {
-        this._laterArmed := false
-        if (this._gui != "")
-            try this.RefreshStatus()
     }
 
     ; 0 이하면 지금 탭을 그대로 둔다.
@@ -456,17 +419,6 @@ class SettingsWindow {
         this._groupProblems := []
         this._dirty := false
         this._tabMarks := Map()
-        if IsObject(this._onActivate) {
-            try OnMessage(0x0006, this._onActivate, 0)
-            this._onActivate := ""
-        }
-        for t in [this._tSoon, this._tLater] {
-            if IsObject(t)
-                try SetTimer(t, 0)
-        }
-        this._tSoon := ""
-        this._tLater := ""
-        this._laterArmed := false
         try this._gui.Destroy()
         this._gui := ""
         this._ses := ""
@@ -519,16 +471,16 @@ class SettingsWindow {
 
         this._tab.UseTab()
         ; 상태 글은 en · pl 에서 두 줄이 될 수 있다 - 세로 가운데 맞춤(+0x200)을 쓰지 않는다.
-        ; 탭은 y650 에서 끝난다. 윗줄(통합문서 적용 상태) + 오류 · 경고 + 빈 본문이 붙으면 en · pl 에서 네 줄까지 간다
+        ; 탭은 y650 에서 끝난다. 윗줄(끝나지 않은 적용) + 오류 · 경고 + 빈 본문이 붙으면 en · pl 에서 네 줄까지 간다
         ; (tests/test_settings_window 가 가장 긴 조합을 재어 본다).
         this._status := g.Add("Text", "x22 y654 w" . (SettingsWindow.Right - 380 - 22) . " h64", "")
 
-        ; ★ 1.4.1: 아래 줄은 매일 쓰는 셋뿐이다 - [엑셀에서 편집하기] [엑셀에서 읽어오기]
+        ; ★ 1.4.1: 아래 줄은 매일 쓰는 셋뿐이다 - [설정 내보내기…] [설정 가져오기…]
         ;   [검증]. 사장님이 "버튼이 너무 많아 헷갈린다" 고 하셨다. 되돌리기와 백업 폴더는
         ;   사고가 났을 때만 쓰는 것이라 [일반] 탭의 '자동 백업' 으로 옮겼고, [닫기] 는
         ;   창의 X · Esc 와 같은 일이라 뺐다.
-        this._Btn(g, "x" . (SettingsWindow.Right - 362) . " y660 w132 h28", this._lang.Tr("settings.btnEditExcel"), (*) => this._EditInExcel())
-        this._Btn(g, "x" . (SettingsWindow.Right - 226) . " y660 w132 h28", this._lang.Tr("settings.btnImportExcel"), (*) => this._ImportFromExcel())
+        this._Btn(g, "x" . (SettingsWindow.Right - 362) . " y660 w132 h28", this._lang.Tr("settings.btnExport"), (*) => this._ExportSettings())
+        this._Btn(g, "x" . (SettingsWindow.Right - 226) . " y660 w132 h28", this._lang.Tr("settings.btnImport"), (*) => this._ImportSettings())
         ; ★ [검증] 도 일하는 동안에는 시작하지 않는다. 읽어오기 · 적용이 엑셀을 기다리는 사이 눌리면 검증 창이 닫힐 때까지
         ;   하던 일이 멈추고, 바뀌는 중인 표를 검증한다 (22라운드, 네온).
         this._Btn(g, "x" . (SettingsWindow.Right - 90) . " y660 w90 h28", this._lang.Tr("settings.btnValidate"), (*) => this._Exclusive(() => this._ShowValidation()))
@@ -1032,7 +984,7 @@ class SettingsWindow {
         ; en · pl 소개글은 줄이 길어 3~4줄이 된다 - 높이를 키우고 버튼을 그만큼 내렸다.
         g.SetFont("s8 c707070")
         g.Add("Text", "x22 y" . (y + 34) . " w" . SettingsWindow.Wide . " h52",
-            this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnImportExcel"), SettingsSnapshots.Keep))
+            this._lang.Tr("settings.backupIntro", this._lang.Tr("settings.btnMenuApply") . " · " . this._lang.Tr("settings.btnImport"), SettingsSnapshots.Keep))
         g.SetFont("s9 c000000")
         ; (되돌리기 버튼 340 -> 470: en · pl 글자가 길다)
         this._Btn(g, "x22 y" . (y + 90) . " w470 h28", this._lang.Tr("settings.restoreLabel"), (*) => this._RestoreSnapshot())
@@ -1406,12 +1358,12 @@ class SettingsWindow {
     RefreshStatus() {
         txt := ""
         try {
-            state := this._Changes().WorkbookApplyState()
-            ; 첫 세팅이면 할 일 한 문장만. 끝나지 않은 적용이나 안 읽어온 엑셀이 있으면 그것이 먼저다.
-            if (IsObject(this._draft) && this._draft.SeedRowId() && state != "pending" && state != "changed")
+            pending := this._Changes().HasPending()
+            ; 첫 세팅이면 할 일 한 문장만. 끝나지 않은 적용이 있으면 그것이 먼저다.
+            if (IsObject(this._draft) && this._draft.SeedRowId() && !pending)
                 txt := this._lang.Tr("settings.firstSetupStatus", this._lang.Tr("settings.btnMenuApply"))
             else
-                txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang, state)
+                txt := SettingsWindow.StatusLine(this._ses.Validate(), this._EmptyBodyIds().Length, this._lang, pending)
         } catch as err {
             txt := this._lang.Tr("settings.statusCheckError", this._lang.ErrText(err))
         }
@@ -1983,12 +1935,8 @@ class SettingsWindow {
 
     _ApplyConfirmText(plan) {
         head := this._lang.Tr("settings.applyHead")
-        if plan.ToCreate.Length {
-            names := ""
-            for path in plan.ToCreate
-                names .= (names = "" ? "" : ", ") . LTrim(SubStr(path, StrLen(RTrim(this._dataDir, "\/")) + 1), "\/")
-            head .= this._lang.Tr("settings.applyFiles", names)
-        }
+        if plan.NewFiles.Length
+            head .= this._lang.Tr("settings.applyFiles", SettingsWindow._Join(plan.NewFiles, ", "))
         return this._ConfirmText(plan, head)
     }
 
@@ -2703,6 +2651,23 @@ class SettingsWindow {
 
 
 
+    ; 파일 고르기 창. 고른 절대 경로, 취소면 "". 시험은 _pickFile 을 주입해 창 없이 답한다
+    ; ((save, title, name, filter) -> 경로).
+    _AskFile(save, title, name, filter) {
+        if IsObject(this._pickFile)
+            return this._pickFile.Call(save, title, name, filter)
+        if IsObject(this._gui)
+            this._gui.Opt("+OwnDialogs")
+        return FileSelect(save ? "S16" : "3", name, title, filter)       ; S16: 있는 파일이면 덮어쓸지 묻는다
+    }
+
+    static _Join(list, sep) {
+        out := ""
+        for one in list
+            out .= (out = "" ? "" : sep) . one
+        return out
+    }
+
     ; 예/아니요 질문. 테스트는 _confirm 을 주입해 창 없이 답한다.
     ; ★ 콜백은 반드시 .Call() 로 부른다 (1.1.2 에서 나간 결함).
     ;
@@ -2750,73 +2715,66 @@ class SettingsWindow {
     }
 
     ; ==========================================================================
-    ; 통합문서 - 이 판에서 표를 고치는 유일한 길
+    ; 설정 내보내기 · 가져오기 (한 파일). 앱은 그 파일을 기억하지 않는다.
     ; ==========================================================================
 
-    ; 통합문서를 열어 준다. 없으면 **지금 설정으로 만들어** 준다.
-    ;
-    ; ★ 시작할 때 조용히 만들지 않는다. 그러면 사용자가 모르는 사이에 "원본" 이
-    ;   하나 더 생기고, 그 뒤에 앱에서 무엇을 고치면 둘이 어긋난다. 처음 누르실 때
-    ;   확인을 받고 만든다.
-    _EditInExcel() => this._Exclusive(() => this._DoEditInExcel())
+    _ExportSettings() => this._Exclusive(() => this._DoExport())
 
-    _DoEditInExcel() {
-        if this._BlockedByPending(this._lang.Tr("settings.argOpenWorkbook"))
+    _DoExport() {
+        if this._BlockedByPending(this._lang.Tr("settings.argExport"))
             return
-        if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnEditExcel"))
+        title := this._lang.Tr("settings.btnExport")
+        share := this._lang.Tr("settings.btnExportShare"), excel := this._lang.Tr("settings.btnExportExcel")
+        text := this._lang.Tr("settings.exportAsk", share, excel, this._lang.Tr("settings.btnImport"))
+        if this.HasUnappliedEdits()
+            text .= this._lang.Tr("settings.exportUnapplied", this._lang.Tr("settings.btnMenuApply"))
+        which := this._AskButtons(text, title, [share, excel, this._lang.Tr("settings.btnCancel")], 1, 3)
+        if (which != 1 && which != 2)
             return
-        path := this._Changes().WorkbookPath()
-        if (path = "") {
-            this._Note(this._lang.Tr("settings.noDataDirFound"))
+        ext := (which = 1) ? ".otset" : ".xlsx"
+        kind := (which = 1) ? this._lang.Tr("settings.fileTypeShare") : this._lang.Tr("settings.fileTypeExcel")
+        asked := this._AskFile(true, title, "OutlookTemplate-" . FormatTime(, "yyyyMMdd") . ext, kind . " (*" . ext . ")")
+        if (asked = "" || this._closeWanted)
             return
-        }
-
-        if (FileExist(path) = "") {
-            if !this._Ask(this._lang.Tr("settings.excelCreate", path, this._lang.Tr("settings.btnImportExcel")),
-                this._lang.Tr("settings.btnEditExcel"))
-                return
-            res := this._Changes().CreateWorkbook(path)
-            if !res.Ok {
-                this._Note(res.Problem)
-                return
-            }
-        }
-
-        this._Note(this._lang.Tr("settings.excelOpening", path, this._lang.Tr("settings.btnImportExcel")))
-        this._RunShell((sh) => sh.OpenSpreadsheet(path, this._dataDir))
-    }
-
-    ; 1.3.0 이 만든 "설정.xlsx" 만 있고 "AppSetting.xlsx" 가 없으면, 이름을 바꿔 계속
-    ; 쓰자고 묻는다. 계속 가도 되면 true.
-    ;
-    ; ★ 묻지 않고 넘어가면 두 가지 중 하나가 된다 - [편집하기] 는 지금 설정으로
-    ;   **새 원본을 하나 더** 만들고(옛 것에 고쳐 둔 것은 거기 남는다), [읽어오기] 는
-    ;   "통합문서가 없다" 고 한다. 어느 쪽도 사용자가 고쳐 둔 것을 찾아 주지 않는다.
-    ; ★ [아니요] 면 아무것도 하지 않고 멈춘다. 새로 만들지도 않는다.
-    _AdoptLegacyWorkbook(title) {
-        legacy := this._Changes().LegacyWorkbookPath()
-        if (legacy = "")
-            return true
-        if !this._Ask(this._lang.Tr("settings.legacyAsk", legacy, WorkbookService.FileName), title)
-            return false
-        res := this._Changes().AdoptLegacyWorkbook()
+        path := (StrLower(SubStr(asked, -StrLen(ext))) = ext) ? asked : asked . ext
+        ; 고르는 창은 적으신 이름만 보고 덮어쓸지 묻는다 - 확장자를 붙여 다른 파일이 됐으면 여기서 묻는다
+        if (path != asked && FileExist(path) != "" && !this._Ask(this._lang.Tr("settings.exportOverwrite", path), title, true))
+            return
+        res := this._Changes().Export(path)
         if !res.Ok {
             this._Note(res.Problem)
-            return false
+            return
         }
-        return true
+        if (which = 1) {
+            this._Note(this._lang.Tr("settings.exportDoneShare", path, this._lang.Tr("settings.btnImport")))
+            return
+        }
+        this._Note(this._lang.Tr("settings.exportDoneExcel", path, this._lang.Tr("settings.btnImport")))
+        if this._closeWanted
+            return
+        SplitPath(path, , &folder)
+        this._RunShell((sh) => sh.OpenSpreadsheet(path, folder))
     }
 
-    ; 통합문서를 읽어 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다.
-    ; 들여놓으면 편집 사본을 새로 만든다 - 적용하지 않은 편집이 있으면 먼저 묻는다.
-    _ImportFromExcel() => this._Exclusive(() => this.ConfirmDiscard(this._lang.Tr("settings.btnImportExcel")) ? this._DoImportFromExcel() : 0)
+    ; 파일 하나를 골라 **검증 -> 차이 -> 승인 -> 발행** 한 걸음으로 끝낸다. 종류는 확장자가 정한다.
+    ; 들여놓으면 편집 사본을 새로 만든다 - 적용하지 않은 편집이 있으면 읽기 전에 묻는다.
+    _ImportSettings() => this._Exclusive(() => this._PickAndImport())
 
-    _DoImportFromExcel(canRetry := true) {
+    _PickAndImport() {
         if this._BlockedByPending(this._lang.Tr("settings.argRead"))
             return
-        if !this._AdoptLegacyWorkbook(this._lang.Tr("settings.btnImportExcel"))
+        title := this._lang.Tr("settings.btnImport")
+        path := this._AskFile(false, title, "", this._lang.Tr("settings.fileTypeAny") . " (*.otset; *.xlsx)")
+        if (path = "" || this._closeWanted || !this.ConfirmDiscard(title))
             return
-        got := this._Changes().ReadCandidate()
+        this._DoImport(path)
+    }
+
+    _DoImport(path, canRetry := true) {
+        if this._BlockedByPending(this._lang.Tr("settings.argRead"))      ; 고르는 사이에 생겼을 수 있다
+            return
+        title := this._lang.Tr("settings.btnImport")
+        got := this._Changes().ReadCandidate(path)
         if this._closeWanted             ; 읽는 사이 닫으려 했다 - 묻지 않고 그만둔다 (아직 아무것도 바꾸지 않았다)
             return
         if !got.Ok {
@@ -2824,16 +2782,15 @@ class SettingsWindow {
             return
         }
 
-        ; ★ HTML 파일이 없는 본문은 **빈 본문 파일을 만들어 주겠다고 묻는다** (1.5). 파일은 **받아들이신
-        ;   뒤에** 만든다 (SettingsChanges.ApplyImport) - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
+        ; ★ 엑셀에는 본문 글이 없다. HTML 파일이 없는 본문은 **빈 본문 파일을 만들어 주겠다고 묻는다** (1.5). 파일은
+        ;   **받아들이신 뒤에** 만든다 (SettingsChanges.ApplyImport) - 차이 확인에서 [아니오] 하면 아무것도 남지 않는다.
         ;   [아니오] 면 검사가 전과 같은 문구로 거절한다.
         createMissing := false
         if (got.Missing.Length > 0) {
             list := ""
             for m in got.Missing
                 list .= (list = "" ? "" : ", ") . m.BodyId . " (" . m.FileName . ")"
-            createMissing := this._Ask(this._lang.Tr("settings.missingAsk", got.Missing.Length, list)
-                , this._lang.Tr("settings.btnImportExcel"))
+            createMissing := this._Ask(this._lang.Tr("settings.missingAsk", got.Missing.Length, list), title)
         }
 
         ; 거절 검사 + 차이. ★ 검사나 차이 계산이 실패하면 멈춘다 (닫히는 쪽으로 실패).
@@ -2845,45 +2802,40 @@ class SettingsWindow {
             return
         }
 
-        if (plan.Same && !plan.ToCreate.Length) {
-            res := this._WhileApplying(() => this._Changes().ApplyImport(plan))
-            if (!res.Ok && this._RetryChangedWorkbook(plan, canRetry))
-                return
-            try this.RefreshStatus()
-            this._Note(res.Ok ? this._lang.Tr("settings.same") : res.Problem)
+        if (plan.Same && !plan.Put.Count) {
+            text := this._lang.Tr("settings.same")
+            if plan.CommandsOff.Length           ; 명령을 켠 것이 유일한 변경이다 - 왜 그대로인지 말한다
+                text .= "`n`n" . this._CommandsText(plan)
+            this._Note(text)
             return
         }
         shown := this._ImportConfirmText(plan)
-        if !this._AskLongConfirm(this._lang.Tr("settings.btnImportExcel"), shown)
+        if !this._AskLongConfirm(title, shown)
             return
         res := this._WhileApplying(() => this._ApplyApprovedImport(got, createMissing, shown, plan))
         if !IsObject(res) {
             this._Note(this._lang.Tr("settings.changedMeanwhile"))
             return
         }
-        if (!res.Ok && this._RetryChangedWorkbook(plan, canRetry))
+        if (!res.Ok && this._RetryChangedFile(plan, canRetry))
             return
-        if !res.Ok && !res.HasProp("Publish") {
-            this._Note(res.Problem)
-            return
-        }
         if (res.Ok && plan.Same && res.Created)
             res.Publish.Created := res.Created
         this._ShowPublished(res.Publish)
     }
 
-    ; ★ 승인 창이 떠 있는 동안 트레이의 [다시 읽기] 로 지금 설정이 바뀔 수 있다. 승인하신 글이 지금도 맞을 때만 적용한다.
-    ;   돌려주는 것: ApplyImport 의 결과, 글이 더는 맞지 않으면 "" (아무것도 바꾸지 않았다).
-    ; 이전 동의는 버리고 새 파일의 차이를 다시 보여 준다. 계속 바뀌면 반복하지 않는다.
-    _RetryChangedWorkbook(plan, canRetry) {
-        if (!canRetry || this._closeWanted || this._Changes().HasPending() || SettingsChanges.WorkbookMatches(plan))
+    ; 고른 파일이 그 사이 바뀌었으면: 이전 동의는 버리고 새 파일의 차이를 다시 보여 준다. 계속 바뀌면 반복하지 않는다.
+    _RetryChangedFile(plan, canRetry) {
+        if (!canRetry || this._closeWanted || this._Changes().HasPending() || SettingsChanges.SourceMatches(plan))
             return false
-        this._Note(this._lang.Tr("settings.workbookRetry"))
+        this._Note(this._lang.Tr("settings.fileRetry"))
         if !this._closeWanted
-            this._DoImportFromExcel(false)
+            this._DoImport(plan.Path, false)
         return true
     }
 
+    ; ★ 승인 창이 떠 있는 동안 트레이의 [다시 읽기] 로 지금 설정이 바뀔 수 있다. 승인하신 글이 지금도 맞을 때만 적용한다.
+    ;   돌려주는 것: ApplyImport 의 결과, 글이 더는 맞지 않으면 "" (아무것도 바꾸지 않았다).
     _ApplyApprovedImport(got, createMissing, shown, approved) {
         plan := this._Changes().PlanImport(got, createMissing)
         if (!plan.Ok || !SettingsChanges.SameApproval(approved, plan) || this._ImportConfirmText(plan) !== shown)
@@ -2916,7 +2868,24 @@ class SettingsWindow {
     }
 
     ; 차이 확인 창에 보여줄 글 (무엇이 달라지는지 · 의심스러운 것 · 경고 · 받아들이면 어떻게 되는지).
-    _ImportConfirmText(plan) => this._ConfirmText(plan, this._lang.Tr("settings.readOk"))
+    ; 통째로 바뀐다는 것과, 남이 준 파일에서 조심할 것(실행 명령 · 웹 주소)이 맨 위다.
+    _ImportConfirmText(plan) {
+        tr := this._lang
+        head := tr.Tr("settings.readOk", plan.Path)
+        if plan.CommandsOff.Length
+            head .= this._CommandsText(plan)
+        if plan.NewLinks.Length
+            head .= tr.Tr("settings.importLinks", plan.NewLinks.Length, "    " . SettingsWindow._Join(plan.NewLinks, "`n    "))
+        if plan.NewFiles.Length
+            head .= plan.EmptyCount ? tr.Tr("settings.applyFiles", SettingsWindow._Join(plan.NewFiles, ", "))
+                : tr.Tr("settings.importNewBodies", SettingsWindow._Join(plan.NewFiles, ", "))
+        if plan.ChangedFiles.Length
+            head .= tr.Tr("settings.importChangedBodies", SettingsWindow._Join(plan.ChangedFiles, ", "))
+        return this._ConfirmText(plan, head)
+    }
+    _CommandsText(plan) => this._lang.Tr("settings.importCommands", plan.CommandsOff.Length
+        , "    " . SettingsWindow._Join(plan.CommandsOff, "`n    "))
+
     _ConfirmText(plan, body) {
         diff := plan.Diff
         if IsObject(diff) {

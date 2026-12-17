@@ -206,17 +206,6 @@ class ActionRegistry {
         if (!IsObject(menuRow)) {
             return "forward"
         }
-        if (HasProp(menuRow, "ExtraColumns") && IsObject(menuRow.ExtraColumns)) {
-            for colKey, colVal in menuRow.ExtraColumns {
-                if (StrLower(colKey) == "action") {
-                    trimmedVal := Trim(colVal)
-                    if (trimmedVal != "") {
-                        return this.NormalizeName(trimmedVal)
-                    }
-                    break
-                }
-            }
-        }
         if (HasProp(menuRow, "Action") && menuRow.Action != "") {
             return this.NormalizeName(menuRow.Action)
         }
@@ -277,17 +266,10 @@ class ActionRegistry {
         return (l1 != "") ? l1 : l2
     }
 
-    ; 메뉴 행의 target 열 값 읽기 (ExtraColumns 우선)
+    ; 메뉴 행의 target 열 값 읽기
     static _GetTarget(menuRow) {
         if (!IsObject(menuRow)) {
             return ""
-        }
-        if (HasProp(menuRow, "ExtraColumns") && IsObject(menuRow.ExtraColumns)) {
-            for colKey, colVal in menuRow.ExtraColumns {
-                if (StrLower(colKey) == "target") {
-                    return Trim(colVal)
-                }
-            }
         }
         if (HasProp(menuRow, "Target")) {
             return Trim(menuRow.Target)

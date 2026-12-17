@@ -170,7 +170,7 @@ CaseMissingBodyHtmlIsRefused() {
     T.True(why != "", "★ 본문 파일이 없는데 통과시켰습니다")
     T.Contains(why, "body1.html", "어느 파일이 없는지 말하지 않습니다")
     ; ★ 새 본문을 더하는 길을 알려 줘야 한다 - 막기만 하면 사람은 갇힌다
-    T.Contains(why, "enabled 0", "새 본문을 더하는 길을 알려주지 않습니다")
+    T.Contains(why, "이메일 본문 탭", "새 본문을 더하는 길을 알려주지 않습니다")
 }
 T.Case("★ 없는 본문 HTML 을 거절하고 길을 알려준다", "CC-03", CaseMissingBodyHtmlIsRefused)
 

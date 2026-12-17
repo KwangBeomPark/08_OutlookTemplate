@@ -24,7 +24,40 @@ class FileHasher {
     static Sha256(filePath) {
         if (FileExist(filePath) = "")
             throw I18n.Err("dom.fhNoFile", filePath)
+        file := FileOpen(filePath, "r")
+        if !file
+            throw I18n.Err("dom.fhOpenFail", filePath)
+        try {
+            ; ★★ **BOM 을 빠뜨리고 해시하고 있었다.**
+            ;
+            ;    AHK 는 텍스트 모드("r")로 열 때 BOM 을 알아보고 **그 뒤에서**
+            ;    Pos 를 시작한다. 그래서 RawRead 를 바로 부르면 UTF-8 BOM 이 붙은
+            ;    파일의 앞 3바이트가 해시에 들어가지 않는다. 즉 이 함수가 돌려준
+            ;    값은 **그 파일의 SHA-256 이 아니었다.**
+            ;
+            ;    지금까지 드러나지 않은 이유: 쓰는 곳이 내려받은 설치 파일(.exe)
+            ;    검증 하나뿐이고 exe 에는 BOM 이 없다. 그런데 설정 표(.tsv)는
+            ;    **전부 UTF-8 BOM** 이다 (CsvStore.WriteTextAtomic 이 언제나 붙인다).
+            ;    그것을 봉인하려는 순간부터 조용히 틀린 값이 된다.
+            ;
+            ;    같은 함정을 CsvStore.ReadBytes 가 이미 겪고 주석까지 달아 두었다.
+            ;    그 쪽은 Pos 를 되돌려 피했는데 이 쪽은 안 하고 있었다.
+            file.Pos := 0
+            chunk := Buffer(FileHasher.ChunkBytes, 0)
+            return this._Digest(() => file.RawRead(chunk, chunk.Size), chunk)
+        } finally {
+            file.Close()
+        }
+    }
 
+    ; 메모리에 있는 바이트의 SHA-256. 같은 내용의 파일과 같은 값이다.
+    static Sha256Of(buf) {
+        left := buf.Size
+        return this._Digest(() => (size := left, left := 0, size), buf)
+    }
+
+    ; read 를 부를 때마다 chunk 에 채운 바이트 수를 받는다. 0 이면 끝이다.
+    static _Digest(read, chunk) {
         hAlgorithm := 0
         hHash := 0
         status := DllCall("bcrypt\BCryptOpenAlgorithmProvider", "Ptr*", &hAlgorithm
@@ -52,34 +85,11 @@ class FileHasher {
             if (status != 0)
                 throw Error("Could not start SHA-256 (" . status . ").")
 
-            file := FileOpen(filePath, "r")
-            if !file
-                throw I18n.Err("dom.fhOpenFail", filePath)
-            try {
-                ; ★★ **BOM 을 빠뜨리고 해시하고 있었다.**
-                ;
-                ;    AHK 는 텍스트 모드("r")로 열 때 BOM 을 알아보고 **그 뒤에서**
-                ;    Pos 를 시작한다. 그래서 RawRead 를 바로 부르면 UTF-8 BOM 이 붙은
-                ;    파일의 앞 3바이트가 해시에 들어가지 않는다. 즉 이 함수가 돌려준
-                ;    값은 **그 파일의 SHA-256 이 아니었다.**
-                ;
-                ;    지금까지 드러나지 않은 이유: 쓰는 곳이 내려받은 설치 파일(.exe)
-                ;    검증 하나뿐이고 exe 에는 BOM 이 없다. 그런데 설정 표(.tsv)는
-                ;    **전부 UTF-8 BOM** 이다 (CsvStore.WriteTextAtomic 이 언제나 붙인다).
-                ;    그것을 봉인하려는 순간부터 조용히 틀린 값이 된다.
-                ;
-                ;    같은 함정을 CsvStore.ReadBytes 가 이미 겪고 주석까지 달아 두었다.
-                ;    그 쪽은 Pos 를 되돌려 피했는데 이 쪽은 안 하고 있었다.
-                file.Pos := 0
-                chunk := Buffer(FileHasher.ChunkBytes, 0)
-                while (read := file.RawRead(chunk, chunk.Size)) {
-                    status := DllCall("bcrypt\BCryptHashData", "Ptr", hHash, "Ptr", chunk.Ptr
-                        , "UInt", read, "UInt", 0, "UInt")
-                    if (status != 0)
-                        throw Error("SHA-256 computation failed (" . status . ").")
-                }
-            } finally {
-                file.Close()
+            while (size := read.Call()) {
+                status := DllCall("bcrypt\BCryptHashData", "Ptr", hHash, "Ptr", chunk.Ptr
+                    , "UInt", size, "UInt", 0, "UInt")
+                if (status != 0)
+                    throw Error("SHA-256 computation failed (" . status . ").")
             }
 
             status := DllCall("bcrypt\BCryptFinishHash", "Ptr", hHash, "Ptr", digest.Ptr

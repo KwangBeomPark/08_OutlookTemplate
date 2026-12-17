@@ -33,17 +33,17 @@ class StringsRoot {
             , "The personal settings (settings.ini) could not be read, so the app starts with the defaults.`n`n{1}`n`nFix or delete settings.ini in the settings folder, then restart the app. If you delete it, it is created again when you press [Save settings] on the [General] tab."
             , "Nie udało się wczytać ustawień osobistych (settings.ini), więc program startuje z wartościami domyślnymi.`n`n{1}`n`nPopraw lub usuń plik settings.ini w folderze ustawień i uruchom aplikację ponownie. Po usunięciu plik zostanie utworzony ponownie po kliknięciu [Zapisz ustawienia] na karcie [Ogólne]."],
         ["root.tidyAsk"
-            , "설정 폴더에 **이제 읽지 않는** 옛 형식 파일이 남아 있습니다.`n`n{1}`n지금은 .tsv 네 장만 읽고 있어서 위 파일은 고쳐도 아무 일이 일어나지 않습니다.`n폴더가 헷갈리지 않게 치울까요?`n`n**휴지통으로** 옮깁니다. 지우는 것이 아니므로 언제든 꺼낼 수 있습니다.`n`n(이 질문은 다시 뜨지 않습니다)"
-            , "The settings folder still holds old-format files that are **no longer read**.`n`n{1}`nOnly the four .tsv files are read now, so editing the files above changes nothing.`nMove them away so the folder is not confusing?`n`nThey go **to the Recycle Bin**. Nothing is deleted, so you can take them back at any time.`n`n(This question is not asked again)"
-            , "W folderze ustawień zostały pliki w starym formacie, które **nie są już odczytywane**.`n`n{1}`nOdczytywane są teraz tylko cztery pliki .tsv, więc edycja powyższych plików niczego nie zmienia.`nPrzenieść je, żeby folder nie wprowadzał w błąd?`n`nTrafią **do Kosza**. Nic nie jest usuwane, więc w każdej chwili można je przywrócić.`n`n(To pytanie nie pojawi się ponownie)"],
+            , "설정 폴더에 이제 읽지 않는 옛 형식 파일이 남아 있습니다.`n`n{1}`n지금은 .tsv 네 장만 읽고 있어서 위 파일은 고쳐도 아무 일이 일어나지 않습니다.`n폴더가 헷갈리지 않게 치울까요?`n`n휴지통으로 옮깁니다. 지우는 것이 아니므로 언제든 꺼낼 수 있습니다.`n`n(이 질문은 다시 뜨지 않습니다)"
+            , "The settings folder still holds old-format files that are no longer read.`n`n{1}`nOnly the four .tsv files are read now, so editing the files above changes nothing.`nMove them away so the folder is not confusing?`n`nThey go to the Recycle Bin. Nothing is deleted, so you can take them back at any time.`n`n(This question is not asked again)"
+            , "W folderze ustawień zostały pliki w starym formacie, które nie są już odczytywane.`n`n{1}`nOdczytywane są teraz tylko cztery pliki .tsv, więc edycja powyższych plików niczego nie zmienia.`nPrzenieść je, żeby folder nie wprowadzał w błąd?`n`nTrafią do Kosza. Nic nie jest usuwane, więc w każdej chwili można je przywrócić.`n`n(To pytanie nie pojawi się ponownie)"],
         ["root.tidyDone"
             , "파일 {1}개를 휴지통으로 옮겼습니다.`n`n설정 폴더에는 .tsv 네 장과 본문 폴더만 남습니다."
             , "{1} files were moved to the Recycle Bin.`n`nOnly the four .tsv files and the bodies folder remain in the settings folder."
             , "Liczba plików przeniesionych do Kosza: {1}.`n`nW folderze ustawień zostają tylko cztery pliki .tsv i folder z treściami."],
         ["root.updateAsk"
-            , "새 버전이 나왔는지 하루에 한 번 깃허브에서 확인할까요?`n`n새 버전이 있으면 트레이 메뉴의 글자만 바뀝니다. 창을 띄우지 않고, **설치는 언제나 직접 고르십니다.**`n`n확인할 때 보내는 것은 '최신 버전이 무엇인가' 하는 요청뿐입니다. 설정 · 주소록 · 메일은 어디에도 보내지 않습니다.`n`n나중에 트레이의 [정보 · 업데이트] 에서 언제든 바꿀 수 있습니다.`n(이 질문은 다시 뜨지 않습니다)"
-            , "Check GitHub once a day for a new version?`n`nIf there is one, only the text of the tray menu item changes. No window pops up, and **you always choose yourself whether to install.**`n`nThe only thing sent is the request 'what is the latest version?'. Your settings, address book and mail are never sent anywhere.`n`nYou can change this at any time later under [About and Updates] in the tray menu.`n(This question is not asked again)"
-            , "Sprawdzać raz dziennie na GitHubie, czy jest nowa wersja?`n`nJeśli jest, zmieni się tylko tekst pozycji w menu zasobnika. Nie pojawi się żadne okno, a **o instalacji zawsze decydujesz sam.**`n`nWysyłane jest tylko zapytanie „jaka jest najnowsza wersja?”. Ustawienia, książka adresowa ani poczta nigdzie nie są wysyłane.`n`nMożna to w każdej chwili zmienić później w menu zasobnika w pozycji [Informacje i aktualizacje].`n(To pytanie nie pojawi się ponownie)"],
+            , "새 버전이 나왔는지 하루에 한 번 깃허브에서 확인할까요?`n`n새 버전이 있으면 트레이 메뉴의 글자만 바뀝니다. 창을 띄우지 않고, 설치는 언제나 직접 고르십니다.`n`n확인할 때 보내는 것은 '최신 버전이 무엇인가' 하는 요청뿐입니다. 설정 · 주소록 · 메일은 어디에도 보내지 않습니다.`n`n나중에 트레이의 [정보 · 업데이트] 에서 언제든 바꿀 수 있습니다.`n(이 질문은 다시 뜨지 않습니다)"
+            , "Check GitHub once a day for a new version?`n`nIf there is one, only the text of the tray menu item changes. No window pops up, and you always choose yourself whether to install.`n`nThe only thing sent is the request 'what is the latest version?'. Your settings, address book and mail are never sent anywhere.`n`nYou can change this at any time later under [About and Updates] in the tray menu.`n(This question is not asked again)"
+            , "Sprawdzać raz dziennie na GitHubie, czy jest nowa wersja?`n`nJeśli jest, zmieni się tylko tekst pozycji w menu zasobnika. Nie pojawi się żadne okno, a o instalacji zawsze decydujesz sam.`n`nWysyłane jest tylko zapytanie „jaka jest najnowsza wersja?”. Ustawienia, książka adresowa ani poczta nigdzie nie są wysyłane.`n`nMożna to w każdej chwili zmienić później w menu zasobnika w pozycji [Informacje i aktualizacje].`n(To pytanie nie pojawi się ponownie)"],
         ["root.validationFailed"
             , "설정 검증에 실패했습니다.`n`n{1}"
             , "Settings validation failed.`n`n{1}"
@@ -117,9 +117,9 @@ class StringsRoot {
             , "The settings could not be read. Please restart the program."
             , "Nie udało się wczytać ustawień. Uruchom program ponownie."],
         ["root.pendingNoReload"
-            , "앞서 하던 설정 적용이 끝나지 않아서 다시 읽지 않았습니다.`n`n표가 서로 어긋난 상태일 수 있어, 그대로 읽으면 메뉴가 엉뚱한 사람에게 갈 수 있습니다. 지금은 **이전 설정을 그대로 씁니다.**`n`n앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다."
-            , "The settings update from before has not finished, so the settings were not reloaded.`n`nThe tables may be out of step, and reading them like this could send a menu to the wrong person. For now **the previous settings stay in use.**`n`nPlease restart the app. It finishes that job when it starts."
-            , "Wcześniejsza zmiana ustawień nie została dokończona, więc nie wczytano ich ponownie.`n`nTabele mogą być niespójne, a wczytanie ich w takim stanie mogłoby skierować menu do niewłaściwej osoby. Na razie **używane są poprzednie ustawienia.**`n`nUruchom aplikację ponownie. Przy starcie dokończy tę operację."],
+            , "앞서 하던 설정 적용이 끝나지 않아서 다시 읽지 않았습니다.`n`n표가 서로 어긋난 상태일 수 있어, 그대로 읽으면 메뉴가 엉뚱한 사람에게 갈 수 있습니다. 지금은 이전 설정을 그대로 씁니다.`n`n앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다."
+            , "The settings update from before has not finished, so the settings were not reloaded.`n`nThe tables may be out of step, and reading them like this could send a menu to the wrong person. For now the previous settings stay in use.`n`nPlease restart the app. It finishes that job when it starts."
+            , "Wcześniejsza zmiana ustawień nie została dokończona, więc nie wczytano ich ponownie.`n`nTabele mogą być niespójne, a wczytanie ich w takim stanie mogłoby skierować menu do niewłaściwej osoby. Na razie używane są poprzednie ustawienia.`n`nUruchom aplikację ponownie. Przy starcie dokończy tę operację."],
         ["root.reloaded"
             , "✔ 설정을 다시 읽었습니다."
             , "✔ The settings were reloaded."

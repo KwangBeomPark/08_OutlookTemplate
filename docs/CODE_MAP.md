@@ -95,7 +95,7 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   config can still be opened in the settings screen to repair it; `Parts` and `OpenDraft` give the settings screen its copy; `WriteParts` is the only
   table writer, and it is handed to `SettingsPublisher` as the stage step; `.csv` is not read),
   `SettingsPublisher.ahk` writes the four tables together and recovers after an interruption
-  (`pending.tsv` / `applied.tsv`), `WorkbookService.ahk` the Excel workbook path, create and read,
+  (`pending.tsv` / `applied.tsv`), `WorkbookService.ahk` create and read an Excel copy, `PackageService.ahk` the `.otset` share file,
   `CandidateCheck.ahk` and `SnapshotRestore.ahk` (checks before anything is adopted),
   `SettingsSnapshots.ahk` the automatic backup taken right before anything on disk is overwritten
   (a complete set or `Ok: false`; a file that must stay out of the set but cannot be removed is a
@@ -148,8 +148,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   > (signed old build -> signed new build, `UserSetting` unchanged, app back up afterwards)
   > belongs to install acceptance.
 
-A settings change therefore travels: `SettingsWindow` (the menu table's `[적용]`, `[엑셀에서 읽어오기]`
-or a backup restore) -> `SettingsChanges.PlanMenuEdit` / `WorkbookService.ReadCandidate` /
+A settings change therefore travels: `SettingsWindow` (the menu table's `[적용]`, `[설정 가져오기…]`
+or a backup restore) -> `SettingsChanges.PlanMenuEdit` / `PlanImport` (from `PackageService` or `WorkbookService`) /
 `SnapshotRestore.Plan` -> `CandidateCheck` -> `TableDiff` (the
 user confirms) -> `SettingsPublisher.Publish` (the four tables and bodies together, with
 pending/applied records) -> `ApplyManagerChanges` in the root through `OnApplied` (swap the

@@ -252,12 +252,6 @@ class PreviewWindow {
     static _TargetOf(mr) {
         if (!IsObject(mr))
             return ""
-        if (HasProp(mr, "ExtraColumns") && IsObject(mr.ExtraColumns)) {
-            for colKey, colVal in mr.ExtraColumns {
-                if (StrLower(colKey) = "target")
-                    return Trim(colVal)
-            }
-        }
         if HasProp(mr, "Target")
             return Trim(mr.Target)
         return ""

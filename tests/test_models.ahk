@@ -645,6 +645,15 @@ CaseSafetyRuleLivesInOnePlace() {
 }
 T.Case("★ 안전 규칙이 한 곳에만 있다", "F-034", CaseSafetyRuleLivesInOnePlace)
 
+; 파일이 될 수 없는 이름. "*.html" 은 FileExist 가 "있다" 고 답해 없는 본문이 있는 것처럼 보였다 (8묶음 네온 1라운드).
+CaseNamesThatAreNotFiles() {
+    for name in ["*.html", "body?.html", "bodies\*.html", "a<b.html", "a|b.html", 'a"b.html', "con.html", "bodies\NUL.html", "sub\com1\x.html", "aux"]
+        T.False(BodyTemplate.IsSafeRelative(name), "★ " . name)
+    for name in ["console.html", "bodies\null.html", "com10.html", "my con.html", "a.con.html"]
+        T.True(BodyTemplate.IsSafeRelative(name), "멀쩡한 이름을 거절했습니다: " . name)
+}
+T.Case("★ 와일드카드 · 장치 이름은 본문 파일이 될 수 없다", "F-034", CaseNamesThatAreNotFiles)
+
 ; ------------------------------------------------------------------------------
 ; file_name 을 비워 두면 body_id 의 소문자 + ".html" (F-035)
 ; ------------------------------------------------------------------------------

@@ -251,6 +251,29 @@ class CsvStore {
         }
     }
 
+    ; 바이트를 그대로 쓴다 (BOM 을 붙이지 않는다). 쓰다 실패하면 있던 파일은 그대로다.
+    static WriteBytesAtomic(path, buf) {
+        temp := this.TempPathFor(path)
+        try {
+            f := FileOpen(temp, "w", "UTF-8-RAW")
+            if !f
+                throw I18n.Err("data.csvCantOpen", temp)
+            try
+                written := buf.Size ? f.RawWrite(buf, buf.Size) : 0
+            finally
+                f.Close()
+            if (written != buf.Size)
+                throw I18n.Err("data.csvReadShort", temp)
+            this.CommitTemp(temp, path)
+        } catch as err {
+            try {
+                if FileExist(temp)
+                    FileDelete(temp)
+            }
+            throw err
+        }
+    }
+
     ; 없을 때만 만든다 (덮어쓰지 않는다). WriteTextAtomic 과 같은 인코딩(UTF-8 BOM).
     ; 임시 파일에 쓴 뒤 **덮어쓰기 없는 이동**(FileMove(…, 0))으로 놓는다 - 확인과 놓기가
     ; 한 동작이라 그 사이에 생긴 파일을 덮지 않는다.

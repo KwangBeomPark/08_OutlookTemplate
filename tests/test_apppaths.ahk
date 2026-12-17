@@ -921,15 +921,16 @@ CaseSnapshotReadmeTellsTheRealNames() {
         T.False(InStr(txt, old) > 0, "★ README 가 옛 이름으로 안내합니다: " . old)
     T.Contains(txt, "bodies", "★ README 가 본문 폴더를 말하지 않습니다")
     ; ★ [저장] 은 이 판에 없다. 스냅샷이 남는 자리를 지금 이름으로 말해야 한다.
-    T.Contains(txt, "[엑셀에서 읽어오기]", "★ 언제 남는지를 지금 이름으로 말하지 않습니다")
+    T.Contains(txt, "[설정 가져오기…]", "★ 언제 남는지를 지금 이름으로 말하지 않습니다")
     T.False(InStr(txt, "[저장]") > 0
         , "★ README 가 사라진 [저장] 버튼으로 안내합니다")
     ; ★ 손으로 되돌릴 때 끝나지 않은 적용을 먼저 보라고 해야 한다 - 안 그러면
     ;   되돌린 것이 나중에 다시 덮인다.
     T.Contains(txt, "pending", "★ 끝나지 않은 적용을 먼저 보라고 말하지 않습니다")
-    ; ★ 되돌려도 통합문서는 그대로라는 것 - 지금 이름으로 (1.3.1)
-    T.Contains(txt, "AppSetting.xlsx", "★ 되돌리기와 통합문서의 관계를 지금 이름으로 말하지 않습니다")
-    T.False(InStr(txt, "설정.xlsx") > 0, "★ README 가 옛 통합문서 이름으로 안내합니다")
+    ; ★ 전에 내보낸 파일은 되돌려도 그대로라는 것. 사라진 고정 통합문서(1.5 까지)는 말하지 않는다
+    T.Contains(txt, "전에 내보내 둔", "★ 되돌리기와 내보낸 파일의 관계를 말하지 않습니다")
+    for gone in [".xlsx", "엑셀에서 편집하기", "엑셀에서 읽어오기", "통합문서"]
+        T.False(InStr(txt, gone) > 0, "★ README 가 사라진 것으로 안내합니다: " . gone)
     ; 앱이 쓴 문서라는 표시가 있어야 다음 판이 그것을 알아보고 고쳐 쓴다
     T.Contains(txt, AppPaths.ReadmeSignature, "★ README 에 앱이 쓴 문서라는 첫 줄이 없습니다")
 }
@@ -956,9 +957,9 @@ CaseReadmeStalenessFollowsTheAppsOwnText() {
     write(StrReplace(AppPaths.SnapshotsReadmeText(), "`n", "`r`n"))
     T.False(AppPaths.ReadmeIsStale(p), "줄바꿈만 다른 README 를 옛것으로 봅니다")
 
-    old13 := StrReplace(AppPaths.SnapshotsReadmeText(), "AppSetting.xlsx", "설정.xlsx")
+    old13 := StrReplace(AppPaths.SnapshotsReadmeText(), "[설정 가져오기…]", "[엑셀에서 읽어오기]")
     write(old13)
-    T.True(AppPaths.ReadmeIsStale(p), "★★ 1.3.0 의 README(설정.xlsx)를 그대로 둡니다")
+    T.True(AppPaths.ReadmeIsStale(p), "★★ 1.5 의 README(엑셀에서 읽어오기)를 그대로 둡니다")
 
     write(AppPaths.ReadmeSignature . "`n=====`n`n[저장] 을 누르기 직전에 한 벌을 남깁니다.`n")
     T.True(AppPaths.ReadmeIsStale(p), "★★ 1.2.0 의 README([저장])를 그대로 둡니다")

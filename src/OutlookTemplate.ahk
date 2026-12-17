@@ -54,6 +54,7 @@
 #Include app\CandidateCheck.ahk
 #Include app\SettingsPublisher.ahk
 #Include app\WorkbookService.ahk
+#Include app\PackageService.ahk
 #Include app\SnapshotRestore.ahk
 #Include app\SettingsSnapshots.ahk
 #Include app\SettingsChanges.ahk

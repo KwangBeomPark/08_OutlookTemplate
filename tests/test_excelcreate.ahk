@@ -152,6 +152,17 @@ class WRange {
             return value
         }
     }
+    ; 범위에 수식 하나를 적으면 엑셀이 줄마다 상대 참조를 내려 준다 (첫 칸은 적은 그대로).
+    Formula {
+        set {
+            this._s.Log.Push("formula:" . this._s.Name . ":" . this._label)
+            RegExMatch(value, "!([A-Z]+)(\d+)", &m)
+            loop this._r2 - this._r1 + 1
+                this._s.Put(this._r1 + A_Index - 1, this._c1
+                    , StrReplace(value, "!" . m[1] . m[2], "!" . m[1] . (m[2] + A_Index - 1)))
+            return value
+        }
+    }
     ; ★ 진짜 엑셀이 받는 것을 받아야 한다. ExcelBridge 는 ComObjArray(VT_VARIANT)
     ;   를 만들어 넘기는데 그건 **0 부터** 시작하는 2차원 색인이다. AHK 중첩 배열도
     ;   받도록 둘 다 시도한다 - 처음에 중첩 배열만 받아서 머리글이 안 들어갔다.
@@ -542,6 +553,24 @@ CaseHelperListCarriesLiteralsFirst() {
     T.Contains(book.NamedRanges["목록_본문"], "_목록", "명명 범위가 도움 시트를 안 가리킵니다")
 }
 T.Case("목록이 NONE 을 앞에 담는다", "XL-13", CaseHelperListCarriesLiteralsFirst)
+
+; 칸마다 수식을 적으면 진짜 엑셀에서 28초가 걸렸다 (2026-12-16). 목록 하나에 한 번만 적는다.
+CaseHelperListIsWrittenInOneStep() {
+    m := MakeWriter()
+    m.Bridge.CreateWorkbook(T.TempDir() . "\w.xlsx", SampleSpec())
+    n := 0
+    for line in m.Log
+        n += InStr(line, "formula:_목록:") ? 1 : 0
+    T.Equal(n, 1, "★ 목록 수식을 여러 번 나눠 적습니다 - 엑셀로 내보내기가 30초쯤 걸립니다")
+    for s in BookOf(m).Sheets2 {
+        if (s.Name != "_목록")
+            continue
+        T.Contains(s.At(2, 1), "'bodies'!A2=", "첫 줄이 자료의 첫 줄을 안 가리킵니다")
+        T.Contains(s.At(500, 1), "'bodies'!A500=", "끝 줄이 자료의 끝 줄을 안 가리킵니다")
+        T.Equal(s.At(501, 1), "", "목록이 정한 줄 수를 넘었습니다")
+    }
+}
+T.Case("★ 드롭다운 목록을 한 번에 적는다", "XL-13", CaseHelperListIsWrittenInOneStep)
 
 CaseProvenanceIsWritten() {
     m := MakeWriter()

@@ -448,14 +448,13 @@ class BodyTemplate {
             return ""
         ; Windows 는 첫 점 앞의 부분(NUL.foo -> NUL)으로 예약 이름을 가리고, 위첨자 숫자
         ; (COM¹ · LPT² · COM³)도 같은 장치로 본다. 끝 빈칸도 무시한다.
-        stem := id
-        dot := InStr(id, ".")
-        if (dot > 0)
-            stem := SubStr(id, 1, dot - 1)
-        stem := RTrim(stem, " `t")
-        if RegExMatch(stem, "i)^(CON|PRN|AUX|NUL|COM[0-9\xB2\xB3\xB9]|LPT[0-9\xB2\xB3\xB9])$")
+        if BodyTemplate._IsDeviceName(id)
             return ""
         return StrLower(id) . ".html"
+    }
+
+    static _IsDeviceName(name) {
+        return RegExMatch(name, "i)^(CON|PRN|AUX|NUL|COM[0-9\xB2\xB3\xB9]|LPT[0-9\xB2\xB3\xB9])[ `t]*(\.|$)") > 0
     }
 
     ; bodies/ 폴더 밖으로 나가는 경로를 거부한다 (SPEC.md §5.6).
@@ -474,10 +473,15 @@ class BodyTemplate {
             return false
         if (SubStr(p, 1, 1) = "\" || SubStr(p, 1, 1) = "/")
             return false
-        if InStr(p, ":")
+        ; 파일 이름에 못 쓰는 글자. * 와 ? 는 FileExist 가 "맞는 파일이 하나라도 있나" 로 읽어, 없는 파일이 있다고 나온다
+        if RegExMatch(p, "[:*?`"<>|\x00-\x1F]")
             return false
         ; 설정 표, 통합문서, 적용 기록과 백업은 본문으로 읽거나 쓸 수 없다.
         rel := this.NormalizeRelative(p)
+        loop parse rel, "\" {
+            if this._IsDeviceName(A_LoopField)
+                return false
+        }
         return rel != "" && !RegExMatch(rel, "i)^(?:\.ot-state|presets\\_snapshots)(?:\\|$)")
             && !RegExMatch(rel, "i)\.(?:tsv|ini|xlsx|xlsm|lock)$")
     }

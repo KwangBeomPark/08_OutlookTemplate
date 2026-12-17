@@ -41,6 +41,7 @@
 #Include ..\src\app\CandidateCheck.ahk
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\WorkbookService.ahk
+#Include ..\src\app\PackageService.ahk
 #Include ..\src\app\SnapshotRestore.ahk
 #Include ..\src\app\SettingsSnapshots.ahk
 #Include ..\src\app\SettingsChanges.ahk
@@ -53,6 +54,15 @@
 #Include fixtures\CatalogFixture.ahk
 
 T.Init("MenuEditor")
+
+; ★ 시험은 진짜 파일 고르기 창을 띄우지 않는다. 답을 안 준 시험이 사용자 화면에 창을 띄우고 멈춘 일이 있었다 (8묶음).
+;   PickFile 을 안 주면 창 대신 오류가 난다.
+SettingsWindow.Prototype.DefineProp("_AskFile", { Call: FakeAskFile })
+FakeAskFile(w, save, title, name, filter) {
+    if !IsObject(w._pickFile)
+        throw Error("★ 시험이 파일 고르기 창의 답(PickFile)을 주지 않았습니다")
+    return w._pickFile.Call(save, title, name, filter)
+}
 
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
 global OpenWindows := []
@@ -94,6 +104,7 @@ class Desk {
         repo := Repository(dir)
         repo.Load()
         deps := { Repo: repo, DataDir: dir, Clip: "", Shell: ""
+            , PickFile: (*) => dir . "\AppSetting.xlsx"
             , OnApplied: (*) => this.Applied++
             , Notify: (text) => this.Notes.Push(text)
             , Confirm: (text, title) => this._Say(text)
@@ -292,7 +303,7 @@ CaseImportAndRestoreAskFirst() {
     dir := NewDir(), d := Desk(dir, { Workbook: RefusingWorkbook() })
     d.Type(1, "level2", "남아야 함")
     d.Answer := false
-    d.W._ImportFromExcel()
+    d.W._ImportSettings()
     T.Equal(d.Asked.Length, 1, "읽어오기 전에 묻지 않았습니다")
     T.Contains(d.Asked[1], "적용하지 않은 편집")
     d.W._RestoreSnapshot()
@@ -450,33 +461,6 @@ CaseDeleteBody() {
     T.False(d.W.Draft.IsDirty(), "더했다 지우면 바뀐 것이 없어야 합니다")
 }
 Case_("본문 삭제: 쓰는 본문은 거절하고, 더했던 것은 되돌린다", "MED-05", CaseDeleteBody)
-
-; ------------------------------------------------------------------------------
-; 5. 통합문서의 상태 (앱에서 고친 뒤)
-; ------------------------------------------------------------------------------
-
-CaseWorkbookStateAfterAppEdit() {
-    dir := NewDir(), d := Desk(dir), ch := d.W._Changes(), book := ch.WorkbookPath()
-    d.Type(1, "level2", "앱에서 고침")
-    d.W._ApplyMenus()
-    T.Equal(SettingsPublisher().ReadApplied(dir)["source.kind"], "app")
-    T.NotEqual(ch.WorkbookApplyState(), "edited", "통합문서가 없는데 옛 내용이라고 합니다")
-    SplitPath(book, , &bookDir)
-    DirCreate(bookDir)
-    CsvStore.WriteTextAtomic(book, "old workbook")
-    T.Equal(ch.WorkbookApplyState(), "edited")
-    T.Contains(SettingsWindow.StatusLine(d.W._ses.Validate(), 0, 0, "edited"), "`n")
-    ; 그 뒤에 통합문서가 지금 설정과 같다고 확인했으면 더는 옛것이 아니다
-    SettingsPublisher().MarkWorkbookChecked(dir, FileHasher.Sha256(book))
-    T.Equal(ch.WorkbookApplyState(), "applied", "★ 새로 확인한 통합문서를 옛것이라고 합니다")
-    CsvStore.WriteTextAtomic(book, "edited in excel")
-    T.Equal(ch.WorkbookApplyState(), "changed")
-    ; 또 앱에서 고치면 다시 옛것이다
-    d.Type(1, "level2", "또 고침")
-    d.W._ApplyMenus()
-    T.Equal(ch.WorkbookApplyState(), "edited")
-}
-Case_("★ 앱에서 고친 뒤 통합문서는 옛 내용이고, 확인하면 풀린다", "MED-06", CaseWorkbookStateAfterAppEdit)
 
 ; ------------------------------------------------------------------------------
 ; 6. 표 컨트롤 (키 · 색 · 자리)
@@ -1278,11 +1262,11 @@ CaseFirstSetupStatusYieldsToPending() {
     win := ClosedWindow(FirstDir())
     win.ShowFirstSetup(false)
     T.Contains(win._status.Value, "받는 사람 주소를 넣고")
-    for state, shown in Map("pending", false, "changed", false, "unknown", true) {
-        fake := { WorkbookApplyState: ((s, *) => s).Bind(state) }
+    for shown in [false, true] {
+        fake := { HasPending: ((s, *) => !s).Bind(shown) }
         win.DefineProp("_Changes", { Call: ((f, *) => f).Bind(fake) })
         win.RefreshStatus()
-        T.Equal(InStr(win._status.Value, "받는 사람 주소를 넣고") > 0, shown, "★ 상태 줄: " . state)
+        T.Equal(InStr(win._status.Value, "받는 사람 주소를 넣고") > 0, shown, "★ 상태 줄")
     }
     win.DeleteProp("_Changes")
 }
@@ -1699,7 +1683,7 @@ CaseGroupEditsAlsoAskFirst() {
     d := Desk(NewDir(), { Workbook: RefusingWorkbook() })
     PickGroupRow(d, "grpA"), TypeMember(d, 1, "email", "keep@corp.internal")
     d.Answer := false
-    d.W._ImportFromExcel(), T.Equal(d.Asked.Length, 1, "★ 읽어오기가 그룹 편집을 묻지 않고 버립니다")
+    d.W._ImportSettings(), T.Equal(d.Asked.Length, 1, "★ 읽어오기가 그룹 편집을 묻지 않고 버립니다")
     d.W._RestoreSnapshot(), T.Equal(d.Asked.Length, 2, "★ 되돌리기가 그룹 편집을 묻지 않고 버립니다")
     T.False(d.W.ConfirmDiscard()), T.Equal(d.Asked.Length, 3, "★ 트레이 다시 읽기 · 종료가 묻지 않습니다")
     T.Equal(d.W.Draft.Groups.CellText("grpA", 1, "email"), "keep@corp.internal")

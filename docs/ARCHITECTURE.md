@@ -48,7 +48,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `WindowDriver.ahk` | 창 · 키보드 · 대기 경계. **발송 키 차단 가드(INV-01)** 가 여기 있다 |
 | `ShellRunner.ahk` | 외부 실행의 단일 경계. http(s) 주소와 설정 폴더 안의 파일만 열고, 명령 실행은 확인을 거친다 |
 | `HttpClient.ahk` | 네트워크로 나가는 유일한 길. https 만 쓰고, 자동 리다이렉트를 끈다 |
-| `FileHasher.ahk` | SHA-256 스트리밍 계산 |
+| `FileHasher.ahk` | SHA-256 계산 (파일 · 메모리) |
 | `SignatureVerifier.ahk` | 내려받은 설치 파일이 실행 중인 exe 와 **같은 게시자**로 서명됐는지 OS 에 묻는다. 지문을 적어 두지 않는다 |
 | `StartupManager.ahk` | 윈도우 시작프로그램 바로가기 |
 | **`domain/`** | |
@@ -69,11 +69,12 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | **`app/`** | |
 | `Repository.ahk` | 네 표를 읽어 `Catalog` 스냅샷을 만든다 (`DetectFormat` · `Load` · `Reload` · `Parts`). 표 쓰기는 `WriteParts` 하나이고 `SettingsPublisher` 가 부른다 |
 | `SettingsStore.ahk` | `settings.ini` 스키마 · 읽기 · 쓰기 · 검증, 옛 키 이어받기, `OnChanged` |
-| `SettingsChanges.ahk` | 설정 창이 **표와 본문**을 바꾸는 일: 읽어오기 · 되돌리기의 계획(무엇이 달라지는지)과 적용, 본문 저장, 빈 본문 만들기. 창은 묻고 보여 주기만 한다. [일반] 탭의 `settings.ini` 저장은 여기를 지나지 않고 `SettingsStore.Save` 가 한다 |
+| `SettingsChanges.ahk` | 설정 창이 **표와 본문**을 바꾸는 일: 내보내기, 가져오기 · 되돌리기의 계획(무엇이 달라지는지)과 적용, 본문 저장, 빈 본문 만들기. 창은 묻고 보여 주기만 한다. [일반] 탭의 `settings.ini` 저장은 여기를 지나지 않고 `SettingsStore.Save` 가 한다 |
 | `SettingsSnapshots.ahk` | 덮어쓰기 전에 지금 설정 한 벌을 자동 백업으로 남긴다 |
 | `SettingsPublisher.ahk` | 네 표와 본문을 **함께** 갈아 끼운다. 끊기면 `pending.tsv` 로 알아보고 앞으로 마친다 |
-| `WorkbookService.ahk` | 통합문서 경로 · 만들기 · 읽어오기 후보, 옛 파일 이름 채택 질문 |
-| `CandidateCheck.ahk` | 들여놓기 전 검사. 읽어오기와 되돌리기가 같은 검사를 지난다 |
+| `WorkbookService.ahk` | 엑셀 파일 만들기 · 가져올 후보 읽기. 경로는 부르는 쪽이 준다 |
+| `PackageService.ahk` | 공유 파일(`.otset`) 만들기 · 가져올 후보 읽기. 네 표와 본문 HTML 을 한 파일에, 하나라도 안 맞으면 전체를 거절 |
+| `CandidateCheck.ahk` | 들여놓기 전 검사. 메뉴 적용 · 가져오기 · 되돌리기가 같은 검사를 지난다 |
 | `SnapshotRestore.ahk` | 자동 백업 한 벌을 되돌릴 계획과 요약 |
 | `UpdateManager.ahk` | 업데이트 순서: 채널 선택 → 받기 → 검증 사슬(크기 → SHA-256 → Authenticode). 설정 파일은 건드리지 않는다 |
 | `ComposeAdapter.ahk` | New Outlook 키 입력 순서 (`NewOutlookAdapter`), 창을 보고 어댑터를 고르는 `ComposeService` |
@@ -138,7 +139,7 @@ AHK v2 는 이를 언어로 강제할 수 없어서 두 가지로 대신한다.
 ### 2.4 상태를 누가 가지나
 
 - `Repository` 가 네 표를 읽어 불변 `Catalog` 스냅샷을 만든다. `Load` · `Reload` 는 디스크를 읽기만 하고, 검증을 통과한 뒤에야 `_Commit` 으로 한 번에 교체한다. 실패하면 이전 스냅샷이 그대로 남는다
-- 메뉴 · 누름 횟수 · 그룹 주소 · 본문 목록의 편집은 `MenuDraft` **사본** 하나에만 쌓이고 `[적용]` 이 네 표를 함께 기록한다. `EditSession` 은 질의만 하고 고치지 않는다. 표를 바꾸는 길은 `[적용]` · `[엑셀에서 읽어오기]` · 자동 백업 되돌리기 셋이고, 모두 `SettingsPublisher` 를 지난다 (§3.1)
+- 메뉴 · 누름 횟수 · 그룹 주소 · 본문 목록의 편집은 `MenuDraft` **사본** 하나에만 쌓이고 `[적용]` 이 네 표를 함께 기록한다. `EditSession` 은 질의만 하고 고치지 않는다. 표를 바꾸는 길은 `[적용]` · `[설정 가져오기…]` · 자동 백업 되돌리기 셋이고, 모두 `SettingsPublisher` 를 지난다 (§3.1)
 - `Catalog` 는 활성 항목만 보인다. 비활성 행까지 보여야 하는 설정 화면은 `Repository.Parts()` 의 전체 행을 쓴다
 
 ### 2.5 작성 어댑터 경계
@@ -179,9 +180,9 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 ### 3.1 설정 표를 고치는 길
 
 ```
-[엑셀에서 편집하기]   AppSetting.xlsx 를 연다. 없으면 확인을 받고 지금 설정으로 만든 뒤 연다
-[엑셀에서 읽어오기]   WorkbookService.ReadCandidate → CandidateCheck (검증) → TableDiff (무엇이 달라지는지)
-                      → [예] → SettingsChanges.PublishParts
+[설정 내보내기…]      SettingsChanges.Export → PackageService.Create (.otset) / WorkbookService.Create (.xlsx). 표는 바꾸지 않는다
+[설정 가져오기…]      PackageService / WorkbookService.ReadCandidate → SettingsChanges.PlanImport (명령 끄기 · CandidateCheck · TableDiff)
+                      → [예] → ApplyImport → PublishParts
 [메뉴 적용]           MenuDraft → SettingsChanges.PlanMenuEdit (지문 · 적용 번호 · 검증 · 차이) → [예] → ApplyMenuEdit
 [자동 백업 되돌리기]  SettingsChanges.PlanRestore (= SnapshotRestore.Plan) → Summary → [예] → SettingsChanges.Restore
 ```
@@ -194,7 +195,7 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 
 적용되면 `SettingsWindow` 의 `OnApplied` 콜백이 루트의 `ApplyManagerChanges` 를 부른다. 그 함수가 `Engine.Catalog` 를 새 스냅샷으로 바꾸고 메뉴와 미리보기를 갱신한다.
 
-검증을 통과하기 전에는 아무것도 쓰지 않는다. 창을 열고 닫기만 하면 파일이 한 바이트도 바뀌지 않는다. 적용하지 않은 편집이 있으면 사본이 사라지는 모든 길(닫기 · 편집 취소 · 트레이의 다시 읽기와 종료 · 읽어오기 · 되돌리기 · 언어를 바꾼 다시 시작)에서 먼저 묻는다 (`SettingsWindow.ConfirmDiscard` 하나).
+검증을 통과하기 전에는 아무것도 쓰지 않는다. 창을 열고 닫기만 하면 파일이 한 바이트도 바뀌지 않는다. 적용하지 않은 편집이 있으면 사본이 사라지는 모든 길(닫기 · 편집 취소 · 트레이의 다시 읽기와 종료 · 가져오기 · 되돌리기 · 언어를 바꾼 다시 시작)에서 먼저 묻는다 (`SettingsWindow.ConfirmDiscard` 하나).
 
 ### 3.2 전달 경로 (`Win+Shift+Z`)
 
@@ -226,7 +227,7 @@ MenuPresenter            단축키 · 팝업. 고른 행을 루트 콜백으로 
 6. **범용 CRUD · 폼 프레임워크 · 레이아웃 엔진** — 그 코드만 500줄이 넘고 새 버그의 온상이 된다.
    리사이즈는 **30줄짜리 `BindAnchor(ctrl, "wh")` 헬퍼**로 끝낸다
 7. **DB · ORM · SQLite · JSON** — 사람이 엑셀로 보고 고치는 워크플로를 파괴한다.
-   앱이 읽는 표는 TSV, 사람이 고치는 원본은 `.xlsx` 통합문서(1.3.0~, SPEC §6), 본문은 HTML,
+   앱이 읽는 표는 TSV, 한꺼번에 고칠 때 내보내는 것은 `.xlsx`(SPEC §6.5), 본문은 HTML,
    환경설정은 INI 가 이 규모의 최적 조합이다
 8. **"1 클래스 = 1 파일" 교조주의** — 파일 수를 늘려도 AI에게 수정을 지시할 때 열어야 할
    파일만 늘어난다. 책임 경계가 섞이지 않는 것을 기준으로 나눈다

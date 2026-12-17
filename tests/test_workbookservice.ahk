@@ -332,13 +332,13 @@ CaseBridgeProblemIsPassedThrough() {
 }
 T.Case("★ 경계의 안내를 그대로 전한다", "WS-03", CaseBridgeProblemIsPassedThrough)
 
-CaseMissingWorkbookTellsHowToMakeIt() {
-    got := MakeService(FakeBridge()).ReadCandidate(T.TempDir() . "\없다.xlsx")
+CaseMissingWorkbookNamesTheFile() {
+    path := T.TempDir() . "\없다.xlsx"
+    got := MakeService(FakeBridge()).ReadCandidate(path)
     T.False(got.Ok)
-    T.Contains(got.Problem, "엑셀에서 편집하기"
-        , "통합문서를 어떻게 만드는지 말하지 않습니다")
+    T.Contains(got.Problem, path, "어느 파일이 없는지 말하지 않습니다")
 }
-T.Case("통합문서가 없으면 만드는 법을 말한다", "WS-03", CaseMissingWorkbookTellsHowToMakeIt)
+T.Case("엑셀 파일이 없으면 어느 파일인지 말한다", "WS-03", CaseMissingWorkbookNamesTheFile)
 
 CaseCreateFailurePassesThrough() {
     b := FakeBridge({ CreateError: "디스크가 꽉 찼습니다" })
@@ -349,19 +349,13 @@ CaseCreateFailurePassesThrough() {
 T.Case("못 만들면 원래 오류를 전한다", "WS-03", CaseCreateFailurePassesThrough)
 
 ; ==============================================================================
-; 4. 자리
+; 4. 이름과 설명
 ; ==============================================================================
-
-CaseWorkbookSitsInTheSettingsFolder() {
-    T.Equal(WorkbookService.PathFor("C:\설정"), "C:\설정\AppSetting.xlsx")
-    T.Equal(WorkbookService.PathFor(""), "")
-}
-T.Case("통합문서는 설정 폴더 안에 있다", "WS-04", CaseWorkbookSitsInTheSettingsFolder)
 
 ; ★ 통합문서와 그 안에 앱이 붙이는 이름은 **영어**다 (1.3.1).
 ;   시스템 코드페이지가 1252 인 PC 에서 한글 이름은 도구에 따라 깨진다.
 CaseAppGivenNamesAreEnglish() {
-    names := [WorkbookService.FileName, WorkbookSchema.InfoSheet, WorkbookSchema.HelperSheet]
+    names := [WorkbookSchema.InfoSheet, WorkbookSchema.HelperSheet]
     for one in WorkbookSchema.Lists()
         names.Push(one.Name)
     for one in WorkbookSchema.Dropdowns()
@@ -396,56 +390,12 @@ CaseInfoSheetSaysWhatMatters() {
         T.Contains(side, "NONE", "드롭다운이 제안일 뿐이라는 것을 설명하지 않습니다")
         T.Contains(side, "bodies", "본문 HTML 이 어디 있는지 말하지 않습니다")
         T.Contains(side, "settings.ini", "이 PC 설정이 따로라는 것을 말하지 않습니다")
-        T.Contains(side, "[엑셀에서 읽어오기]", "화면의 버튼 이름 그대로 가리키지 않습니다")
+        T.Contains(side, "[설정 가져오기…]", "화면의 버튼 이름 그대로 가리키지 않습니다")
     }
     ; ★ 경로에 역슬래시가 두 개씩 들어가 있었다 (AHK 는 \ 를 이스케이프하지 않는다)
     T.False(InStr(en . ko, "\\") > 0, "★ 경로에 역슬래시가 두 번씩 적혀 있습니다")
 }
 T.Case("설명 시트가 꼭 필요한 말을 두 말로 담는다", "WS-04", CaseInfoSheetSaysWhatMatters)
-
-; ==============================================================================
-; 5. ★ 1.3.0 의 이름(설정.xlsx)에서 넘어오기
-;
-;    새 이름이 없고 옛 이름만 있으면, 묻지 않고 새로 만들면 원본이 둘이 된다.
-;    이름만 바꿔 계속 쓴다 - 내용은 손대지 않는다.
-; ==============================================================================
-
-CaseLegacyWorkbookIsFound() {
-    dir := T.TempDir()
-    T.Equal(WorkbookService.LegacyPathFor(dir), "", "아무것도 없는데 옛 통합문서가 있다고 합니다")
-    FileAppend("x", dir . "\설정.xlsx")
-    T.Equal(WorkbookService.LegacyPathFor(dir), dir . "\설정.xlsx", "옛 이름의 통합문서를 못 찾습니다")
-    FileAppend("y", dir . "\AppSetting.xlsx")
-    T.Equal(WorkbookService.LegacyPathFor(dir), ""
-        , "★ 새 이름이 있는데도 옛 것을 가리킵니다. 그러면 원본이 어느 쪽인지 흔들립니다")
-}
-T.Case("옛 이름의 통합문서는 새 이름이 없을 때만 찾는다", "WS-05", CaseLegacyWorkbookIsFound)
-
-CaseAdoptLegacyRenamesAndKeepsContent() {
-    dir := T.TempDir()
-    FileAppend("내용 그대로", dir . "\설정.xlsx", "UTF-8")
-    res := WorkbookService.AdoptLegacy(dir)
-    T.True(res.Ok, res.HasProp("Problem") ? res.Problem : "옮기지 못했습니다")
-    T.Equal(res.To, dir . "\AppSetting.xlsx")
-    T.False(FileExist(dir . "\설정.xlsx") != "", "옛 이름이 그대로 남았습니다")
-    T.Equal(FileRead(dir . "\AppSetting.xlsx", "UTF-8"), "내용 그대로", "★ 이름을 바꾸다 내용이 바뀌었습니다")
-
-    again := WorkbookService.AdoptLegacy(dir)
-    T.True(again.Ok, "두 번째는 할 일이 없어야 합니다")
-    T.Equal(again.From, "", "옮길 것이 없는데 무엇을 옮겼다고 합니다")
-}
-T.Case("★ 옛 통합문서는 이름만 바꾸고 내용은 그대로다", "WS-05", CaseAdoptLegacyRenamesAndKeepsContent)
-
-CaseAdoptLegacyNeverOverwrites() {
-    dir := T.TempDir()
-    FileAppend("옛 것", dir . "\설정.xlsx", "UTF-8")
-    FileAppend("새 것", dir . "\AppSetting.xlsx", "UTF-8")
-    res := WorkbookService.AdoptLegacy(dir)
-    T.True(res.Ok, "새 이름이 있으면 할 일이 없을 뿐입니다")
-    T.Equal(FileRead(dir . "\AppSetting.xlsx", "UTF-8"), "새 것", "★★ 새 통합문서를 옛 것으로 덮었습니다")
-    T.Equal(FileRead(dir . "\설정.xlsx", "UTF-8"), "옛 것", "옛 통합문서를 건드렸습니다")
-}
-T.Case("★★ 새 통합문서를 옛 것으로 덮지 않는다", "WS-05", CaseAdoptLegacyNeverOverwrites)
 
 ; ==============================================================================
 ; 받는 사람 칸 넷 (1.5.1) - 옛 통합문서(받는 사람 칸 둘)도 읽는다

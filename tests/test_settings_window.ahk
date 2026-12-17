@@ -56,6 +56,7 @@
 #Include ..\src\app\CandidateCheck.ahk
 #Include ..\src\app\SettingsPublisher.ahk
 #Include ..\src\app\WorkbookService.ahk
+#Include ..\src\app\PackageService.ahk
 #Include ..\src\app\SnapshotRestore.ahk
 #Include ..\src\app\SettingsSnapshots.ahk
 #Include ..\src\app\SettingsChanges.ahk
@@ -68,6 +69,15 @@
 #Include fixtures\CatalogFixture.ahk
 
 T.Init("SettingsWindow")
+
+; ★ 시험은 진짜 파일 고르기 창을 띄우지 않는다. 답을 안 준 시험이 사용자 화면에 창을 띄우고 멈춘 일이 있었다 (8묶음).
+;   PickFile 을 안 주면 창 대신 오류가 난다.
+SettingsWindow.Prototype.DefineProp("_AskFile", { Call: FakeAskFile })
+FakeAskFile(w, save, title, name, filter) {
+    if !IsObject(w._pickFile)
+        throw Error("★ 시험이 파일 고르기 창의 답(PickFile)을 주지 않았습니다")
+    return w._pickFile.Call(save, title, name, filter)
+}
 
 global MgrSrc := A_ScriptDir . "\..\src\ui\SettingsWindow.ahk"
 global SchemaDir := A_ScriptDir . "\..\docs\schema-examples"
@@ -409,7 +419,7 @@ CaseBottomBarHasOnlyEverydayButtons() {
     try {
         bottom := ButtonTexts(h.W, true)
         T.Equal(bottom.Length, 3, "★ 아래 줄 버튼이 셋이 아닙니다: " . bottom.Length)
-        for want in ["엑셀에서 편집하기", "엑셀에서 읽어오기", "검증"]
+        for want in ["설정 내보내기…", "설정 가져오기…", "검증"]
             T.True(HasText(bottom, want), "아래 줄에 [" . want . "] 이 없습니다")
     } finally {
         h.W.Destroy()
@@ -710,7 +720,8 @@ CasePublishKeepsUnsavedSettings() {
         fake := FakeWorkbook(cand)
         w._workbook := fake
         w._confirm := (text, title) => true
-        w._ImportFromExcel()
+        w._pickFile := (*) => XlsxIn(dir)
+        w._ImportSettings()
         T.True(notes.Length > 0, "발행 결과를 알리지 않았습니다")
         T.Contains(notes[notes.Length], "적용했습니다", "발행이 끝나지 않았습니다: " . notes[notes.Length])
         T.Equal(w._setCtrls["CcToBodyTabs"].Value, "6", "★ 발행이 저장하지 않은 설정을 덮었습니다")
@@ -1468,6 +1479,9 @@ T.Case("본문 미리보기는 고른 줄을 따라간다", "MGR-35", CaseBodyPr
 ; 1.5 - 빈 본문 파일 만들기 · 글자만 가져오기 · 빈 본문 경고
 ; ==============================================================================
 
+; 시험이 "고른 엑셀 파일" 로 쓰는 경로
+XlsxIn(dir) => dir . "\AppSetting.xlsx"
+
 ; 통합문서 대신 정해 둔 후보를 돌려주는 가짜 (엑셀 없이 읽어오기 길을 지나 본다)
 class FakeWorkbook {
     __New(parts) {
@@ -1486,6 +1500,7 @@ OpenWindowWith(dir, clip, confirm, notes, publisher := "") {
     repo.Load()
     deps := { Repo: repo, DataDir: dir, Clip: clip, Shell: "", OnApplied: "" }
     deps.Confirm := confirm
+    deps.PickFile := (*) => XlsxIn(dir)
     deps.Notify := (text) => notes.Push(text)
     if IsObject(publisher)
         deps.Publisher := publisher
@@ -1513,7 +1528,7 @@ CaseImportCreatesEmptyBodyFilesOnYes() {
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
 
-    mw._ImportFromExcel()
+    mw._ImportSettings()
 
     T.True(seen.Length >= 2, "빈 파일을 만들지 묻지 않았거나, 이어서 차이 확인을 받지 않았습니다")
     T.Contains(seen[1], "HTML 파일이 없는 본문이 2개 있습니다", "개수를 말하지 않습니다")
@@ -1548,7 +1563,7 @@ CaseImportWritesNothingOnNo() {
     mw._workbook := fake
     tablesBefore := FileRead(dir . "\" . BodyTemplate.TableName, "UTF-8")
 
-    mw._ImportFromExcel()
+    mw._ImportSettings()
 
     T.Equal(seen.Length, 1, "[아니요] 인데 더 물었습니다")
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ [아니요] 인데 파일이 만들어졌습니다")
@@ -1566,7 +1581,7 @@ CaseImportDeclinedAtDiffLeavesNoEmptyFiles() {
     mw := OpenWindowWith(dir, "", (body, title) => (++n = 1), [])
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 차이 확인에서 거절했는데 빈 파일이 남았습니다")
 }
 T.Case("★ 차이 확인에서 거절하면 빈 파일도 만들지 않는다", "MGR-37", CaseImportDeclinedAtDiffLeavesNoEmptyFiles)
@@ -1669,37 +1684,18 @@ CaseStatusLineEmptyBodyWording() {
 }
 T.Case("상태 줄과 파일 칸 문구", "MGR-39", CaseStatusLineEmptyBodyWording)
 
-CaseStatusLineWorkbookApplyState() {
+CaseStatusLinePendingComesFirst() {
     p := WithoutExampleDomain(Fx.StandardParts())
-    ses := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies)
-    ok := ses.Validate()
+    ok := EditSession(p.Levels, p.Menus, p.Groups, p.Bodies).Validate()
     base := SettingsWindow.StatusLine(ok, 0)
-    ; applied · unknown 은 오늘의 글 그대로
-    T.Equal(SettingsWindow.StatusLine(ok, 0, 0, "applied"), base)
-    T.Equal(SettingsWindow.StatusLine(ok, 0, 0, "unknown"), base)
-    ; changed: 윗줄에 안내 + 아랫줄에 지금 검증 요약
-    got := SettingsWindow.StatusLine(ok, 0, 0, "changed")
-    T.Equal(got, "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [엑셀에서 읽어오기] 을 누르세요.`n" . base)
-    T.Contains(SettingsWindow.StatusLine(ok, 0, Lang("en"), "changed"), "[Import from Excel]")
-    T.Contains(SettingsWindow.StatusLine(ok, 0, 0, "pending"), "끝나지 않은")
-    ; 백업으로 되돌린 뒤: 그 사실과 "읽어오면 되돌리기 전 내용" 만 말한다 - 읽어오라고 시키지 않는다
-    rs := SettingsWindow.StatusLine(ok, 0, 0, "restored")
-    T.Contains(rs, "자동 백업으로 되돌렸")
-    T.Contains(rs, "되돌리기 전")
-    T.False(InStr(rs, "[엑셀에서 읽어오기]") > 0, "★ 되돌린 뒤인데 읽어오라고 시킵니다")
-    T.False(InStr(SettingsWindow.StatusLine(ok, 0, Lang("en"), "restored"), "[Import") > 0)
-    ; 본문 HTML 만 되돌린 복원도 있다 (표는 같고 통합문서에 HTML 이 없다) - "읽어오면 되돌리기 전 내용이 들어온다" 고 단정하지 않는다
-    T.False(InStr(rs, "다시 들어옵니다") > 0, "★ 되돌린 뒤 읽어오면 옛 내용이 들어온다고 단정합니다")
-    T.Contains(rs, "있을 수 있", "통합문서에 옛 내용이 '있을 수 있다' 고만 말해야 합니다")
-    T.Contains(rs, "본문 HTML", "본문 HTML 이 통합문서에 없다는 말이 없습니다")
-    enRs := SettingsWindow.StatusLine(ok, 0, Lang("en"), "restored")
-    T.Contains(enRs, "may still hold")
-    T.Contains(enRs, "not in the workbook")
+    got := SettingsWindow.StatusLine(ok, 0, 0, true)
+    T.Contains(got, "끝나지 않은")
+    T.Equal(SubStr(got, -StrLen(base) - 1), "`n" . base, "검증 요약이 아랫줄에 남아야 합니다")
 }
-T.Case("상태 줄: 통합문서에 읽어오지 않은 변경이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLineWorkbookApplyState)
+T.Case("상태 줄: 끝나지 않은 적용이 있으면 윗줄에 말한다", "MGR-40", CaseStatusLinePendingComesFirst)
 
 CaseStatusLabelFitsLongestCombination() {
-    ; 가장 긴 조합: 읽어오지 않은 변경 + 오류 · 경고 + 빈 본문 (100 % 배율)
+    ; 가장 긴 조합: 끝나지 않은 적용 + 오류 · 경고 + 빈 본문 (100 % 배율)
     res := { Errors: [1, 2], Warnings: [1] }
     dir := NewDataDir()
     mw := OpenWindow(dir)
@@ -1708,10 +1704,10 @@ CaseStatusLabelFitsLongestCombination() {
         mw._status.GetPos(&px, &py, &pw, &ph)
         T.True(py >= 650, "상태 줄이 탭(y650) 위로 올라갔습니다: y" . py)
         for code in ["ko", "en", "pl"] {
-            for st in ["changed", "restored", "edited", "pending"] {
-                txt := SettingsWindow.StatusLine(res, 3, Lang(code), st)
+            for pending in [false, true] {
+                txt := SettingsWindow.StatusLine(res, 3, Lang(code), pending)
                 need := MeasureTextHeight(txt, "s9", pw)
-                T.True(need <= ph, code . "/" . st . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
+                T.True(need <= ph, code . "/" . pending . ": 상태 줄 글이 칸(" . ph . "px)에 안 들어갑니다: " . need . "px")
             }
         }
     } finally {
@@ -1719,105 +1715,6 @@ CaseStatusLabelFitsLongestCombination() {
     }
 }
 T.Case("★ 상태 줄 칸에 가장 긴 en · pl 조합이 들어간다", "MGR-40", CaseStatusLabelFitsLongestCombination)
-
-CaseActivateMessageRefreshesStatus() {
-    dir := NewDataDir()
-    wbPath := WorkbookService.PathFor(dir)
-    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
-    DirCreate(SettingsPublisher.StateDirFor(dir))
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("source.kind", "workbook"
-        , "source.sha256", FileHasher.Sha256(wbPath)))
-    mw := OpenWindow(dir)
-    prevHidden := A_DetectHiddenWindows
-    DetectHiddenWindows(true)      ; 창을 띄우지 않고 만들었다 (Show(false))
-    try {
-        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0)
-        FileAppend(" edited in Excel", wbPath, "UTF-8-RAW")
-        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "새로 고치기 전에 바뀌었습니다")
-        ; 비활성(wParam 0)은 무시
-        SendMessage(0x0006, 0, 0, , "ahk_id " . mw._gui.Hwnd)
-        Sleep(150)
-        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "비활성 메시지에 새로 고쳤습니다")
-        ; 활성(WM_ACTIVATE, wParam 1)
-        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
-        deadline := A_TickCount + 3000
-        while (A_TickCount < deadline && !InStr(mw.StatusText, "읽어오지 않은 변경"))
-            Sleep(20)
-        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 창이 다시 활성이 됐는데 상태 줄이 새로 고쳐지지 않았습니다")
-        ; 닫은 뒤에는 수신자가 없다
-        hwnd := mw._gui.Hwnd
-        mw.Destroy()
-        T.Equal(mw._onActivate, "", "수신자를 떼지 않았습니다")
-        T.NoThrow(() => mw._OnActivateMsg(1, 0, 0x0006, hwnd), "닫힌 창에 메시지가 오면 오류가 납니다")
-        Sleep(100)
-    } finally {
-        DetectHiddenWindows(prevHidden)
-        mw.Destroy()
-    }
-}
-T.Case("★ WM_ACTIVATE 로 상태 줄이 새로 고쳐지고, 닫은 뒤에는 수신자가 없다", "MGR-40", CaseActivateMessageRefreshesStatus)
-
-CaseActivateSchedulesSecondCheck() {
-    dir := NewDataDir()
-    wbPath := WorkbookService.PathFor(dir)
-    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
-    DirCreate(SettingsPublisher.StateDirFor(dir))
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), Map("source.kind", "workbook"
-        , "source.sha256", FileHasher.Sha256(wbPath)))
-    mw := OpenWindow(dir)
-    prevHidden := A_DetectHiddenWindows
-    DetectHiddenWindows(true)
-    try {
-        T.False(mw._laterArmed)
-        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
-        T.True(mw._laterArmed, "★ 2 초 뒤 두 번째 확인이 예약되지 않았습니다")
-        ; 첫 확인 뒤(엑셀이 아직 저장 중이었다고 보고) 파일이 바뀐다 - 두 번째 확인이 잡는다
-        Sleep(300)
-        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0)
-        FileAppend(" saved late", wbPath, "UTF-8-RAW")
-        deadline := A_TickCount + 4000
-        while (A_TickCount < deadline && !InStr(mw.StatusText, "읽어오지 않은 변경"))
-            Sleep(50)
-        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 두 번째 확인이 늦은 저장을 잡지 못했습니다")
-        T.False(mw._laterArmed, "두 번째 확인이 끝났는데 예약 표시가 남았습니다")
-        ; 예약만 해 두고 닫으면 타이머가 꺼진다 (닫힌 창에 오류 없음)
-        SendMessage(0x0006, 1, 0, , "ahk_id " . mw._gui.Hwnd)
-        T.True(mw._laterArmed)
-        mw.Destroy()
-        T.False(mw._laterArmed, "★ 닫았는데 타이머 표시가 남았습니다")
-        Sleep(2400)
-        T.Equal(mw._tLater, "", "타이머 개체가 남았습니다")
-    } finally {
-        DetectHiddenWindows(prevHidden)
-        mw.Destroy()
-    }
-}
-T.Case("★ 활성이 되면 2 초 뒤 두 번째 확인을 예약하고, 닫으면 끈다", "MGR-40", CaseActivateSchedulesSecondCheck)
-
-CaseWindowShowsWorkbookChanged() {
-    dir := NewDataDir()
-    wbPath := WorkbookService.PathFor(dir)
-    FileAppend("workbook v1", wbPath, "UTF-8-RAW")
-    DirCreate(SettingsPublisher.StateDirFor(dir))
-    rec := Map()
-    rec["source.kind"] := "workbook"
-    rec["source.sha256"] := FileHasher.Sha256(wbPath)
-    SettingsPublisher()._WriteRecord(SettingsPublisher.AppliedPathFor(dir), rec)
-    mw := OpenWindow(dir)
-    try {
-        T.False(InStr(mw.StatusText, "읽어오지 않은 변경") > 0, "읽어 온 그대로인데 변경이 있다고 합니다: " . mw.StatusText)
-        T.Contains(mw.StatusText, "문제 없습니다")
-        ; 엑셀에서 고쳐 저장하고 창으로 돌아온다
-        FileAppend(" and more bytes", wbPath, "UTF-8-RAW")
-        mw.RefreshStatus()
-        T.Contains(mw.StatusText, "읽어오지 않은 변경", "★ 고친 통합문서를 상태 줄이 알리지 않습니다")
-        T.Contains(mw.StatusText, "문제 없습니다", "검증 요약이 사라졌습니다")
-        T.Contains(mw.StatusText, "엑셀에서 읽어오기")
-    } finally {
-        mw.Destroy()
-    }
-}
-T.Case("★ 창을 열 때와 새로 고칠 때 통합문서의 읽어오지 않은 변경을 상태 줄이 말한다", "MGR-40", CaseWindowShowsWorkbookChanged)
 
 ; ==============================================================================
 ; 리뷰 반영 - 읽어오기가 만든 빈 파일의 뒷정리 · 덮어쓰지 않기 · 폴더 · 새로 고침
@@ -1830,7 +1727,7 @@ ImportWithFakePublish(dir, publishResult, &publishCalls, notes := "", onPublish 
     mw := OpenWindowWith(dir, "", (body, title) => true, IsObject(notes) ? notes : [], publishResult ? "" : pub)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     publishCalls := pub.Calls
     return mw
 }
@@ -1870,7 +1767,7 @@ CaseLaterCreateFailureRemovesEarlierFiles() {
     mw._workbook := fake
     ; 첫 파일은 진짜로 만들고, 둘째는 실패한다 (둘째 자리에 같은 이름의 폴더가 있다)
     DirCreate(dir . "\bodies\sub\eight.html")
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(pub.Calls, 0, "★ 파일을 못 만들었는데 표를 들여놓았습니다")
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 먼저 만든 빈 파일이 남았습니다")
 }
@@ -1885,7 +1782,7 @@ CaseCreateNeverOverwritesAFileThatAppearedMeanwhile() {
     mw := OpenWindowWith(dir, "", confirm, [], FakePublisher(FakeRefused()))   ; 실패해도 이 파일은 우리가 만든 것이 아니다
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Contains(CsvStore.ReadText(nine), "먼저 있던 글", "★ 이미 있는 파일을 덮어썼거나 지웠습니다")
     T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "우리가 만든 파일은 실패 뒤 지워야 합니다")
 }
@@ -1903,7 +1800,7 @@ CaseUnchangedTablesStillCreateApprovedFiles() {
     cand.Warnings := []
     fake := FakeWorkbook(cand)
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(asked.N, 2, "전달 가능 상태 변경을 묻지 않았습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 1, "★ 백업이 없습니다")
     T.True(FileExist(full) != "", "★ 승인한 빈 본문 파일을 만들지 않았습니다")
@@ -1979,7 +1876,7 @@ CaseImportBackupExcludesJustCreatedFiles() {
     mw := OpenWindowWith(dir, "", (body, title) => true, notes)
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.True(FileExist(dir . "\bodies\body9.html") != "", "전제: 빈 파일이 만들어졌습니다")
     sets := AppPaths.SnapshotSets(dir)
     T.True(sets.Length >= 1, "자동 백업이 없습니다")
@@ -2028,7 +1925,7 @@ ImportLateGroup(mw) {
     cand.Warnings := []
     fake := FakeWorkbook(cand)
     mw._workbook := fake
-    mw._ImportFromExcel()
+    mw._ImportSettings()
 }
 
 ; 발행기 대신 정해 둔 결과를 돌려주는 가짜 (읽어오기가 만든 빈 파일의 뒷정리를 시험한다)
@@ -2087,8 +1984,9 @@ OpenWindowRaw(dir, notes, confirm, extra := "") {
     deps := { Repo: repo, DataDir: dir, Clip: "", Shell: "", OnApplied: "" }
     deps.Notify := (text) => notes.Push(text)
     deps.Confirm := confirm
+    deps.PickFile := (*) => XlsxIn(dir)
     if IsObject(extra) {
-        for name in ["Clip", "Shell", "OnApplied", "Settings", "Pick", "Prompt", "AskRename"] {
+        for name in ["PickFile", "Choose", "Workbook", "Clip", "Shell", "OnApplied", "Settings", "Pick", "Prompt", "AskRename"] {
             if extra.HasProp(name)
                 deps.%name% := extra.%name%
         }
@@ -2137,7 +2035,7 @@ CaseImportRefusedCandidatePublishesNothing() {
     fake := FakeWorkbook(cand)
     mw._workbook := fake
     before := TablesText(dir)
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(TablesText(dir), before, "★★ 쓸 수 없는 설정이 디스크에 들어갔습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★ 거절했는데 발행까지 갔습니다 (백업이 생겼습니다)")
     T.False(FileExist(SettingsPublisher.AppliedPathFor(dir)) != "", "★ 거절했는데 발행 기록이 있습니다")
@@ -2161,7 +2059,7 @@ CaseImportCheckThatCrashesPublishesNothing() {
     fake := FakeWorkbook(cand)
     mw._workbook := fake
     before := TablesText(dir)
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(TablesText(dir), before, "★★ 검사가 터졌는데 들여놓았습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★ 검사가 터졌는데 발행까지 갔습니다")
     T.True(notes.Length = 1 && InStr(notes[1], "검사하다 막혔습니다") > 0
@@ -2190,7 +2088,7 @@ CaseImportDiffThatCrashesAsksNothingAndPublishesNothing() {
     mw._workbook := fake
     before := TablesText(dir)
     repo.Boom := true
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(asked.Length, 0, "★★ 차이를 못 냈는데 승인을 받으려 했습니다")
     T.Equal(TablesText(dir), before, "★★ 차이를 못 냈는데 들여놓았습니다")
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0, "★ 차이를 못 냈는데 발행까지 갔습니다")
@@ -2251,7 +2149,8 @@ CaseEveryWritePathIsBlockedWhilePending() {
     asked := []
     opened := []
     mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), true)
-        , { Clip: FakeHtmlClip("<p>새 글</p>"), Shell: FakeShell(opened) })
+        , { Clip: FakeHtmlClip("<p>새 글</p>"), Shell: FakeShell(opened)
+        , Choose: (text, title, labels, def, cancel) => (asked.Push(text), cancel) })
     bod := mw._ses.Bodies[mw._ses.BodyIndexById(mw._SelectedBodyId())]
     full := mw._BodyFullPath(bod.FileName)
     bodyBefore := FileRead(full, "UTF-8")
@@ -2261,9 +2160,9 @@ CaseEveryWritePathIsBlockedWhilePending() {
 
     T.False(mw._SaveBody(full, "<html>손으로 고친 글</html>"), "★★ pending 중에 본문 저장을 허락했습니다")
     mw._ImportBodyFromClipboard()
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     mw._RestoreSnapshot()
-    mw._EditInExcel()
+    mw._ExportSettings()
     T.Equal(notes.Length, 5, "다섯 길이 모두 막힌 이유를 말해야 합니다: " . notes.Length)
     for text in notes
         T.Contains(text, pend, "막은 이유에 하던 일의 기록 자리가 없습니다")
@@ -2275,49 +2174,6 @@ CaseEveryWritePathIsBlockedWhilePending() {
     ; (발행기가 pending 을 보고 시작하지 않는 것은 L2 시험이다 - tests\test_settingschanges.ahk)
 }
 T.Case("★★ 쓰는 길 전부가 끝나지 않은 적용 중에는 아무것도 바꾸지 않는다 (본문 · 클립보드 · 엑셀 · 복원)", "MGR-50", CaseEveryWritePathIsBlockedWhilePending)
-
-; ★ 통합문서를 여는 두 길은 옛 이름(설정.xlsx)부터 챙긴다: 먼저 묻고, [아니요] 면 아무것도 하지 않는다.
-;   (전에는 소스에서 _AdoptLegacyWorkbook 호출이 PathFor 보다 앞에 있는지 보았다.)
-CaseBothWorkbookPathsAskAboutTheOldNameFirst() {
-    for which in ["edit", "import"] {
-        isEdit := (which = "edit")
-        dir := NewDataDir()
-        legacy := dir . "\" . WorkbookService.LegacyFileNames[1]
-        FileAppend("옛 통합문서", legacy, "UTF-8")
-        asked := [], notes := [], opened := []
-        reads := { N: 0 }
-        mw := OpenWindowRaw(dir, notes, (text, title) => (asked.Push(text), false), { Shell: FakeShell(opened) })
-        wb := CountingWorkbook(reads)
-        mw._workbook := wb
-        if isEdit
-            mw._EditInExcel()
-        else
-            mw._ImportFromExcel()
-        T.Equal(asked.Length, 1, which . ": 옛 이름을 먼저 한 번 묻지 않았습니다")
-        T.Contains(asked[1], legacy, which . ": 어느 파일인지 말하지 않습니다")
-        T.Equal(FileExist(WorkbookService.PathFor(dir)), "", "★ " . which . ": [아니요] 인데 이름을 바꾸거나 새로 만들었습니다")
-        T.True(FileExist(legacy) != "", which . ": [아니요] 인데 옛 통합문서가 사라졌습니다")
-        T.Equal(reads.N, 0, "★ " . which . ": 옛 이름을 정하기 전에 통합문서를 읽었습니다")
-        T.Equal(opened.Length, 0, "★ " . which . ": 옛 이름을 정하기 전에 엑셀을 열었습니다")
-    }
-}
-T.Case("★ 통합문서를 여는 두 길이 옛 이름부터 묻고, [아니요] 면 멈춘다", "MGR-50", CaseBothWorkbookPathsAskAboutTheOldNameFirst)
-
-; ★★ 편집하기는 통합문서를 연다. 표 .tsv 를 열면 안 된다 - 엑셀이 .tsv 로 저장하면 이 PC(ANSI 1252)에서
-;   한글이 영구히 ? 가 된다. (전에는 소스에 PathFor · OpenSpreadsheet 가 있는지 보았다.)
-CaseEditOpensTheWorkbookNotATsv() {
-    dir := NewDataDir()
-    wb := WorkbookService.PathFor(dir)
-    FileAppend("x", wb)                 ; 통합문서가 이미 있으면 새로 만들지 않고 연다
-    opened := []
-    notes := []
-    mw := OpenWindowRaw(dir, notes, (text, title) => true, { Shell: FakeShell(opened) })
-    mw._EditInExcel()
-    T.Equal(opened.Length, 1, "★ 엑셀로 여는 호출이 하나가 아닙니다")
-    T.Equal(opened[1], wb, "★★ 통합문서가 아닌 것을 엑셀로 엽니다")
-    T.False(InStr(opened[1], "_current.tsv") > 0, "★★ 표 .tsv 를 엑셀로 엽니다. 저장하면 한글이 ? 가 됩니다")
-}
-T.Case("★★ 편집하기는 통합문서를 연다", "MGR-50", CaseEditOpensTheWorkbookNotATsv)
 
 ; ★★ 묻는 사이에 사정이 바뀌어도 쓰기 직전에 다시 본다 (SettingsChanges.WriteBody).
 ;   (1) 확인 창을 띄운 사이에 끝나지 않은 적용이 생겼다 -> 쓰지 않는다
@@ -2430,7 +2286,7 @@ CaseImportBackupFailureRemovesJustCreatedFiles() {
     fake := FakeWorkbook(CandidateWithNewBodies(mw))
     mw._workbook := fake
     FileDelete(dir . "\" . MenuRow.TableName)       ; 표 한 장이 없으면 온전한 한 벌을 뜰 수 없다
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.False(SettingsPublisher.HasPending(dir), "전제: 백업 단계에서 막히면 pending 이 없어야 합니다")
     T.Equal(FileExist(dir . "\bodies\body9.html"), "", "★ 발행이 거절됐는데 빈 본문 파일이 남았습니다")
     T.Equal(FileExist(dir . "\bodies\sub\eight.html"), "", "★ 발행이 거절됐는데 빈 본문 파일이 남았습니다")
@@ -2477,7 +2333,7 @@ CaseLangDefaultIsKorean() {
             T.Equal(TabTextAt(mw, 3), "  이메일 본문  ")
             T.Equal(TabTextAt(mw, 4), "  일반  ")
             all := ButtonTexts(mw)
-            for want in ["엑셀에서 편집하기", "엑셀에서 읽어오기", "검증", "미리 보기 (브라우저)", "HTML 직접 수정"
+            for want in ["설정 내보내기…", "설정 가져오기…", "검증", "미리 보기 (브라우저)", "HTML 직접 수정"
                 , Chr(0x2605) . " 클립보드에서 본문 가져오기", "설정 폴더 열기", "기본값으로"
                 , "자동 백업 폴더 열기", "이전 메뉴 구성, 수신자 그룹, 이메일 본문으로 되돌리기"]
                 T.True(HasText(all, want), "★ 한국어 버튼이 바뀌었습니다: " . want)
@@ -2503,7 +2359,7 @@ CaseLangPolishWindow() {
         T.Equal(TabTextAt(mw, 3), "  Treści e-maili  ")
         T.Equal(TabTextAt(mw, 4), "  Ogólne  ")
         all := ButtonTexts(mw)
-        for want in ["Edytuj w Excelu", "Importuj z Excela", "Sprawdź", "Edytuj HTML"
+        for want in ["Eksport ustawień…", "Import ustawień…", "Sprawdź", "Edytuj HTML"
             , "★ Importuj treść ze schowka", "Otwórz folder ustawień", "Przywróć domyślne", "Otwórz folder kopii"
             , "Przywróć wcześniejszy układ menu, grupy odbiorców i treści e-maili"]
             T.True(HasText(all, want), "★ 폴란드어 버튼이 아닙니다: " . want)
@@ -2532,7 +2388,7 @@ CaseLangEnglishWindow() {
         T.Equal(TabTextAt(mw, 1), "  Menu layout  ")
         T.Equal(TabTextAt(mw, 4), "  General  ")
         all := ButtonTexts(mw)
-        for want in ["Edit in Excel", "Import from Excel", "Validate", "Edit HTML", "Reset to defaults"]
+        for want in ["Export settings…", "Import settings…", "Validate", "Edit HTML", "Reset to defaults"]
             T.True(HasText(all, want), "★ 영어 버튼이 아닙니다: " . want)
         T.Equal(mw.SaveButtonText, "Save settings")
         T.Equal(mw.StatusText, "No problems.")
@@ -2643,7 +2499,7 @@ CaseHintsNameTheRealButtons() {
     for code in ["ko", "en", "pl"] {
         tr := Lang(code)
         T.Contains(tr.Tr("settings.menuHint", tr.Tr("settings.btnMenuApply")), "[" . tr.Tr("settings.btnMenuApply") . "]", code . ": [적용] 이름이 안내문에 없습니다")
-        T.Contains(tr.Tr("settings.grpNeedsCount", 2, tr.Tr("settings.btnEditExcel")), "[" . tr.Tr("settings.btnEditExcel") . "]")
+        T.Contains(tr.Tr("settings.grpNeedsCount", 2, tr.Tr("settings.btnImport")), "[" . tr.Tr("settings.btnImport") . "]")
         T.Contains(tr.Tr("settings.saveHint", tr.Tr("settings.btnSaveSettings")), "[" . tr.Tr("settings.btnSaveSettings") . "]")
         T.Contains(tr.Tr("settings.fileNotFound", "p", tr.Tr("settings.btnImportClip")), "[" . tr.Tr("settings.btnImportClip") . "]")
         ; 쓰임 머리글을 따옴표로 가리킨다
@@ -2882,8 +2738,8 @@ CaseYesNoUsesTranslatedButtons() {
     ; 질문 안내문에 적은 단추 이름 = 창의 단추 글자 (영어 · 폴란드어)
     T.Contains(Lang("pl").Tr("settings.snapFailed", "x"), "[" . Lang("pl").Tr("settings.btnYes") . "]")
     T.Contains(Lang("pl").Tr("settings.snapFailed", "x"), "[" . Lang("pl").Tr("settings.btnNo") . "]")
-    T.Contains(Lang("en").Tr("settings.legacyAsk", "a", "b"), "[" . Lang("en").Tr("settings.btnYes") . "]")
-    T.Contains(Lang("ko").Tr("settings.legacyAsk", "a", "b"), "[" . Lang("ko").Tr("settings.btnYes") . "]")
+    T.Contains(Lang("en").Tr("settings.missingAsk", "a", "b"), "[" . Lang("en").Tr("settings.btnYes") . "]")
+    T.Contains(Lang("ko").Tr("settings.missingAsk", "a", "b"), "[" . Lang("ko").Tr("settings.btnYes") . "]")
     ; 질문 단추는 100px 안
     for c in ["ko", "en", "pl"] {
         for key in ["settings.btnYes", "settings.btnNo", "settings.btnCancel"]
@@ -3197,7 +3053,7 @@ CaseClosingWhileReadingCancelsTheImport() {
     cand.Warnings := []
     fake := FakeWorkbook(cand)
     mw._workbook := { base: fake, ReadCandidate: ReadThenClose.Bind(fake, mw) }
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(asked.Length, 0, "★ 닫으려 했는데 승인을 묻습니다")
     T.False(mw.IsOpen)
     T.Equal(TablesText(dir), before)
@@ -3399,7 +3255,7 @@ CaseSameWorkbookRetriesTheStart() {
     cand := mw._repo.Parts()
     cand.Warnings := []
     mw._workbook := FakeWorkbook(cand)
-    mw._ImportFromExcel()
+    mw._ImportSettings()
     T.Equal(asked.Length, 1, "★ 바꿀 것이 없다고 끝냈습니다")
     T.Contains(asked[1], "다시 시작해", "왜 같은 설정을 다시 적용하는지 말하지 않습니다")
     T.Equal(applied.N, 1, "★ 전달 기능을 다시 시작하지 않았습니다")
@@ -3421,7 +3277,7 @@ CaseClosingAroundTheMissingBodyQuestion() {
         cand.Warnings := []
         fake := FakeWorkbook(cand)
         mw._workbook := (how = "read") ? { base: fake, ReadCandidate: ReadThenClose.Bind(fake, mw) } : fake
-        mw._ImportFromExcel()
+        mw._ImportSettings()
         T.Equal(box.Asked.Length, (how = "read") ? 0 : 1, "★ 닫으려 했는데 또 묻습니다 (" . how . ")")
         T.Equal(notes.Length, 0, "그만둔 일에 안내를 띄웁니다 (" . how . ")")
         T.False(mw.IsOpen, "닫으려 한 창이 남았습니다 (" . how . ")")
@@ -3510,12 +3366,12 @@ CaseImportTextTellsAboutTheFiles() {
         else if (how = "ahead")
             mw._repo.WriteParts(cand, dir)
         if (how != "same") {
-            mw._ImportFromExcel()
+            mw._ImportSettings()
             T.Equal(asked.Length, 0, "다시 읽기 전에 승인을 물었습니다 (" . how . ")")
             T.Contains(notes[notes.Length], Trim(Lang("ko").Tr("data.changedFile", "")))
             mw._repo.Reload()
         }
-        mw._ImportFromExcel()
+        mw._ImportSettings()
         T.Equal(asked.Length, 1, how . ": " . (notes.Length ? notes[notes.Length] : ""))
         T.Equal(InStr(asked[1], "서로 다릅니다") > 0, how = "hand", "★ 덮이는 파일 이야기가 틀립니다 (" . how . ")")
         T.Equal(InStr(asked[1], "이미 이 내용이") > 0, how = "ahead", "★ 이미 있는 파일 이야기가 틀립니다 (" . how . ")")
@@ -4196,14 +4052,95 @@ CaseChangedWorkbookRequiresFreshApproval() {
     asked := { Count: 0 }
     notes := []
     confirm := (text, title) => (++asked.Count = 1
-        ? (CsvStore.WriteTextAtomic(WorkbookService.PathFor(dir), "changed"), true) : false)
+        ? (CsvStore.WriteTextAtomic(XlsxIn(dir), "changed"), true) : false)
     mw := OpenWindowRaw(dir, notes, confirm)
     ImportLateGroup(mw)
     T.Equal(asked.Count, 2)
     T.Equal(TablesText(dir), before)
     T.Equal(AppPaths.SnapshotSets(dir).Length, 0)
-    T.Contains(notes[1], "엑셀 파일이 바뀌어")
+    T.Contains(notes[1], "그 사이 바뀌어")
 }
 T.Case("엑셀이 바뀌면 새 확인을 받고 취소하면 저장하지 않는다", "MGR-51", CaseChangedWorkbookRequiresFreshApproval)
+
+; ==============================================================================
+; 설정 내보내기 · 가져오기 (1.6)
+; ==============================================================================
+
+; which: 누른 단추 번호,  picked: 고른 파일 경로
+ExportDesk(dir, which, picked, answer := true) {
+    d := { Notes: [], Asked: [], Opened: [], Files: [], Choice: "" }
+    d.W := OpenWindowRaw(dir, d.Notes, (text, title) => (d.Asked.Push(text), answer), { Shell: FakeShell(d.Opened)
+        , Choose: (text, title, labels, def, cancel) => (d.Choice := text, which)
+        , PickFile: (save, title, name, filter) => (d.Files.Push({ Save: save, Name: name, Filter: filter }), picked) })
+    return d
+}
+
+CaseExportShare() {
+    dir := NewDataDir(), out := T.TempDir()
+    d := ExportDesk(dir, 1, out . "\my set")          ; 확장자를 적지 않았다
+    d.W._ExportSettings()
+    T.Equal(d.Files.Length, 1), T.True(d.Files[1].Save)
+    T.True(RegExMatch(d.Files[1].Name, "^OutlookTemplate-\d{8}\.otset$") > 0, d.Files[1].Name)
+    T.Contains(d.Files[1].Filter, "(*.otset)")
+    T.True(FileExist(out . "\my set.otset") != "", "★ 공유 파일이 없습니다: " . (d.Notes.Length ? d.Notes[1] : ""))
+    T.Contains(d.Notes[1], out . "\my set.otset"), T.Contains(d.Notes[1], "메일 주소", "★ 주소가 들어 있다는 말이 없습니다")
+    T.Equal(d.Opened.Length, 0)
+    T.False(InStr(d.Choice, "적용하지 않은") > 0)
+    ; 이름에 확장자를 붙였더니 있는 파일이다 - 묻고, 아니라면 그대로 둔다
+    CsvStore.WriteBytesAtomic(out . "\my set.otset", Buffer(3, 65))
+    d := ExportDesk(dir, 1, out . "\my set", false)
+    d.W._ExportSettings()
+    T.Equal(d.Asked.Length, 1, "★ 묻지 않고 덮어씁니다"), T.Equal(FileGetSize(out . "\my set.otset"), 3)
+    ; 취소 두 가지
+    for which, picked in Map(3, out . "\no.otset", 1, "") {
+        d := ExportDesk(dir, which, picked)
+        d.W._ExportSettings()
+        T.Equal(d.Notes.Length, 0), T.Equal(FileExist(out . "\no.otset"), "")
+    }
+}
+T.Case("★ 내보내기: 공유 파일을 만들고, 확장자 · 덮어쓰기 · 취소를 지킨다", "SHR-06", CaseExportShare)
+
+CaseExportExcelOpensThatFile() {
+    dir := NewDataDir(), out := T.TempDir(), path := out . "\edit.xlsx"
+    d := ExportDesk(dir, 2, path)
+    d.W._workbook := { Create: (this_, parts, p, ul) => (CsvStore.WriteTextAtomic(p, "book"), { Ok: true, Path: p }) }
+    d.W._draft.SetCell(d.W.Table.Seq, 1, "level2", "적용 안 함")
+    d.W._ExportSettings()
+    T.Contains(d.Choice, "적용하지 않은 편집은", "★ 빠지는 편집이 있다고 말하지 않습니다")
+    T.Contains(d.Files[1].Filter, "(*.xlsx)")
+    T.Equal(d.Opened.Length, 1), T.Equal(d.Opened[1], path, "★★ 만든 엑셀 파일이 아닌 것을 엽니다")
+}
+T.Case("★ 내보내기: 엑셀 파일은 만들어 열고, 적용 안 한 편집이 빠진다고 말한다", "SHR-06", CaseExportExcelOpensThatFile)
+
+CaseImportTellsWhatToWatch() {
+    from := NewDataDir(), repo := Repository(from)
+    repo.Load()
+    parts := repo.Parts()
+    parts.Menus.Push(RowMapper.Hydrate(MenuRow, Map("seq", "1", "level1", "Tools", "level2", "Run", "action", "runcommand", "target", "calc.exe"), "m"))
+    parts.Menus.Push(RowMapper.Hydrate(MenuRow, Map("seq", "1", "level1", "Tools", "level2", "Site", "action", "openurl", "target", "https://x.corp.internal/"), "m"))
+    repo.WriteParts(parts, from)
+    CsvStore.WriteTextAtomic(from . "\bodies\" . parts.Bodies[1].FileName, "<p>새 글</p>")
+    path := T.TempDir() . "\s.otset"
+    repo.Load()
+    T.True(SettingsChanges({ Repo: repo, DataDir: from }).Export(path).Ok)
+    for code in ["ko", "en", "pl"] {
+        dir := NewDataDir(), before := TablesText(dir)
+        d := ExportDesk(dir, 0, path, false)
+        d.W._lang := Lang(code)
+        d.W._ImportSettings()
+        T.Equal(d.Asked.Length, 1, d.Notes.Length ? d.Notes[1] : "")
+        for want in [path, "calc.exe", "https://x.corp.internal/", "bodies\" . parts.Bodies[1].FileName]
+            T.Contains(d.Asked[1], want, "★ " . code . ": 확인 창이 말하지 않습니다")
+        T.Equal(TablesText(dir), before, "★ [아니오] 인데 바뀌었습니다")
+    }
+    d := ExportDesk(dir, 0, path)
+    d.W._ImportSettings()
+    T.Contains(d.Notes[d.Notes.Length], "적용했습니다")
+    T.NotEqual(TablesText(dir), before)
+    d.W._ImportSettings()
+    T.Contains(d.Notes[d.Notes.Length], "지금 설정과 같습니다")
+    T.Contains(d.Notes[d.Notes.Length], "calc.exe", "★ 명령을 꺼서 들였기 때문에 같다는 말이 없습니다")
+}
+T.Case("★★ 가져오기: 실행 명령 · 새 주소 · 바뀌는 본문을 먼저 보이고 승인해야 바꾼다", "SHR-07", CaseImportTellsWhatToWatch)
 
 ExitApp T.Summary()

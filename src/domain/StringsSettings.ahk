@@ -66,14 +66,14 @@ class StringsSettings {
             , "  Ogólne  "],
 
         ; --- 아래 줄 버튼 ---
-        ["settings.btnEditExcel"
-            , "엑셀에서 편집하기"
-            , "Edit in Excel"
-            , "Edytuj w Excelu"],
-        ["settings.btnImportExcel"
-            , "엑셀에서 읽어오기"
-            , "Import from Excel"
-            , "Importuj z Excela"],
+        ["settings.btnExport"
+            , "설정 내보내기…"
+            , "Export settings…"
+            , "Eksport ustawień…"],
+        ["settings.btnImport"
+            , "설정 가져오기…"
+            , "Import settings…"
+            , "Import ustawień…"],
         ["settings.btnValidate"
             , "검증"
             , "Validate"
@@ -346,15 +346,7 @@ class StringsSettings {
             , "경고 {1}개 — 주소가 필요한 그룹이 {2}개 있어 그 그룹을 쓰는 메뉴는 전달되지 않습니다. [{3}] 으로 확인해 보세요.{4}"
             , "Warnings: {1} — groups that need addresses: {2}. Menus that use them will not forward. Click [{3}] to check.{4}"
             , "Ostrzeżenia: {1} — grupy wymagające adresów: {2}. Menu, które ich używają, nie przekażą wiadomości. Kliknij [{3}], aby sprawdzić.{4}"],
-        ["settings.statusWbChanged"
-            , "통합문서에 아직 읽어오지 않은 변경이 있습니다 - 엑셀에서 저장 · 닫고 [{1}] 을 누르세요."
-            , "The workbook has changes that are not imported yet - save and close it in Excel, then click [{1}]."
-            , "Skoroszyt ma zmiany, które nie zostały jeszcze zaimportowane - zapisz i zamknij go w Excelu, a potem kliknij [{1}]."],
-        ["settings.statusWbRestored"
-            , "설정을 자동 백업으로 되돌렸습니다. 통합문서에는 되돌리기 전 내용이 남아 있을 수 있으니 읽어오기 전에 확인하세요 (본문 HTML 파일은 통합문서에 없습니다)."
-            , "Settings were restored from a backup. The workbook may still hold the content from before the restore - check it before importing (body HTML files are not in the workbook)."
-            , "Ustawienia przywrócono z kopii zapasowej. Skoroszyt może nadal zawierać treść sprzed przywrócenia - sprawdź go przed importem (pliki HTML treści nie są w skoroszycie)."],
-        ["settings.statusWbPending"
+        ["settings.statusPendingApply"
             , "끝나지 않은 설정 적용이 남아 있습니다 - 앱을 다시 켜면 이어서 마무리합니다."
             , "An earlier settings change was not finished - it will be completed when the app restarts."
             , "Poprzednia zmiana ustawień nie została dokończona - zostanie dokończona po ponownym uruchomieniu aplikacji."],
@@ -377,15 +369,15 @@ class StringsSettings {
             , "The HTML file does not exist yet:`n{1}`n`nYou can create it with [{2}]."
             , "Plik HTML jeszcze nie istnieje:`n{1}`n`nMożna go utworzyć przyciskiem [{2}]."],
         ["settings.pendingBlocked"
-            , "앞서 하던 설정 적용이 **끝나지 않았습니다.**`n`n그래서 {1}을(를) 하지 않았습니다. 지금 고치시면, 끝내지 못한 그 작업이 나중에 마무리되면서 방금 고치신 것을 덮어쓸 수 있습니다.`n`n앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다. 마무리하지 못하면 어떻게 하면 되는지 알려 드립니다.`n`n    {2}"
-            , "The earlier settings update has **not finished.**`n`nSo this was not done: {1}. If you make changes now, the unfinished job may finish later and overwrite what you just changed.`n`nPlease restart the app. It will finish that job on startup. If it cannot, it will tell you what to do.`n`n    {2}"
-            , "Wcześniejsze stosowanie ustawień **nie zostało zakończone.**`n`nDlatego nie wykonano czynności: {1}. Jeśli zmienisz coś teraz, niedokończone zadanie może się później zakończyć i nadpisać to, co właśnie zmieniono.`n`nUruchom aplikację ponownie. Przy starcie dokończy to zadanie. Jeśli się nie uda, podpowie, co zrobić.`n`n    {2}"],
-        ["settings.argOpenWorkbook"
-            , "통합문서 열기"
-            , "Open workbook"
-            , "Otwórz skoroszyt"],
+            , "앞서 하던 설정 적용이 끝나지 않았습니다.`n`n그래서 {1}을(를) 하지 않았습니다. 지금 고치시면, 끝내지 못한 그 작업이 나중에 마무리되면서 방금 고치신 것을 덮어쓸 수 있습니다.`n`n앱을 다시 켜 주세요. 켜질 때 그 작업을 이어서 마무리합니다. 마무리하지 못하면 어떻게 하면 되는지 알려 드립니다.`n`n    {2}"
+            , "The earlier settings update has not finished.`n`nSo this was not done: {1}. If you make changes now, the unfinished job may finish later and overwrite what you just changed.`n`nPlease restart the app. It will finish that job on startup. If it cannot, it will tell you what to do.`n`n    {2}"
+            , "Wcześniejsze stosowanie ustawień nie zostało zakończone.`n`nDlatego nie wykonano czynności: {1}. Jeśli zmienisz coś teraz, niedokończone zadanie może się później zakończyć i nadpisać to, co właśnie zmieniono.`n`nUruchom aplikację ponownie. Przy starcie dokończy to zadanie. Jeśli się nie uda, podpowie, co zrobić.`n`n    {2}"],
+        ["settings.argExport"
+            , "내보내기"
+            , "Export"
+            , "Eksport"],
         ["settings.argRead"
-            , "읽어오기"
+            , "가져오기"
             , "Import"
             , "Import"],
         ["settings.argRestore"
@@ -435,9 +427,9 @@ class StringsSettings {
             , "The body is empty. If you save it as is, there will be nothing to paste.`n`nSave anyway?"
             , "Treść jest pusta. Jeśli zapiszesz ją w tej postaci, nie będzie czego wkleić.`n`nZapisać mimo to?"],
         ["settings.snapFailed"
-            , "직전 본문을 남겨 두지 못했습니다.`n`n  {1}`n`n지금 저장하면 **옛 본문으로 되돌릴 자리가 없습니다.**`n`n[예]  그래도 저장합니다`n[아니요]  저장하지 않습니다 (고친 글은 창에 그대로 있습니다)"
-            , "The previous body could not be kept.`n`n  {1}`n`nIf you save now, **there is no way back to the old body.**`n`n[Yes]  Save anyway`n[No]  Do not save (your edits stay in the window)"
-            , "Nie udało się zachować poprzedniej treści.`n`n  {1}`n`nJeśli zapiszesz teraz, **nie będzie jak wrócić do starej treści.**`n`n[Tak]  Zapisz mimo to`n[Nie]  Nie zapisuj (Twoje zmiany pozostają w oknie)"],
+            , "직전 본문을 남겨 두지 못했습니다.`n`n  {1}`n`n지금 저장하면 옛 본문으로 되돌릴 자리가 없습니다.`n`n[예]  그래도 저장합니다`n[아니요]  저장하지 않습니다 (고친 글은 창에 그대로 있습니다)"
+            , "The previous body could not be kept.`n`n  {1}`n`nIf you save now, there is no way back to the old body.`n`n[Yes]  Save anyway`n[No]  Do not save (your edits stay in the window)"
+            , "Nie udało się zachować poprzedniej treści.`n`n  {1}`n`nJeśli zapiszesz teraz, nie będzie jak wrócić do starej treści.`n`n[Tak]  Zapisz mimo to`n[Nie]  Nie zapisuj (Twoje zmiany pozostają w oknie)"],
         ["settings.writeFailed"
             , "파일을 쓰지 못했습니다.`n`n{1}"
             , "The file could not be written.`n`n{1}"
@@ -657,47 +649,107 @@ class StringsSettings {
     ]
 
     static Part5 := [
-        ; --- 통합문서 ---
-        ["settings.excelCreate"
-            , "통합문서가 아직 없습니다. 지금 설정으로 만들까요?`n`n    {1}`n`n만든 뒤로는 **이 통합문서가 설정의 원본**입니다. 고치고 저장하신 뒤 [{2}] 를 누르시면 반영됩니다."
-            , "The workbook does not exist yet. Create it from the current settings?`n`n    {1}`n`nFrom then on, **this workbook is the source of the settings**. After you edit and save it, click [{2}] to apply the changes."
-            , "Skoroszyt jeszcze nie istnieje. Utworzyć go na podstawie bieżących ustawień?`n`n    {1}`n`nOd tej chwili **ten skoroszyt jest źródłem ustawień**. Po edycji i zapisaniu kliknij [{2}], aby zastosować zmiany."],
-        ["settings.excelOpening"
-            , "통합문서를 엽니다.`n`n    {1}`n`n고치신 뒤 **엑셀에서 저장하고 닫은 다음** [{2}] 를 눌러 주세요. 저장하지 않은 수정은 파일에 들어 있지 않아 빠집니다."
-            , "Opening the workbook.`n`n    {1}`n`nAfter editing, **save and close it in Excel**, then click [{2}]. Edits that were not saved are not in the file and will be lost."
-            , "Otwieranie skoroszytu.`n`n    {1}`n`nPo edycji **zapisz i zamknij go w Excelu**, a następnie kliknij [{2}]. Niezapisane zmiany nie trafią do pliku i zostaną utracone."],
-        ["settings.legacyAsk"
-            , "앞선 판의 이름으로 된 통합문서가 있습니다.`n`n    {1}`n`n이 판부터 통합문서 이름은 {2} 입니다. 이름만 바꿔서 계속 쓸까요? 내용은 그대로입니다.`n`n[예]  이름을 바꾸고 계속합니다`n[아니요]  아무것도 하지 않습니다"
-            , "A workbook with the name from an earlier version exists.`n`n    {1}`n`nFrom this version on, the workbook name is {2}. Rename it and keep using it? The contents stay the same.`n`n[Yes]  Rename it and continue`n[No]  Do nothing"
-            , "Istnieje skoroszyt o nazwie z wcześniejszej wersji.`n`n    {1}`n`nOd tej wersji nazwa skoroszytu to {2}. Zmienić nazwę i dalej go używać? Zawartość pozostaje bez zmian.`n`n[Tak]  Zmień nazwę i kontynuuj`n[Nie]  Nie rób nic"],
+        ; --- 내보내기 · 가져오기 ---
+        ["settings.exportAsk"
+            , "어디에 쓰실 파일인가요?`n`n[{1}]  메뉴 · 그룹 주소 · 본문을 한 파일(.otset)에 담습니다. 받은 사람은 앱에서 [{3}] 로 그대로 씁니다.`n`n[{2}]  표 네 장을 엑셀 파일(.xlsx)로 만듭니다. 한꺼번에 많이 고칠 때 쓰세요. 본문 글은 들어가지 않습니다."
+            , "What is the file for?`n`n[{1}]  Puts the menus, group addresses and bodies into one file (.otset). The other person loads it with [{3}] in the app.`n`n[{2}]  Writes the four tables to an Excel file (.xlsx). Use it to change many rows at once. The text of the bodies is not included."
+            , "Do czego ma służyć plik?`n`n[{1}]  Zapisuje menu, adresy grup i treści w jednym pliku (.otset). Druga osoba wczyta go w aplikacji przyciskiem [{3}].`n`n[{2}]  Zapisuje cztery tabele w pliku Excela (.xlsx). Przydatne, gdy trzeba zmienić wiele wierszy naraz. Tekst treści nie jest dołączany."],
+        ["settings.exportUnapplied"
+            , "`n`n★ 아직 적용하지 않은 편집은 빠집니다. 넣으려면 먼저 [{1}] 을 누르세요."
+            , "`n`n★ Edits that are not applied yet are left out. To include them, click [{1}] first."
+            , "`n`n★ Niezastosowane jeszcze zmiany zostaną pominięte. Aby je dołączyć, najpierw kliknij [{1}]."],
+        ["settings.btnExportShare"
+            , "다른 사람에게 공유"
+            , "Share with someone"
+            , "Udostępnij komuś"],
+        ["settings.btnExportExcel"
+            , "엑셀에서 고치기"
+            , "Edit in Excel"
+            , "Edytuj w Excelu"],
+        ["settings.fileTypeShare"
+            , "공유 파일"
+            , "Share file"
+            , "Plik udostępniania"],
+        ["settings.fileTypeExcel"
+            , "엑셀 파일"
+            , "Excel file"
+            , "Plik Excela"],
+        ["settings.fileTypeAny"
+            , "설정 파일"
+            , "Settings file"
+            , "Plik ustawień"],
+        ["settings.exportOverwrite"
+            , "이미 있는 파일입니다. 덮어쓸까요?`n`n    {1}"
+            , "This file already exists. Overwrite it?`n`n    {1}"
+            , "Ten plik już istnieje. Zastąpić go?`n`n    {1}"],
+        ["settings.exportDoneShare"
+            , "공유 파일을 만들었습니다.`n`n    {1}`n`n이 파일을 전해 주세요. 받은 사람은 앱의 설정 창에서 [{2}] 를 눌러 고르면 됩니다.`n`n★ 그룹의 메일 주소와 본문 글이 들어 있습니다. 봐도 되는 사람에게만 주세요."
+            , "The share file was created.`n`n    {1}`n`nGive this file to the other person. They choose it with [{2}] in the settings window of the app.`n`n★ It contains the e-mail addresses of the groups and the text of the bodies. Give it only to people who may see them."
+            , "Utworzono plik udostępniania.`n`n    {1}`n`nPrzekaż ten plik drugiej osobie. Wybierze go przyciskiem [{2}] w oknie ustawień aplikacji.`n`n★ Zawiera adresy e-mail grup i tekst treści. Przekazuj go tylko osobom, które mogą je zobaczyć."],
+        ["settings.exportDoneExcel"
+            , "엑셀 파일을 만들었습니다. 이제 엽니다.`n`n    {1}`n`n고친 뒤 엑셀에서 저장하고 닫은 다음 [{2}] 를 눌러 이 파일을 고르세요. 그 전에는 설정이 바뀌지 않습니다."
+            , "The Excel file was created and will open now.`n`n    {1}`n`nAfter editing, save and close it in Excel, then click [{2}] and choose this file. Until then the settings do not change."
+            , "Utworzono plik Excela, zaraz się otworzy.`n`n    {1}`n`nPo edycji zapisz i zamknij go w Excelu, a potem kliknij [{2}] i wybierz ten plik. Do tego czasu ustawienia się nie zmienią."],
+        ["settings.exportInside"
+            , "앱이 본문과 자동 백업을 두는 폴더입니다. 바탕 화면이나 문서 폴더처럼 다른 자리에 저장해 주세요."
+            , "The app keeps the email bodies and automatic backups in this folder. Save somewhere else, such as the desktop or Documents."
+            , "W tym folderze aplikacja trzyma treści e-maili i kopie automatyczne. Zapisz gdzie indziej, np. na pulpicie lub w Dokumentach."],
+        ["settings.exportRefused"
+            , "지금 설정에 고칠 곳이 있어 공유 파일을 만들지 않았습니다. 받은 사람도 쓸 수 없는 파일이 됩니다.`n`n{1}"
+            , "The current settings have a problem, so no share file was created. The other person could not use it either.`n`n{1}"
+            , "Bieżące ustawienia zawierają błąd, więc nie utworzono pliku udostępniania. Druga osoba też nie mogłaby go użyć.`n`n{1}"],
+        ["settings.importUnknownType"
+            , "이 앱의 설정 파일이 아닙니다. 공유 파일(.otset)이나 엑셀 파일(.xlsx)을 고르세요."
+            , "This is not a settings file of this app. Choose a share file (.otset) or an Excel file (.xlsx)."
+            , "To nie jest plik ustawień tej aplikacji. Wybierz plik udostępniania (.otset) lub plik Excela (.xlsx)."],
+        ["settings.importCommands"
+            , "★ 프로그램을 실행하는 줄 {1}개는 꺼서 들여놓습니다. 믿을 수 있는 것만 메뉴 탭에서 켜세요.`n{2}`n"
+            , "★ Rows that run a program: {1}. They are imported turned off. Turn on only the ones you trust, on the Menus tab.`n{2}`n"
+            , "★ Wiersze uruchamiające program: {1}. Zostaną zaimportowane jako wyłączone. Włącz na karcie Menu tylko te, którym ufasz.`n{2}`n"],
+        ["settings.importLinks"
+            , "★ 새로 여는 웹 주소 {1}개입니다. 아는 주소인지 보세요.`n{2}`n"
+            , "★ New web addresses: {1}. Check that you know them.`n{2}`n"
+            , "★ Nowe adresy internetowe: {1}. Sprawdź, czy je znasz.`n{2}`n"],
+        ["settings.importNewBodies"
+            , "새로 생기는 본문 파일: {1}`n"
+            , "New body files: {1}`n"
+            , "Nowe pliki treści: {1}`n"],
+        ["settings.importChangedBodies"
+            , "글이 바뀌는 본문 파일: {1}`n"
+            , "Body files whose text changes: {1}`n"
+            , "Pliki treści ze zmienionym tekstem: {1}`n"],
+        ["settings.bodyFolderIsFile"
+            , "본문 파일을 넣을 폴더 자리에 파일이 있습니다:`n{1}"
+            , "A file is where the folder for the body file should be:`n{1}"
+            , "W miejscu folderu na plik treści znajduje się plik:`n{1}"],
         ["settings.missingAsk"
-            , "HTML 파일이 없는 본문이 {1}개 있습니다: {2}. 빈 본문 파일을 만들고 계속할까요?`n`n[예]  빈 파일을 만들고 읽어오기를 이어갑니다 (만든 뒤 본문 탭에서 채우세요)`n[아니요]  아무것도 하지 않습니다"
+            , "HTML 파일이 없는 본문이 {1}개 있습니다: {2}. 빈 본문 파일을 만들고 계속할까요?`n`n[예]  빈 파일을 만들고 가져오기를 이어갑니다 (만든 뒤 본문 탭에서 채우세요)`n[아니요]  아무것도 하지 않습니다"
             , "Bodies without an HTML file: {1} ({2}). Create empty body files and continue?`n`n[Yes]  Create empty files and continue importing (fill them in on the Email bodies tab afterwards)`n[No]  Do nothing"
             , "Treści bez pliku HTML: {1} ({2}). Utworzyć puste pliki treści i kontynuować?`n`n[Tak]  Utwórz puste pliki i kontynuuj import (uzupełnij je potem na karcie Treści e-maili)`n[Nie]  Nie rób nic"],
         ["settings.checkCrashed"
-            , "통합문서의 설정을 검사하다 막혔습니다. 들여놓지 않았습니다. 설정은 그대로입니다.`n`n{1}"
-            , "Checking the workbook settings failed. Nothing was imported. The settings are unchanged.`n`n{1}"
-            , "Sprawdzanie ustawień skoroszytu nie powiodło się. Nic nie zaimportowano. Ustawienia pozostały bez zmian.`n`n{1}"],
+            , "설정을 검사하다 막혔습니다. 들여놓지 않았습니다. 설정은 그대로입니다.`n`n{1}"
+            , "Checking the settings failed. Nothing was imported. The settings are unchanged.`n`n{1}"
+            , "Sprawdzanie ustawień nie powiodło się. Nic nie zaimportowano. Ustawienia pozostały bez zmian.`n`n{1}"],
         ["settings.refused"
-            , "통합문서의 설정을 쓸 수 없어 들여놓지 않았습니다. 설정은 그대로입니다.`n`n{1}"
-            , "The workbook settings cannot be used, so nothing was imported. The settings are unchanged.`n`n{1}"
-            , "Ustawień ze skoroszytu nie można użyć, więc nic nie zaimportowano. Ustawienia pozostały bez zmian.`n`n{1}"],
+            , "이 파일의 설정을 쓸 수 없어 들여놓지 않았습니다. 설정은 그대로입니다.`n`n{1}"
+            , "The settings in this file cannot be used, so nothing was imported. The settings are unchanged.`n`n{1}"
+            , "Ustawień z tego pliku nie można użyć, więc nic nie zaimportowano. Ustawienia pozostały bez zmian.`n`n{1}"],
         ["settings.diffCrashed"
             , "무엇이 달라지는지 계산하다 막혔습니다. 들여놓지 않았습니다. 설정은 그대로입니다.`n`n{1}"
             , "Working out what would change failed. Nothing was imported. The settings are unchanged.`n`n{1}"
             , "Obliczanie zmian nie powiodło się. Nic nie zaimportowano. Ustawienia pozostały bez zmian.`n`n{1}"],
         ["settings.readOk"
-            , "통합문서를 읽었습니다.`n`n"
-            , "The workbook was read.`n`n"
-            , "Skoroszyt został wczytany.`n`n"],
+            , "파일을 읽었습니다. 받아들이면 지금 설정이 이 파일의 내용으로 통째로 바뀝니다.`n`n    {1}`n`n"
+            , "The file was read. If you accept, this file replaces all of the current settings.`n`n    {1}`n`n"
+            , "Plik został wczytany. Po zaakceptowaniu zawartość tego pliku zastąpi wszystkie bieżące ustawienia.`n`n    {1}`n`n"],
         ["settings.sameCreated"
-            , "통합문서가 지금 설정과 같습니다. 바꿀 표는 없습니다.`n`n빈 본문 파일 {1}개를 만들었습니다. 본문 탭에서 채워 주세요."
-            , "The workbook is the same as the current settings. No tables to change.`n`nEmpty body files created: {1}. Fill them in on the Email bodies tab."
-            , "Skoroszyt jest taki sam jak bieżące ustawienia. Nie ma tabel do zmiany.`n`nUtworzone puste pliki treści: {1}. Uzupełnij je na karcie Treści e-maili."],
-        ["settings.workbookRetry"
-            , "엑셀 파일이 바뀌어 적용을 멈췄습니다. 다시 읽어 차이를 보여 드립니다."
-            , "The workbook changed. The import stopped. The app will read it again and show the new changes."
-            , "Skoroszyt został zmieniony. Przerwano import. Aplikacja wczyta plik ponownie i pokaże nowe zmiany."],
+            , "표에는 바뀐 것이 없습니다. 빈 본문 파일 {1}개를 만들었습니다. 본문 탭에서 채워 주세요."
+            , "No tables changed. Empty body files created: {1}. Fill them in on the Email bodies tab."
+            , "Tabele bez zmian. Utworzone puste pliki treści: {1}. Uzupełnij je na karcie Treści e-maili."],
+        ["settings.fileRetry"
+            , "고르신 파일이 그 사이 바뀌어 적용을 멈췄습니다. 다시 읽어 차이를 보여 드립니다."
+            , "The chosen file changed, so the import stopped. The app will read it again and show the new changes."
+            , "Wybrany plik został zmieniony, więc przerwano import. Aplikacja wczyta go ponownie i pokaże nowe zmiany."],
         ["settings.changedMeanwhile"
             , "확인 창이 떠 있는 동안 설정이 바뀌었습니다. 아무것도 적용하지 않았습니다. 다시 눌러 새 내용을 확인해 주십시오."
             , "The settings changed while the confirmation window was open. Nothing was applied. Please try again and check the new details."
@@ -707,17 +759,17 @@ class StringsSettings {
             , "Please try again when the current task has finished."
             , "Spróbuj ponownie, gdy bieżąca operacja się zakończy."],
         ["settings.same"
-            , "통합문서가 지금 설정과 같습니다. 바꿀 것이 없습니다."
-            , "The workbook is the same as the current settings. Nothing to change."
-            , "Skoroszyt jest taki sam jak bieżące ustawienia. Nie ma nic do zmiany."],
+            , "이 파일은 지금 설정과 같습니다. 바꿀 것이 없습니다."
+            , "This file is the same as the current settings. Nothing to change."
+            , "Ten plik jest taki sam jak bieżące ustawienia. Nie ma nic do zmiany."],
         ["settings.suspicious"
             , "`n★ 실수로 보이는 것: {1}"
             , "`n★ Looks like a mistake: {1}"
             , "`n★ Wygląda na pomyłkę: {1}"],
         ["settings.acceptNote"
-            , "`n`n받아들이면 표 네 장을 **함께** 기록하고, 직전 설정은 자동 백업으로 한 벌 남깁니다. 잘못 들어갔으면 [{2}] 탭의 [{1}] 로 돌아갈 수 있습니다."
-            , "`n`nIf you accept, all four tables are written **together** and the previous settings are kept as one automatic backup. If something went wrong, you can go back with [{1}] on the [{2}] tab."
-            , "`n`nPo zaakceptowaniu wszystkie cztery tabele zostaną zapisane **razem**, a poprzednie ustawienia trafią do kopii automatycznej. Jeśli coś poszło nie tak, można wrócić przyciskiem [{1}] na karcie [{2}]."],
+            , "`n`n받아들이면 표 네 장을 함께 기록하고, 직전 설정은 자동 백업으로 한 벌 남깁니다. 잘못 들어갔으면 [{2}] 탭의 [{1}] 로 돌아갈 수 있습니다."
+            , "`n`nIf you accept, all four tables are written together and the previous settings are kept as one automatic backup. If something went wrong, you can go back with [{1}] on the [{2}] tab."
+            , "`n`nPo zaakceptowaniu wszystkie cztery tabele zostaną zapisane razem, a poprzednie ustawienia trafią do kopii automatycznej. Jeśli coś poszło nie tak, można wrócić przyciskiem [{1}] na karcie [{2}]."],
         ["settings.bodyIsFolder"
             , "본문 파일을 만들 자리에 같은 이름의 폴더가 있습니다:`n{1}"
             , "A folder with the same name is where the body file should be created:`n{1}"
@@ -729,9 +781,9 @@ class StringsSettings {
             , "There is no backup set to restore.`n`nAutomatic backups are made by themselves just before settings are overwritten. If you have not changed anything yet, having none is normal."
             , "Nie ma kompletu kopii do przywrócenia.`n`nKopie automatyczne powstają same tuż przed nadpisaniem ustawień. Jeśli jeszcze niczego nie zmieniano, brak kopii jest normalny."],
         ["settings.restorePick"
-            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)`n읽어오기 · 본문 저장 · 되돌리기 직전마다 자동으로 남긴 설정입니다."
-            , "Which point do you want to restore? (The newest is at the top)`nThese settings were saved automatically before each import, body save and restore."
-            , "Do którego momentu przywrócić? (Najnowsze są na górze)`nTo ustawienia zapisywane automatycznie przed każdym importem, zapisem treści i przywracaniem."],
+            , "어느 때로 되돌릴까요? (최근 것이 위에 있습니다)`n적용 · 가져오기 · 본문 저장 · 되돌리기 직전마다 자동으로 남긴 설정입니다."
+            , "Which point do you want to restore? (The newest is at the top)`nThese settings were saved automatically before each apply, import, body save and restore."
+            , "Do którego momentu przywrócić? (Najnowsze są na górze)`nTo ustawienia zapisywane automatycznie przed każdym zastosowaniem zmian, importem, zapisem treści i przywracaniem."],
         ["settings.restoreSame"
             , "그 한 벌은 지금 설정과 같습니다. 바꿀 것이 없습니다."
             , "That backup set is the same as the current settings. Nothing to change."
@@ -751,9 +803,9 @@ class StringsSettings {
             , "`n`nThe previous settings were saved as one set in presets\_snapshots\{1}."
             , "`n`nPoprzednie ustawienia zapisano jako komplet w presets\_snapshots\{1}."],
         ["settings.publishNotActive"
-            , "파일 {1}개를 기록했습니다. **그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.**`n`n{2}`n`n디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다. 트레이의 [설정 다시 읽기] 를 누르거나 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면 [{4}] 으로 무엇이 잘못됐는지 보세요.{3}"
-            , "Files written: {1}. **But the settings now running could not be replaced.**`n`n{2}`n`nThe new settings are on disk but not in use yet. They apply after you reload settings from the tray or restart the app. If the same error appears then, check what is wrong with [{4}].{3}"
-            , "Zapisane pliki: {1}. **Nie udało się jednak podmienić działających ustawień.**`n`n{2}`n`nNowe ustawienia są na dysku, ale jeszcze nie są używane. Zostaną zastosowane po ponownym wczytaniu ustawień z zasobnika lub uruchomieniu aplikacji. Jeśli wtedy pojawi się ten sam błąd, sprawdź przyczynę przyciskiem [{4}].{3}"],
+            , "파일 {1}개를 기록했습니다. 그런데 지금 돌고 있는 설정으로 갈아 끼우지 못했습니다.`n`n{2}`n`n디스크에는 새 설정이 들어갔지만 아직 쓰이지 않습니다. 트레이의 [설정 다시 읽기] 를 누르거나 앱을 다시 켜시면 적용됩니다. 그때도 같은 오류가 나면 [{4}] 으로 무엇이 잘못됐는지 보세요.{3}"
+            , "Files written: {1}. But the settings now running could not be replaced.`n`n{2}`n`nThe new settings are on disk but not in use yet. They apply after you reload settings from the tray or restart the app. If the same error appears then, check what is wrong with [{4}].{3}"
+            , "Zapisane pliki: {1}. Nie udało się jednak podmienić działających ustawień.`n`n{2}`n`nNowe ustawienia są na dysku, ale jeszcze nie są używane. Zostaną zastosowane po ponownym wczytaniu ustawień z zasobnika lub uruchomieniu aplikacji. Jeśli wtedy pojawi się ten sam błąd, sprawdź przyczynę przyciskiem [{4}].{3}"],
         ["settings.publishApplied"
             , "적용했습니다. 파일 {1}개를 기록했고 바로 적용됩니다.{2}"
             , "Applied. Files written: {1}. The changes apply immediately.{2}"
@@ -951,10 +1003,6 @@ class StringsSettings {
         ["settings.applyBodyMoved", "새 본문 {1} 의 HTML 파일 사정이 그 사이 바뀌었습니다. 다시 확인해 주세요.", "The HTML file for the new body {1} changed in the meantime. Please check it again.", "Plik HTML nowej treści {1} zmienił się w międzyczasie. Sprawdź go ponownie."],
         ["settings.discardAsk", "적용하지 않은 편집이 있습니다. 계속하면 사라집니다.`n{1}`n`n버리고 계속할까요?", "You have edits that are not applied. They will be lost if you continue.`n{1}`n`nDiscard them and continue?", "Masz niezastosowane zmiany. Jeśli będziesz kontynuować, zostaną utracone.`n{1}`n`nOdrzucić je i kontynuować?"],
         ["settings.discardOnRestart", "`n`n★ 적용하지 않은 편집이 있습니다. 다시 시작하면 사라집니다.", "`n`n★ You have edits that are not applied. They will be lost when the app restarts.", "`n`n★ Masz niezastosowane zmiany. Zostaną utracone po ponownym uruchomieniu."],
-        ["settings.statusWbEdited"
-            , "설정을 이 창에서 고쳐 적용했습니다. 통합문서에는 고치기 전 내용이 남아 있으니, 읽어오면 되돌아갑니다."
-            , "The settings were edited and applied in this window. The workbook still holds the older content - importing it would undo those edits."
-            , "Ustawienia edytowano i zastosowano w tym oknie. Skoroszyt zawiera starszą treść - import cofnie te zmiany."],
         ; --- 수신자 그룹 탭 ---
         ["settings.btnGroupAdd", "그룹 추가", "Add group", "Dodaj grupę"],
         ["settings.btnAddressAdd", "주소 추가", "Add address", "Dodaj adres"],

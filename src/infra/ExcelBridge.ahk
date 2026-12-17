@@ -416,13 +416,14 @@ class ExcelBridge {
             ;   없고 실제로 한 번 터졌다.
             q := Chr(34)
             srcCol := this._ColumnLetter(this._ColumnIndexIn(spec, list.Sheet, list.Column))
-            i := 2
-            while (i <= list.Rows) {
-                ref := "'" . list.Sheet . "'!" . srcCol . i
-                sheet.Cells.Item(row, col).Formula :=
+            ; ★ 범위에 한 번에 적는다 - 엑셀이 줄마다 참조를 한 칸씩 내려 준다. 칸마다 적으면 28초가 걸렸다
+            ;   (2026-12-16, 엑셀로 내보낼 때마다 새로 만들게 되면서 쟀다).
+            if (list.Rows >= 2) {
+                ref := "'" . list.Sheet . "'!" . srcCol . "2"
+                last := row + list.Rows - 2
+                sheet.Range(sheet.Cells.Item(row, col), sheet.Cells.Item(last, col)).Formula :=
                     "=IF(" . ref . "=" . q . q . "," . q . q . "," . ref . ")"
-                row++
-                i++
+                row := last + 1
             }
             list.HelperColumn := col
             list.HelperRows := row - 1
