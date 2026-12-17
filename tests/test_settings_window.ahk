@@ -4129,7 +4129,8 @@ CaseImportTellsWhatToWatch() {
         d.W._lang := Lang(code)
         d.W._ImportSettings()
         T.Equal(d.Asked.Length, 1, d.Notes.Length ? d.Notes[1] : "")
-        for want in [path, "calc.exe", "https://x.corp.internal/", "bodies\" . parts.Bodies[1].FileName]
+        for want in [path, "calc.exe", "https://x.corp.internal/", "bodies\" . parts.Bodies[1].FileName
+            , "[" . Trim(Lang(code).Tr("settings.tabMenus")) . "]"]     ; 명령을 켜는 탭은 화면에 있는 이름으로
             T.Contains(d.Asked[1], want, "★ " . code . ": 확인 창이 말하지 않습니다")
         T.Equal(TablesText(dir), before, "★ [아니오] 인데 바뀌었습니다")
     }

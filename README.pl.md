@@ -23,37 +23,39 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
 2. **Szkice przekazania dla New Outlook**:
    - Otwiera przekazanie zaznaczonej wiadomości i uzupełnia odbiorców `Do`, deduplikowanych odbiorców `DW` oraz treść HTML. Temat i UDW pozostają bez zmian; klawisze wysyłania nigdy nie są naciskane.
    - Klasyczny Outlook nie jest obsługiwany.
-3. **Ustawienia w jednym skoroszycie Excela (`UserSetting\AppSetting.xlsx`)**:
-   - Menu, grupy odbiorców i indeks treści to arkusze jednego skoroszytu. W oknie ustawień kliknij **Edytuj w Excelu**, wprowadź zmiany i zapisz, zamknij Excela, a potem kliknij **Importuj z Excela**.
-   - Wszystko jest sprawdzane, a każda zmiana pokazywana *przed* zatwierdzeniem. Jeśli coś jest nie tak, nic się nie zmienia — komunikat wskazuje arkusz i wiersz.
-   - Komórki mają format tekstowy, więc `1-2` i zera wiodące nie giną; dodane kolumny są zachowywane; formuły są odrzucane.
+3. **Ustawienia edytuje się w programie (zasobnik → ⚙ Edytuj ustawienia)**:
+   - Na kartach **Układ menu** i **Grupy odbiorców** kliknij komórkę dwukrotnie, zmień ją i naciśnij **Zastosuj**. Excel nie jest potrzebny.
+   - Wszystko jest sprawdzane, a zmieniane wiersze i menu, w których zmieniają się odbiorcy, są pokazywane *przed* podmianą. Błędne komórki są czerwone i dopóki ich nie poprawisz, nic nie zostanie zastosowane.
+   - **Udostępnianie**: **Eksport ustawień…** → **Udostępnij komuś** zapisuje menu, adresy grup i treści w jednym pliku (`.otset`). Druga osoba wybiera go przyciskiem **Import ustawień…**. Import zastępuje cały jej komplet ustawień; poprzedni pozostaje w kopii automatycznej.
+   - **Excel do wielu zmian naraz**: **Eksport ustawień…** → **Edytuj w Excelu** tworzy plik `.xlsx`; zmień go, zapisz i zamknij, a potem wybierz przyciskiem **Import ustawień…**. Komórki mają format tekstowy, więc `1-2` i zera wiodące nie giną; dodane kolumny są zachowywane; formuły są odrzucane.
+   - Wiersze **uruchamiające program** są importowane jako wyłączone (chyba że to samo polecenie jest już włączone w ustawieniach tego komputera).
    - Cztery tabele są podmieniane razem. Jeśli zostanie to przerwane, program dokończy zmianę przy następnym uruchomieniu, zanim użyje ustawień.
    - **Automatyczna kopia i przywracanie** (**Przywróć wcześniejszy układ menu, grupy odbiorców i treści e-maili**, na karcie **Ogólne**): przed każdą zmianą kopia tworzy się sama (przechowywanych jest 10 ostatnich); wybierz ją i zobacz, co zostanie cofnięte, zanim ją zatwierdzisz.
-   - **Treści HTML** edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i import formatowania skopiowanego z Outlooka (lub zwykłego tekstu skopiowanego z dowolnego miejsca) jednym kliknięciem; brakujące pliki treści można utworzyć jako puste podczas importu z Excela.
+   - **Treści HTML** także edytuje się w programie: wbudowany edytor, podgląd w przeglądarce i import formatowania skopiowanego z Outlooka (lub zwykłego tekstu skopiowanego z dowolnego miejsca) jednym kliknięciem.
    - **Przekazywanie krok po kroku**: karta **Ogólne** w oknie ustawień pokazuje makro w kolejności działania (otwarcie przekazania → Do → DW → treść → schowek), jeden wiersz na krok z naciskanym klawiszem i własnym czasem oczekiwania — poprawia się tylko krok, który zawodzi.
 4. **Typy akcji**:
    - `forward`: szkic przekazania z odbiorcami i treścią.
    - `pastesnippet`: wkleja sformatowany fragment HTML w miejscu kursora.
    - `openurl`: otwiera odnośnik http/https.
-   - `runcommand`: uruchamia lokalne polecenie — za każdym razem pokazuje je i pyta o zgodę.
+   - `runcommand`: uruchamia lokalne polecenie — za każdym razem pokazuje je i pyta o zgodę. Taki wiersz można utworzyć, a jego polecenie zmienić, tylko przez Excela.
 5. **Trwałość danych użytkownika (`UserSetting`)**:
-   - Ustawienia znajdują się w `%LOCALAPPDATA%\Programs\OutlookTemplate\UserSetting`: skoroszyt, cztery tabele czytane przez program (`*_current.tsv`), treści HTML i `settings.ini`.
+   - Ustawienia znajdują się w `%LOCALAPPDATA%\Programs\OutlookTemplate\UserSetting`: cztery tabele czytane przez program (`*_current.tsv`), treści HTML i `settings.ini`.
    - Nie są usuwane podczas aktualizacji ani odinstalowywania (`uninsneveruninstall`).
 6. **Bezpieczny zapis**:
    - Pliki tymczasowe + `FlushFileBuffers` + atomowa podmiana przez API Windows zapobiegają częściowo zapisanym plikom.
-   - Pusty folder ustawień jest wypełniany domyślnymi plikami z pakietu, z przykładowymi adresami (`@corp.example`) — przed użyciem zastąp je własnymi.
+   - Nowa instalacja zaczyna się od **jednego** przykładowego wiersza menu. Adres jest pusty, a okno ustawień otwiera się na tej komórce.
 7. **Automatyczne aktualizacje (domyślnie wyłączone)**:
    - Aktualizacje pochodzą z wydań GitHub tego repozytorium. Jest publiczne, więc nie potrzeba tokenu ani żadnej konfiguracji. Pobrany instalator jest sprawdzany kolejno: rozmiar, SHA-256, podpis Authenticode — i nie zostanie zainstalowany, jeśli którykolwiek test zawiedzie.
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. Program nie przechowuje odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.
    - Sprawdzanie przebiega w tle i z opóźnieniem, a instalację zawsze wybiera użytkownik. Aktualizacja nie zapisuje niczego w `UserSetting`.
    - Okno **ℹ Informacje · Aktualizacje** w menu zasobnika pokazuje wersję, sposób użycia skrótu, którą grupę menu otwiera każde naciśnięcie Z w Twoich ustawieniach oraz folder ustawień; poniżej stan aktualizacji, przyciski **Sprawdź teraz**, **Pobierz i zainstaluj**, **Otwórz stronę wydań** i jedno pole wyboru: **Sprawdzaj automatycznie raz dziennie**. „Sprawdź teraz” działa także wtedy, gdy codzienne sprawdzanie jest wyłączone.
-   - Przy pierwszym uruchomieniu program raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
+   - Gdy pierwsze menu ma już adres, program przy następnym uruchomieniu raz pyta, czy sprawdzać nowe wersje (niezależnie od odpowiedzi nie pyta ponownie). Gdy jest nowa wersja, zmienia się tylko napis w menu zasobnika — żadne okno się nie pojawia.
    - Instalacja zamyka program, uruchamia instalator z samym paskiem postępu i **ponownie uruchamia program**. Jeśli okno ustawień jest otwarte, program poprosi o jego zamknięcie. Aktualizacja nie zmienia ustawienia autostartu.
 8. **Język interfejsu: polski, angielski, koreański**:
    - Okno ustawień → karta **Ogólne** → **Język (Language)** → *Automatycznie (Windows)*, 한국어, English lub Polski → **Zapisz ustawienia**. Program zapyta, czy uruchomić się ponownie; nowy język pojawi się po ponownym uruchomieniu.
    - Przy pierwszej instalacji językiem programu staje się język wybrany w instalatorze. Aktualizacja zachowuje bieżące ustawienie.
    - Kilka rzadkich komunikatów technicznych wyświetla się w polskim interfejsie **po angielsku**.
-   - Nie są tłumaczone: nazwy arkuszy i kolumn w skoroszycie Excela, zapisane nazwy akcji (`forward` itd.), szybkości wprowadzania (Fast · Balanced · Safe · Custom) i nazwy klawiszy (`Ctrl + F`).
+   - Nie są tłumaczone: nazwy arkuszy i kolumn w pliku Excela, zapisane nazwy akcji (`forward` itd.), szybkości wprowadzania (Fast · Balanced · Safe · Custom) i nazwy klawiszy (`Ctrl + F`).
 
 ---
 
@@ -63,7 +65,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
 
 - **Oficjalny instalator**: `App08_OutlookTemplate-Setup_v<version>.exe`, dostępny w zakładce [Releases](https://github.com/KwangBeomPark/08_OutlookTemplate/releases) wraz z `build-manifest.json` i `SHA256SUMS.txt`. Instalator i program są podpisane cyfrowo.
 - **Instalacja bez praw administratora**: instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate` i tworzy skrót w menu Start (skrót na pulpicie jest opcjonalny).
-- **Ochrona danych**: aktualizacja zachowuje ustawienia, skoroszyt i treści.
+- **Ochrona danych**: aktualizacja zachowuje ustawienia, treści i kopie automatyczne.
 - **Instrukcja krok po kroku**: [docs/INSTALL.pl.md](docs/INSTALL.pl.md) — pobieranie, wybór języka, pierwsze ustawienia, zmiana języka, aktualizacje i odinstalowanie.
 
 ---

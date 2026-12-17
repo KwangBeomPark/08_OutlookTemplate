@@ -127,6 +127,15 @@ $leaks = @($trackedFiles |
     })
 Assert-Project ($leaks.Count -eq 0) ("Non-example email domain in tracked files:`n  " + ($leaks -join "`n  "))
 
+# 3b. 1.6.0 에서 없앤 단추 이름이 사용 설명서에 되돌아오지 않게 한다.
+$removedButtons = @('Import from Excel', 'Importuj z Excela', '엑셀에서 편집하기', '엑셀에서 읽어오기')
+$guides = @('README.md', 'README.ko.md', 'README.pl.md', 'docs/INSTALL.md', 'docs/INSTALL.ko.md', 'docs/INSTALL.pl.md', 'templates/README.md')
+$oldNames = @(foreach ($guide in $guides) {
+        $text = [IO.File]::ReadAllText((Join-Path $repoRoot $guide), [Text.Encoding]::UTF8)
+        foreach ($button in $removedButtons) { if ($text.Contains($button)) { "$guide : $button" } }
+    })
+Assert-Project ($oldNames.Count -eq 0) ("User guide names a removed button:`n  " + ($oldNames -join "`n  "))
+
 # 4. Version Consistency
 $versionFile = Join-Path $repoRoot "VERSION"
 $version = if (Test-Path $versionFile) { (Get-Content $versionFile -Raw).Trim() } else { "" }

@@ -121,7 +121,7 @@ class HtmlTidy {
             . fragment . "`n</body></html>`n"
     }
 
-    ; 글자가 하나도 없는 본문 문서. [엑셀에서 읽어오기] 가 빠진 HTML 파일을 만들 때 쓴다.
+    ; 글자가 하나도 없는 본문 문서. 본문을 더할 때와 [설정 가져오기…] 가 빠진 HTML 파일을 만들 때 쓴다.
     static EmptyDocument() {
         return HtmlTidy.WrapDocument("")
     }

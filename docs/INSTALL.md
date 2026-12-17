@@ -24,29 +24,50 @@ The installer and the app are code-signed. No administrator rights are needed.
 4. Finish. With **Launch Outlook Template** ticked (the default) the app starts and sits in the
    **notification area (tray)**; otherwise start it from the Start menu.
 
-You also need the **desktop Excel** (Microsoft 365 / Office) to edit the settings workbook, and the
-**new Outlook** for Windows to forward with it.
+Forwarding needs the **new Outlook** for Windows. **Excel is not required** — you need desktop Excel only if
+you export the settings to an Excel file to edit them there.
 
 The app installs to `%LOCALAPPDATA%\Programs\OutlookTemplate`. Your settings are in the `UserSetting`
 folder there.
 
-## 3. First start
+## 3. First start — enter one recipient address
 
-- The app asks **once** whether to check for new versions every day. Either answer is fine; you can
-  change it later in **ℹ About · Updates**.
-- The settings start with **example data** (`@corp.example` addresses). Replace them with your own before
-  you forward real mail (step 4).
+1. The settings window opens by itself, with the **To addresses** cell of the one example menu
+   (**Forward › Default**) ready for typing.
+2. Type the recipient's email address and press Enter.
+3. Press **Apply**. The app shows what will change — answer **Yes**.
+4. Try it: select a mail in the new Outlook, press `Win + Shift + Z` → **Forward › Default**. Check the
+   draft before you send.
+
+You may close the window without typing anything; it opens again at each start until the address is there.
+Once the address is there, the next start asks **once** whether to check for new versions every day. You can change it later in
+**ℹ About · Updates**.
 
 ## 4. Set up your menus, recipients and bodies
 
-1. Right-click the tray icon → **⚙ Edit settings (manager)**.
-2. Press **Edit in Excel**. The first time, the app asks whether to create the workbook — answer **Yes**.
-   The workbook `AppSetting.xlsx` opens: menu layout, recipient groups, email bodies.
-3. Edit, **save and close Excel**, then press **Import from Excel**. The app shows what will change and
-   asks before it adopts anything. If something is wrong, nothing changes and the message says what — for a
-   wrong cell, the sheet and row.
-4. Write the email bodies on the **Email bodies** tab (or copy formatted text from Outlook and import it).
-5. Try it: select a mail in Outlook, press `Win + Shift + Z`, pick a menu item. Check the draft before you send.
+Right-click the tray icon → **⚙ Edit settings (manager)**.
+
+- **Menu layout** tab: double-click a cell to edit it. **Add** adds a row; **Add level** adds the menu for
+  pressing `Z` two or three times.
+- **Recipient groups** tab: if several menus go to the same people, put them in a group. When someone
+  changes, you edit it here once.
+- **Email bodies** tab: create one with **Add body**, press **Apply** on the **Menu layout** tab, then fill it in
+  (you can copy formatted text from Outlook and import it).
+- Edits take effect only after you press **Apply**. The settings from just before are backed up
+  automatically (restore them on the **General** tab).
+
+### Use someone else's settings, or give them yours
+
+- **To give**: **Export settings…** → **Share with someone** creates one file (`.otset`). It contains
+  email addresses and the text of the bodies, so give it only to people who may see them.
+- **To receive**: **Import settings…** → choose the file. The app shows what will change and asks. With
+  **Yes**, your current settings are replaced **as a whole** by the ones in the file. Rows that run a program
+  come in switched off. The display language and the forwarding speed stay as they are.
+
+### Change many rows at once in Excel
+
+**Export settings…** → **Edit in Excel** → edit, **save and close Excel** → choose that file with
+**Import settings…**. If something is wrong, nothing changes and the message names the sheet and row.
 
 ## 5. Change the display language
 
@@ -62,6 +83,10 @@ found, that tray item reads **⬆ Install new version v…** instead.) The insta
 SHA-256, signature) before it runs; the app closes and starts again by itself. Your `UserSetting` folder
 is never changed by an update.
 
+**Coming from 1.5.2 or earlier**: your settings stay as they are, and you now edit them in the settings window.
+The app no longer uses `AppSetting.xlsx`, but it does not delete it either. If you saved changes in that file
+and had not imported them yet, choose it once with **Import settings…**.
+
 ## 7. Uninstall
 
 Windows **Settings → Apps → Installed apps → Outlook Template → Uninstall**. The `UserSetting` folder is
@@ -75,4 +100,5 @@ language, which then wins over the setup language. Delete that folder yourself i
 | Nothing happens on `Win + Shift + Z` | Check the tray icon is there. If the settings have an error, the app does not register the hotkey: it says what is wrong and offers to open the settings window. |
 | The draft is filled in the wrong field | Settings → **General**: raise the waits of the step that misbehaves, or switch the input speed to *Safe*. |
 | “still in use or cannot be replaced” during setup | Exit the app from the tray (**× Exit**) and run the installer again. |
+| A menu does not forward because a group needs an address | Its group has no address yet. Press the button in the message, or add the address on the **Recipient groups** tab and press **Apply**. |
 | The interface is in the wrong language | Change it in step 5. A first install uses the setup language; an upgrade keeps your current setting. |

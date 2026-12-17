@@ -683,9 +683,9 @@ class StringsSettings {
             , "This file already exists. Overwrite it?`n`n    {1}"
             , "Ten plik już istnieje. Zastąpić go?`n`n    {1}"],
         ["settings.exportDoneShare"
-            , "공유 파일을 만들었습니다.`n`n    {1}`n`n이 파일을 전해 주세요. 받은 사람은 앱의 설정 창에서 [{2}] 를 눌러 고르면 됩니다.`n`n★ 그룹의 메일 주소와 본문 글이 들어 있습니다. 봐도 되는 사람에게만 주세요."
-            , "The share file was created.`n`n    {1}`n`nGive this file to the other person. They choose it with [{2}] in the settings window of the app.`n`n★ It contains the e-mail addresses of the groups and the text of the bodies. Give it only to people who may see them."
-            , "Utworzono plik udostępniania.`n`n    {1}`n`nPrzekaż ten plik drugiej osobie. Wybierze go przyciskiem [{2}] w oknie ustawień aplikacji.`n`n★ Zawiera adresy e-mail grup i tekst treści. Przekazuj go tylko osobom, które mogą je zobaczyć."],
+            , "공유 파일을 만들었습니다.`n`n    {1}`n`n이 파일을 전해 주세요. 받은 사람은 앱의 설정 창에서 [{2}] 를 눌러 고르면 됩니다.`n`n★ 메일 주소와 본문 글이 들어 있습니다. 봐도 되는 사람에게만 주세요."
+            , "The share file was created.`n`n    {1}`n`nGive this file to the other person. They choose it with [{2}] in the settings window of the app.`n`n★ It contains e-mail addresses and the text of the bodies. Give it only to people who may see them."
+            , "Utworzono plik udostępniania.`n`n    {1}`n`nPrzekaż ten plik drugiej osobie. Wybierze go przyciskiem [{2}] w oknie ustawień aplikacji.`n`n★ Zawiera adresy e-mail i tekst treści. Przekazuj go tylko osobom, które mogą je zobaczyć."],
         ["settings.exportDoneExcel"
             , "엑셀 파일을 만들었습니다. 이제 엽니다.`n`n    {1}`n`n고친 뒤 엑셀에서 저장하고 닫은 다음 [{2}] 를 눌러 이 파일을 고르세요. 그 전에는 설정이 바뀌지 않습니다."
             , "The Excel file was created and will open now.`n`n    {1}`n`nAfter editing, save and close it in Excel, then click [{2}] and choose this file. Until then the settings do not change."
@@ -703,9 +703,9 @@ class StringsSettings {
             , "This is not a settings file of this app. Choose a share file (.otset) or an Excel file (.xlsx)."
             , "To nie jest plik ustawień tej aplikacji. Wybierz plik udostępniania (.otset) lub plik Excela (.xlsx)."],
         ["settings.importCommands"
-            , "★ 프로그램을 실행하는 줄 {1}개는 꺼서 들여놓습니다. 믿을 수 있는 것만 메뉴 탭에서 켜세요.`n{2}`n"
-            , "★ Rows that run a program: {1}. They are imported turned off. Turn on only the ones you trust, on the Menus tab.`n{2}`n"
-            , "★ Wiersze uruchamiające program: {1}. Zostaną zaimportowane jako wyłączone. Włącz na karcie Menu tylko te, którym ufasz.`n{2}`n"],
+            , "★ 프로그램을 실행하는 줄 {1}개는 꺼서 들여놓습니다. 믿을 수 있는 것만 [{3}] 탭에서 켜세요.`n{2}`n"
+            , "★ Rows that run a program: {1}. They are imported turned off. Turn on only the ones you trust, on the [{3}] tab.`n{2}`n"
+            , "★ Wiersze uruchamiające program: {1}. Zostaną zaimportowane jako wyłączone. Włącz na karcie [{3}] tylko te, którym ufasz.`n{2}`n"],
         ["settings.importLinks"
             , "★ 새로 여는 웹 주소 {1}개입니다. 아는 주소인지 보세요.`n{2}`n"
             , "★ New web addresses: {1}. Check that you know them.`n{2}`n"

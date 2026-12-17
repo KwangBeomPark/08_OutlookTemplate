@@ -24,25 +24,40 @@ Instalator i aplikacja są podpisane cyfrowo. Uprawnienia administratora nie są
 4. Zakończ. Jeśli pole **Uruchom Outlook Template** jest zaznaczone (domyślnie), aplikacja uruchomi się i będzie
    widoczna w **obszarze powiadomień (zasobniku)**; w przeciwnym razie uruchom ją z menu Start.
 
-Do edycji skoroszytu ustawień potrzebny jest **Excel w wersji klasycznej** (Microsoft 365 / Office), a do przekazywania — **nowy Outlook** dla Windows.
+Do przekazywania potrzebny jest **nowy Outlook** dla Windows. **Excel nie jest wymagany** — klasyczny Excel przydaje się tylko wtedy, gdy chcesz zmieniać ustawienia w wyeksportowanym pliku Excela.
 
 Aplikacja instaluje się w `%LOCALAPPDATA%\Programs\OutlookTemplate`. Twoje ustawienia są w folderze `UserSetting`.
 
-## 3. Pierwsze uruchomienie
+## 3. Pierwsze uruchomienie — wpisz jeden adres odbiorcy
 
-- Aplikacja zapyta **jeden raz**, czy codziennie sprawdzać nowe wersje. Każda odpowiedź jest w porządku;
-  można to zmienić w **ℹ Informacje · Aktualizacje**.
-- Ustawienia zawierają **dane przykładowe** (adresy `@corp.example`). Zastąp je własnymi, zanim zaczniesz przekazywać prawdziwe wiadomości (krok 4).
+1. Okno ustawień otworzy się samo, a komórka **Adresy Do** w jedynym przykładowym menu (**Przekaż › Domyślne**)
+   będzie gotowa do wpisywania.
+2. Wpisz adres e-mail odbiorcy i naciśnij Enter.
+3. Kliknij **Zastosuj**. Aplikacja pokaże, co się zmieni — odpowiedz **Tak**.
+4. Wypróbuj: zaznacz wiadomość w nowym Outlooku, naciśnij `Win + Shift + Z` → **Przekaż › Domyślne**. Sprawdź szkic przed wysłaniem.
+
+Okno można zamknąć bez wpisywania; będzie się otwierać przy każdym uruchomieniu, dopóki nie podasz adresu.
+Przy następnym uruchomieniu po podaniu adresu aplikacja zapyta **jeden raz**, czy codziennie sprawdzać nowe wersje. Można to później zmienić w **ℹ Informacje · Aktualizacje**.
 
 ## 4. Menu, odbiorcy i treści
 
-1. Kliknij prawym przyciskiem ikonę w zasobniku → **⚙ Edytuj ustawienia (menedżer)**.
-2. Kliknij **Edytuj w Excelu**. Za pierwszym razem aplikacja zapyta, czy utworzyć skoroszyt — odpowiedz **Tak**.
-   Otworzy się skoroszyt `AppSetting.xlsx`: układ menu, grupy odbiorców, treści e-maili.
-3. Wprowadź zmiany, **zapisz i zamknij Excela**, a potem kliknij **Importuj z Excela**. Aplikacja pokaże, co się zmieni,
-   i zapyta, zanim cokolwiek przyjmie. Jeśli coś jest nie tak, nic się nie zmienia, a komunikat wyjaśnia problem (przy błędnej komórce — arkusz i wiersz).
-4. Treści wiadomości przygotuj na karcie **Treści e-maili** (możesz też skopiować sformatowany tekst z Outlooka i go zaimportować).
-5. Wypróbuj: zaznacz wiadomość w Outlooku, naciśnij `Win + Shift + Z`, wybierz pozycję menu. Sprawdź szkic przed wysłaniem.
+Kliknij prawym przyciskiem ikonę w zasobniku → **⚙ Edytuj ustawienia (menedżer)**.
+
+- Karta **Układ menu**: kliknij komórkę dwukrotnie, aby ją zmienić. **Dodaj** dodaje wiersz, a **Dodaj poziom** — menu dla dwóch lub trzech naciśnięć `Z`.
+- Karta **Grupy odbiorców**: jeśli kilka menu trafia do tych samych osób, połącz je w grupę. Gdy ktoś się zmieni, poprawiasz to tylko tutaj.
+- Karta **Treści e-maili**: utwórz treść przyciskiem **Dodaj treść**, kliknij **Zastosuj** na karcie **Układ menu**, a potem ją uzupełnij (możesz skopiować sformatowany tekst z Outlooka i go zaimportować).
+- Zmiany działają dopiero po kliknięciu **Zastosuj**. Poprzednie ustawienia trafiają do kopii automatycznej (przywrócisz je na karcie **Ogólne**).
+
+### Użycie cudzych ustawień lub przekazanie własnych
+
+- **Aby przekazać**: **Eksport ustawień…** → **Udostępnij komuś** tworzy jeden plik (`.otset`). Zawiera adresy e-mail i tekst treści, więc przekazuj go tylko osobom, które mogą je zobaczyć.
+- **Aby otrzymać**: **Import ustawień…** → wybierz plik. Aplikacja pokaże, co się zmieni, i zapyta. Po odpowiedzi **Tak** bieżące ustawienia zostaną **w całości** zastąpione tymi z pliku.
+  Wiersze uruchamiające program są importowane jako wyłączone. Język interfejsu i szybkość przekazywania się nie zmieniają.
+
+### Wiele zmian naraz w Excelu
+
+**Eksport ustawień…** → **Edytuj w Excelu** → zmień, **zapisz i zamknij Excela** → wybierz ten plik przyciskiem **Import ustawień…**.
+Jeśli coś jest nie tak, nic się nie zmienia, a komunikat wskazuje arkusz i wiersz.
 
 ## 5. Zmiana języka interfejsu
 
@@ -57,6 +72,9 @@ Zasobnik → **ℹ Informacje · Aktualizacje** → **Sprawdź teraz** / **Pobie
 nowa wersja, ta pozycja menu zmieni się na **⬆ Zainstaluj nową wersję v…**.) Instalator jest sprawdzany
 (rozmiar, SHA-256, podpis) przed uruchomieniem; aplikacja zamknie się i uruchomi ponownie sama. Aktualizacja nigdy nie zmienia folderu `UserSetting`.
 
+**Przejście z wersji 1.5.2 lub starszej**: Twoje ustawienia pozostają bez zmian, a edytujesz je teraz w oknie ustawień.
+Aplikacja nie używa już pliku `AppSetting.xlsx`, ale też go nie usuwa. Jeśli zapisano w nim zmiany, których jeszcze nie zaimportowano, wybierz go raz przyciskiem **Import ustawień…**.
+
 ## 7. Odinstalowanie
 
 Windows **Ustawienia → Aplikacje → Zainstalowane aplikacje → Outlook Template → Odinstaluj**. Folder `UserSetting`
@@ -70,4 +88,5 @@ językiem interfejsu, który ma wtedy pierwszeństwo przed językiem instalatora
 | `Win + Shift + Z` nic nie robi | Sprawdź, czy ikona jest w zasobniku. Jeśli ustawienia zawierają błąd, aplikacja nie rejestruje skrótu — informuje, co jest nie tak, i proponuje otwarcie okna ustawień. |
 | Tekst trafia do niewłaściwego pola szkicu | Ustawienia → **Ogólne**: zwiększ czas oczekiwania kroku, który działa źle, albo ustaw szybkość wprowadzania na *Safe*. |
 | „nadal działa lub nie można go zastąpić” podczas instalacji | Zamknij aplikację z zasobnika (**× Zakończ**) i uruchom instalator ponownie. |
+| Menu nie przekazuje, bo grupa wymaga adresu | Jego grupa nie ma jeszcze adresu. Kliknij przycisk w komunikacie albo dodaj adres na karcie **Grupy odbiorców** i kliknij **Zastosuj**. |
 | Interfejs jest w złym języku | Zmień go zgodnie z krokiem 5. Pierwsza instalacja używa języka instalatora; aktualizacja zachowuje obecne ustawienie. |

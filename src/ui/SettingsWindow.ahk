@@ -2884,7 +2884,7 @@ class SettingsWindow {
         return this._ConfirmText(plan, head)
     }
     _CommandsText(plan) => this._lang.Tr("settings.importCommands", plan.CommandsOff.Length
-        , "    " . SettingsWindow._Join(plan.CommandsOff, "`n    "))
+        , "    " . SettingsWindow._Join(plan.CommandsOff, "`n    "), Trim(this._lang.Tr("settings.tabMenus")))
 
     _ConfirmText(plan, body) {
         diff := plan.Diff
