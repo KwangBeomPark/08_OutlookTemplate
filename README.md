@@ -72,6 +72,21 @@ In routine administration, people retype the same recipient lists, forget mandat
 
 ## 🛠️ Build & Test Pipeline
 
+To publish a new version, commit the reviewed changes and the matching file in
+`docs/release-notes` on `main`. On Windows, open SimplySign and use the existing
+Git or GitHub CLI login. From the repository root, run:
+
+```powershell
+.\scripts\release.ps1 -Publish
+```
+
+This command runs the build and tests, signs and verifies the installer, pushes
+the exact commit to `origin/main`, then uploads and verifies the GitHub release.
+If interrupted, run the same command to reuse a verified installer or resume a
+matching draft. An already published version requires a new version number.
+
+The individual commands are also available:
+
 ```powershell
 # 1. Static quality & contract checks
 powershell -NoProfile -File scripts/static-check.ps1

@@ -186,10 +186,10 @@ loop variable into a local first, and give `T.Throws` a substring whenever you c
 - `scripts/ReleaseSafety.ps1`: Signature and archive verification assertions.
 - `scripts/build.ps1`: Isolated tests, unsigned application compilation and source/hash receipt. Installer packaging belongs to the signing phase.
 - `scripts/sign.ps1`: Clean receipt verification, application signing/self-test, signed Inno packaging, exact three-file manifest verification and preservation of previous releases.
-- `scripts/release.ps1`: Signing entry point; rejects skipped tests and does not publish.
+- `scripts/release.ps1` signs and verifies the Windows installer. With `-Publish`, it also pushes the verified source commit and calls the publisher. A retry reuses a matching signed installer or resumes its draft.
 - `scripts/publish.ps1`: Explicit repository checks, verified draft upload and remote digest checks. Existing releases are preserved.
 - `scripts/test_release_safety.ps1`: Failure injection for hashes, source provenance, signed-component metadata and promotion preservation; signatures are mocked.
 - `scripts/Manage-UserData.ps1`: Backup, verification, and non-destructive restore engine.
 - `templates/default_data/` (plus `_ko`, `_pl`): one-row first-run seeds without addresses; the installer lays down the one for the chosen language. The larger example lives in `tests/fixtures/full_example/`. Installed `data/` is preserved when files already exist; active `UserSetting/` is excluded from Git.
 
-Native signing, installed payload/uninstaller signatures, upgrade cancellation and actual Outlook forwarding are separate manual checks; the scripts never perform them.
+Certum approval, installed payload and uninstaller signatures, upgrade cancellation, and live Outlook forwarding are checked in the interactive Windows session.

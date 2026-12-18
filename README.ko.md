@@ -70,6 +70,21 @@
 
 ## 🛠️ 빌드 및 검증
 
+새 버전을 배포할 때는 검토한 변경사항과 해당 버전의 `docs/release-notes` 파일을
+`main`에 커밋합니다. Windows에서 SimplySign에 로그인하고 기존 Git 또는 GitHub CLI 인증을
+사용합니다. 저장소 루트의 PowerShell에서 아래 명령을 실행합니다.
+
+```powershell
+.\scripts\release.ps1 -Publish
+```
+
+이 명령은 빌드와 테스트, 설치 파일 서명과 검증, 해당 커밋의 `origin/main` 동기화,
+GitHub 업로드와 게시 확인까지 진행합니다. 중간에 끊기면 같은 명령으로 검증된 설치 파일을
+재사용하거나 해당 커밋의 릴리스 초안에서 이어갈 수 있습니다. 이미 게시된 버전은 새 버전 번호로
+배포합니다.
+
+개별 단계가 필요한 경우 아래 명령을 사용합니다.
+
 ```powershell
 # 1. 정적 구문 및 계약 무결성 검증
 powershell -NoProfile -File scripts/static-check.ps1
