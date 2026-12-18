@@ -17,7 +17,7 @@ class StringsRoot {
 
     ; UI Automation names supplied by web Outlook, independent of the app language.
     static EdgeFieldNames := Map(
-        "to", "To", "받는 사람", "To", "do", "To", "to recipients", "To", "to, edit", "To",
+        "to", "To", "받는 사람", "To", "do", "To", "to recipients", "To",
         "cc", "Cc", "참조", "Cc", "dw", "Cc", "cc recipients", "Cc",
         "message body", "Body", "email body", "Body", "메일 본문", "Body",
         "메시지 본문", "Body", "본문", "Body", "treść wiadomości", "Body")
@@ -302,10 +302,18 @@ class StringsRoot {
             , "Edge에서 웹 Outlook 메일 탭이나 초점이 바뀌어 입력을 멈췄습니다."
             , "Input stopped because the Outlook mail tab or focus changed in Edge."
             , "Wprowadzanie przerwano, ponieważ w Edge zmieniła się karta poczty Outlook lub fokus."],
+        ["root.edgeDraftChanged"
+            , "웹 Outlook에서 같은 전달 초안의 입력 위치를 확인하지 못해 멈췄습니다."
+            , "Input stopped because the field could not be verified in the same Outlook forward draft."
+            , "Wprowadzanie przerwano, ponieważ nie można potwierdzić pola w tym samym szkicu przekazania."],
+        ["root.edgeCcMissing"
+            , "웹 Outlook에서 참조(Cc) 칸을 확인하지 못했습니다. 초안에서 참조 칸을 표시하고 주소를 확인하세요."
+            , "The Cc field could not be confirmed. Show Cc in the web Outlook draft and check the addresses."
+            , "Nie można potwierdzić pola DW. Pokaż pole DW w szkicu w Outlooku w sieci Web i sprawdź adresy."],
         ["root.edgeFieldMissing"
-            , "웹 Outlook에서 입력 칸({1})을 확인하지 못했습니다. 참조가 필요하면 작성 창에서 참조 칸을 표시하세요."
-            , "The web Outlook input field ({1}) could not be confirmed. If you need Cc, show the Cc field in the compose pane."
-            , "Nie można potwierdzić pola ({1}) w Outlooku w sieci Web. Jeśli potrzebujesz kopii, pokaż pole DW w oknie tworzenia."],
+            , "웹 Outlook에서 입력 칸({1})을 확인하지 못했습니다."
+            , "The web Outlook input field ({1}) could not be confirmed."
+            , "Nie można potwierdzić pola ({1}) w Outlooku w sieci Web."],
         ["root.notNewOutlook"
             , "활성 창이 New Outlook 이 아닙니다 (클래스: {1})"
             , "The active window is not New Outlook (class: {1})"

@@ -20,6 +20,7 @@ class MemoryClipboard {
     _fragment := ""
     _text := ""
     _restoreFails := false
+    _sequence := 1
 
     __New(timeline := "") {
         this._timeline := timeline
@@ -42,22 +43,38 @@ class MemoryClipboard {
     ; --- ClipboardService 와 동일한 API ---
     BeginSession() {
         this._Mark("BeginSession", "")
-        return { Changed: false, Id: A_TickCount }
+        return { Changed: false, Seq: this._sequence }
     }
 
     PublishText(session, text) {
-        session.Changed := true
+        this._BeginWrite(session)
         this.Published.Push({ Kind: "Text", Text: text, Html: "" })
         this._Mark("PublishText", text)
     }
 
     PublishHtml(session, html, plainText := "") {
-        session.Changed := true
+        this._BeginWrite(session)
         this.Published.Push({ Kind: "Html", Text: plainText, Html: html })
         this._Mark("PublishHtml", html)
     }
 
+    AssertUnchanged(session) {
+        if (session.Seq != this._sequence)
+            throw I18n.Err("dom.clipChangedDuringDraft")
+    }
+
+    _BeginWrite(session) {
+        this.AssertUnchanged(session)
+        session.Changed := true
+        this._sequence++
+        session.Seq := this._sequence
+    }
+
     Restore(session) {
+        if (session.Seq != this._sequence) {
+            this._Mark("RestoreSkipped", "")
+            return false
+        }
         if (this._restoreFails) {
             this._Mark("RestoreFailed", "")
             return
@@ -72,6 +89,7 @@ class MemoryClipboard {
 
     SetText(text) {
         this._text := text
+        this._sequence++
     }
 
     GetText() {

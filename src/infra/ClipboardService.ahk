@@ -64,6 +64,8 @@ class ClipboardService {
         this._Record("PublishHtml", StrLen(html))
     }
 
+    AssertUnchanged(session) => HtmlClipboard.AssertUnchanged(session)
+
     ; 복원은 절대 던지지 않는다. 복원 실패가 전달 작업 자체를 깨면 안 된다.
     ; session.Changed 가 거짓이면 HtmlClipboard 가 아무것도 하지 않는다.
     ; 반환: 복원했으면 true, 건너뛰었거나(다른 프로세스가 덮어씀 포함) 실패했으면 false.

@@ -32,6 +32,12 @@ class HtmlClipboard {
         throw I18n.Err("dom.clipChanged")
     }
 
+    static AssertUnchanged(session) {
+        sequence := DllCall("GetClipboardSequenceNumber", "UInt")
+        if (!sequence || sequence != session.Seq)
+            throw I18n.Err("dom.clipChangedDuringDraft")
+    }
+
     ; 클립보드가 이미 Open 상태인 것으로 가정
     static SetEncodedFormat(formatId, text, encoding) {
         count := StrPut(text, encoding)
@@ -83,6 +89,7 @@ class HtmlClipboard {
         try {
             this.Open()
             opened := true
+            this.AssertUnchanged(session)
 
             if !DllCall("EmptyClipboard", "Int")
                 throw Error("EmptyClipboard failed")
@@ -95,13 +102,13 @@ class HtmlClipboard {
             if htmlFormat
                 this.SetEncodedFormat(htmlFormat, htmlText, "UTF-8")
         } finally {
-            if opened
+            if opened {
+                ; Read our sequence before releasing the clipboard to another process.
+                if changed
+                    session.Seq := DllCall("GetClipboardSequenceNumber", "UInt")
                 DllCall("CloseClipboard")
+            }
             Critical oldCritical
-        }
-
-        if (changed) {
-            session.Seq := DllCall("GetClipboardSequenceNumber", "UInt")
         }
     }
 
@@ -121,7 +128,7 @@ class HtmlClipboard {
             this.Open()
             opened := true
 
-            if (DllCall("GetClipboardSequenceNumber", "UInt") != expectedSeq)
+            if (!expectedSeq || DllCall("GetClipboardSequenceNumber", "UInt") != expectedSeq)
                 return false ; 다른 프로세스가 이미 클립보드를 새로 덮어썼으므로 복원 생략
 
             A_Clipboard := savedClip

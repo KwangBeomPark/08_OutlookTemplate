@@ -5,7 +5,7 @@
 ;
 ; 계층: L2 응용. #Include 를 쓰지 않는다(조립 루트가 한다). 전역 변수를 만들지 않는다.
 ; 창·키보드·대기는 전부 주입받은 WindowDriver 를 거치고, 클립보드는 주입받은 객체
-; (HtmlClipboard 호환: BeginSession / PublishText / PublishHtml / Restore)를 거친다.
+; (ClipboardService: BeginSession / PublishText / PublishHtml / AssertUnchanged / Restore)를 거친다.
 ; 이 파일은 Send / WinActivate / Sleep / FileRead 를 직접 부르지 않는다.
 ;
 ; 기존 OutlookForwarder.ahk 의 치명적 버그 3개를 여기서 고친다.
@@ -200,6 +200,7 @@ class NewOutlookAdapter {
                     this._clipboard.PublishText(session, plain)
                 this._driver.Wait(t.BodyPasteMs, composeHwnd)
                 this._CheckInput(compose, "Body")
+                this._clipboard.AssertUnchanged(session)
                 this._driver.Paste(composeHwnd)
                 ; 버그 C 수정: WebView2 가 붙여넣기를 끝낼 때까지 복원하지 않고 기다린다
                 this._driver.Wait(t.ClipboardRestoreMs, composeHwnd)
@@ -238,8 +239,10 @@ class NewOutlookAdapter {
         this._clipboard.PublishText(session, this._JoinList(addresses, "; "))
         this._driver.Wait(pasteMs)
         this._CheckInput(compose, field)
+        this._clipboard.AssertUnchanged(session)
         this._driver.Paste(compose.Hwnd)
         this._driver.Wait(commitMs)
+        this._clipboard.AssertUnchanged(session)
         this._CommitRecipient(compose, field)
         this._driver.Wait(commitMs, compose.Hwnd)
     }
@@ -358,14 +361,20 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     static FieldOf(focus) {
         if !focus.Editable
             return ""
+        matched := ""
         for property in ["Name", "LabelName", "ContainerName"] {
             if !focus.HasOwnProp(property)
                 continue
-            field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.%property%, " :`t")), "")
-            if (field != "")
-                return field
+            name := StrLower(Trim(focus.%property%, " :`t" . Chr(0xA0)))
+            name := RegExReplace(name, ",[ `t]*edit(?:ing)?$")
+            field := StringsRoot.EdgeFieldNames.Get(name, "")
+            if (field = "")
+                continue
+            if (matched != "" && matched != field)
+                return ""
+            matched := field
         }
-        return ""
+        return matched
     }
 
     _ForwardKey() => "^+f"
@@ -394,64 +403,74 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     _InspectCompose(info, waitMs) {
         ; The draft can open without putting keyboard focus in To.
         remaining := Max(waitMs, 3500)
-        delay := Min(remaining, 175)
-        loop {
+        while (remaining > 0) {
+            delay := Min(remaining, 175)
             this._driver.Wait(delay, info.Hwnd)
             remaining -= delay
-            focus := this._CheckDocument(info.Hwnd, info.Web, false)
+            focus := this._CheckDocument(info.Hwnd, info.Web, false, true)
+            if !IsObject(focus)
+                continue
             candidates := []
             for field in this._FindToFields(info.Hwnd, focus.Document) {
                 if (field.Visible && field.Focusable)
                     candidates.Push(field)
             }
-            focus := this._CheckDocument(info.Hwnd, focus)
+            focus := this._CheckDocument(info.Hwnd, focus, true, true)
+            if !IsObject(focus)
+                continue
             if (EdgeOutlookAdapter.FieldOf(focus) = "To") {
                 ; GetFocusedElement can expose To before the document search lists it.
                 if (!this._WasPresent(info, focus)
                     && (candidates.Length = 0
                         || (candidates.Length = 1 && this._SameRecipientControl(focus, candidates[1])
                             && !this._WasPresent(info, candidates[1])))) {
-                    return { Hwnd: info.Hwnd, Web: focus }
+                    return { Hwnd: info.Hwnd, Web: focus, Fields: Map("To", focus) }
                 }
             } else if (candidates.Length = 1 && !this._WasPresent(info, candidates[1])) {
                 field := candidates[1]
                 this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
-                focus := this._CheckDocument(info.Hwnd, focus)
+                focus := this._CheckDocument(info.Hwnd, focus, true, true)
+                if !IsObject(focus)
+                    continue
                 if (EdgeOutlookAdapter.FieldOf(focus) = "To" && this._SameRecipientControl(focus, field)
                     && !this._WasPresent(info, focus)) {
-                    return { Hwnd: info.Hwnd, Web: focus }
+                    return { Hwnd: info.Hwnd, Web: focus, Fields: Map("To", focus) }
                 }
             }
-            if (remaining <= 0)
-                throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
-            delay := Min(remaining, 175)
         }
+        throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
     }
 
     _FindToFields(hwnd, document) {
         fields := []
         for editor in this._driver.EdgeEditors(hwnd, document) {
-            if (EdgeOutlookAdapter.FieldOf(editor) = "To")
-                fields.Push(editor)
-        }
-        ; A combo box and the edit control inside it represent one recipient field.
-        for child in fields.Clone() {
-            if (!IsObject(child.Container) || !child.Visible || !child.Focusable)
+            if (EdgeOutlookAdapter.FieldOf(editor) != "To")
                 continue
+            aliasIndex := 0
             for index, field in fields {
-                if this._driver.SameEdgeElement(child.Container, field.Element) {
-                    fields.RemoveAt(index)
+                if this._SameRecipientControl(editor, field) {
+                    aliasIndex := index
                     break
                 }
+            }
+            if !aliasIndex {
+                fields.Push(editor)
+            } else if (editor.Visible && (!field.Visible
+                || (editor.Focusable && (!field.Focusable || (IsObject(editor.Container) && !IsObject(field.Container)))))) {
+                ; Prefer the visible, focusable edit inside a recipient picker.
+                fields[aliasIndex] := editor
             }
         }
         return fields
     }
 
     _SameRecipientControl(a, b) {
+        aContainer := a.HasOwnProp("Container") ? a.Container : 0
+        bContainer := b.HasOwnProp("Container") ? b.Container : 0
         return this._driver.SameEdgeElement(a.Element, b.Element)
-            || (IsObject(a.Container) && this._driver.SameEdgeElement(a.Container, b.Element))
-            || (IsObject(b.Container) && this._driver.SameEdgeElement(a.Element, b.Container))
+            || (IsObject(aContainer) && this._driver.SameEdgeElement(aContainer, b.Element))
+            || (IsObject(bContainer) && this._driver.SameEdgeElement(a.Element, bContainer))
+            || (IsObject(aContainer) && IsObject(bContainer) && this._driver.SameEdgeElement(aContainer, bContainer))
     }
 
     _WasPresent(info, field) {
@@ -462,8 +481,10 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         return false
     }
 
-    _CheckDocument(hwnd, expected, sameUrl := true) {
+    _CheckDocument(hwnd, expected, sameUrl := true, allowUnavailable := false) {
         focus := this._driver.EdgeFocus(hwnd)
+        if (!IsObject(focus) && allowUnavailable && this._driver.IsActive(hwnd))
+            return ""
         if (!IsObject(focus) || !EdgeOutlookAdapter.IsMailUrl(focus.Url)
             || (sameUrl && focus.Url !== expected.Url)
             || !this._driver.SameEdgeDocument(focus.Document, expected.Document)) {
@@ -472,10 +493,36 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         return focus
     }
 
+    _CheckDraft(compose, focus) {
+        anchor := compose.Web
+        anchorFocused := EdgeOutlookAdapter.FieldOf(focus) = "To" && this._SameRecipientControl(anchor, focus)
+        if (!anchorFocused && !this._driver.EdgeControlInDocument(anchor.Element, focus.Document)
+            && !(IsObject(anchor.Container) && this._driver.EdgeControlInDocument(anchor.Container, focus.Document))) {
+            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+        }
+        for candidate in this._FindToFields(compose.Hwnd, focus.Document) {
+            if (candidate.Visible && candidate.Focusable && !this._SameRecipientControl(anchor, candidate))
+                throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+        }
+    }
+
     _CheckInput(compose, field) {
         focus := this._CheckDocument(compose.Hwnd, compose.Web)
         if (EdgeOutlookAdapter.FieldOf(focus) != field)
-            throw FocusLostError(this._lang.Tr("root.edgeFieldMissing", field))
+            this._FailMissingField(field)
+        if !this._SameRecipientControl(compose.Fields[field], focus)
+            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+        this._CheckDraft(compose, focus)
+        ; Inspecting the draft and its controls can take time. Recheck actual input focus.
+        focus := this._CheckDocument(compose.Hwnd, focus)
+        if (EdgeOutlookAdapter.FieldOf(focus) != field || !this._SameRecipientControl(compose.Fields[field], focus))
+            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+    }
+
+    _FailMissingField(field) {
+        if (field = "Cc")
+            throw FocusLostError(this._lang.Tr("root.edgeCcMissing"))
+        throw FocusLostError(this._lang.Tr("root.edgeFieldMissing", field))
     }
 
     _CommitRecipient(compose, field) {
@@ -493,14 +540,36 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     }
 
     _TabToField(compose, field, waitMs) {
-        loop 12 {
-            focus := this._CheckDocument(compose.Hwnd, compose.Web)
-            if (EdgeOutlookAdapter.FieldOf(focus) = field)
+        focus := this._CheckDocument(compose.Hwnd, compose.Web)
+        loop 13 {
+            current := EdgeOutlookAdapter.FieldOf(focus)
+            this._CheckDraft(compose, focus)
+            if (current = field) {
+                compose.Fields[field] := focus
                 return
+            }
+            if ((field = "Cc" && current = "Body") || A_Index = 13)
+                break
+            before := this._CheckDocument(compose.Hwnd, focus)
+            if !this._driver.SameEdgeElement(before.Element, focus.Element)
+                throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
             this._driver.SendKeys(compose.Hwnd, "{Tab}")
-            this._driver.Wait(Max(waitMs, 25), compose.Hwnd)
+            focus := this._WaitForTabFocus(compose, before, waitMs)
+            if !IsObject(focus)
+                break
         }
-        this._CheckInput(compose, field)
+        this._FailMissingField(field)
+    }
+
+    _WaitForTabFocus(compose, before, waitMs) {
+        ; Edge can report the prior element briefly after Tab. Don't send another Tab while waiting.
+        loop 5 {
+            this._driver.Wait(A_Index = 1 ? Max(waitMs, 25) : 50, compose.Hwnd)
+            focus := this._CheckDocument(compose.Hwnd, before, true, true)
+            if (IsObject(focus) && !this._driver.SameEdgeElement(before.Element, focus.Element))
+                return focus
+        }
+        return ""
     }
 }
 

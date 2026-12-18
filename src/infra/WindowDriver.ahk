@@ -166,10 +166,9 @@ class WindowDriver {
                         return ""
                     document := node
                 }
-                ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)
-                if !parent
+                node := this._EdgeParent(node, walker)
+                if !IsObject(node)
                     return ""
-                node := ComValue(13, parent, 1)
             }
         }
         return ""
@@ -214,6 +213,22 @@ class WindowDriver {
         return editors
     }
 
+    EdgeControlInDocument(element, document) {
+        try {
+            ComCall(16, this._EdgeAutomation(), "Ptr*", &walker := 0) ; RawViewWalker
+            walker := ComValue(13, walker, 1)
+            node := element
+            loop 64 {
+                node := this._EdgeParent(node, walker)
+                if !IsObject(node)
+                    return false
+                if (this._EdgeControlType(node) = 50030)
+                    return this.SameEdgeDocument(node, document)
+            }
+        }
+        return false
+    }
+
     FocusEdgeEditor(hwnd, element) {
         if (this.IsActive(hwnd) && this.WindowProcessName(hwnd) = "msedge.exe") {
             ; SetFocus can fail while the draft is opening. The caller checks actual focus.
@@ -231,10 +246,9 @@ class WindowDriver {
         }
         node := element
         loop 64 {
-            ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)
-            if !parent
+            node := this._EdgeParent(node, walker)
+            if !IsObject(node)
                 return info
-            node := ComValue(13, parent, 1)
             type := this._EdgeControlType(node)
             if (type = 50030) { ; Document
                 info.Editable := this.SameEdgeDocument(node, document)
@@ -246,6 +260,11 @@ class WindowDriver {
             }
         }
         return info
+    }
+
+    _EdgeParent(node, walker) {
+        ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)
+        return parent ? ComValue(13, parent, 1) : 0
     }
 
     _EdgeEditorCondition(uia) {

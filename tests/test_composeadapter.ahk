@@ -636,13 +636,22 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     ToVisible := true
     OmitEditorList := false
     FocusUsesContainer := false
+    FocusUnavailable := false
+    CcVisible := true
+    CcLabel := "Cc"
+    BodyLabel := "Message body"
+    DelayNextTab := false
 
     WindowProcessName(hwnd) => this.ProcessName
     EdgeFocus(hwnd) {
-        if (!this.IsActive(hwnd) || this.ProcessName != "msedge.exe")
+        if (!this.IsActive(hwnd) || this.ProcessName != "msedge.exe" || this.FocusUnavailable)
             return ""
         focus := { Url: this.Url, Document: this.Document, Name: this.Field
             , Element: this.Field, Editable: this.Field != "" }
+        if (this.Field = "Cc")
+            focus.Name := this.CcLabel
+        if (this.Field = "Message body")
+            focus.Name := this.BodyLabel
         if (this.Field = "To" && this.ToEditors.Length) {
             editor := this.ToEditors[1]
             focus.Element := this.FocusUsesContainer ? editor.Container : editor.Element
@@ -656,6 +665,17 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     SameEdgeDocument(a, b) => a = b
     SameEdgeElement(a, b) => (IsObject(a) && IsObject(b)) ? a = b : (!IsObject(a) && !IsObject(b) && a = b)
     EdgeEditors(hwnd, document) => this.OmitEditorList ? [] : this.ToEditors
+
+    EdgeControlInDocument(element, document) {
+        if (document != this.Document)
+            return false
+        for editor in this.ToEditors {
+            if (this.SameEdgeElement(element, editor.Element)
+                || (IsObject(editor.Container) && this.SameEdgeElement(element, editor.Container)))
+                return true
+        }
+        return false
+    }
 
     AddToEditor(element) {
         this.ToEditors.Push({
@@ -676,12 +696,24 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
             this.AddToEditor("draft-to")
             this.Field := this.FocusForwardTo ? "To" : "Message body"
         } else if (keys = "{Tab}") {
-            switch this.Field {
-                case "To": this.Field := "Cc"
-                case "Cc": this.Field := "Subject"
-                case "Subject": this.Field := "Message body"
-            }
+            if this.DelayNextTab
+                this.DelayNextTab := false
+            else
+                this.AdvanceTab()
         }
+    }
+
+    AdvanceTab() {
+        switch this.Field {
+            case "To": this.Field := this.CcVisible ? "Cc" : "Subject"
+            case "Cc": this.Field := "Subject"
+            case "Subject": this.Field := "Message body"
+        }
+    }
+
+    ReplaceDraftTo() {
+        this.ToEditors := []
+        this.AddToEditor("different-draft-to")
     }
 
     SendCommit(hwnd, recheck := "") {
@@ -794,6 +826,7 @@ CaseEdgeRecognizesTheLinkedLabelAndPickerWrapper() {
     s.Drv.ToContainer := {}
     s.Drv.ToContainerName := "To"
     s.Drv.FocusUsesContainer := true
+    s.Drv.OnWait((d, n) => (n = 1 ? d.AddToEditor("alias-of-draft-to") : 0))
     T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
     T.Equal(s.Drv.FocusMoves.Length, 0)
     T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
@@ -844,5 +877,80 @@ CaseEdgeStopsBeforePastingUnverifiedTo() {
     T.Equal(s.Clip.Published.Length, 0)
 }
 T.Case("Edge 웹 Outlook: 기존·중복 To, 초점 이동 실패와 탭 변경에서는 붙여넣지 않는다", "F-100", CaseEdgeStopsBeforePastingUnverifiedTo)
+
+CaseEdgeWaitsThroughBriefUnavailableDocumentFocus() {
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (d.FocusUnavailable := n = 1))
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+}
+T.Case("Edge 웹 Outlook: 초안 로딩 중 잠시 사라진 초점은 같은 탭에서 다시 확인한다", "F-100", CaseEdgeWaitsThroughBriefUnavailableDocumentFocus)
+
+CaseEdgeRefusesConflictingRecipientLabels() {
+    s := MakeEdgeSetup()
+    s.Drv.ToLinkedLabel := "Cc"
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"], [], "")), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+}
+T.Case("Edge 웹 Outlook: To와 Cc로 다르게 표시된 컨트롤에는 입력하지 않는다", "F-100", CaseEdgeRefusesConflictingRecipientLabels)
+
+CaseEdgeStopsWhenDraftChangesInSameTab() {
+    for step in [2, 3, 4] {
+        s := MakeEdgeSetup()
+        s.Drv.OnWait((d, n) => (n = step ? d.ReplaceDraftTo() : 0))
+        T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeDraftChanged"))
+        expected := (step = 2) ? "^+f" : (step = 3) ? "^+f ^v" : "^+f ^v {Enter}"
+        T.Equal(s.Drv.KeyTrace(), expected)
+        T.Equal(s.Clip.Published.Length, 1)
+    }
+
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 2 ? d.AddToEditor("competing-draft-to") : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeDraftChanged"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+}
+T.Case("Edge 웹 Outlook: 같은 문서의 다른 초안에도 붙여넣기나 Enter를 계속하지 않는다", "F-100", CaseEdgeStopsWhenDraftChangesInSameTab)
+
+CaseEdgeSkipsCcWhenNotRequestedAndGuardsHiddenCc() {
+    s := MakeEdgeSetup()
+    s.Drv.CcVisible := false
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"])).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter} {Tab} {Tab} ^v")
+
+    s := MakeEdgeSetup()
+    s.Drv.CcVisible := false
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"], ["cc@example.com"])), Lang("ko").Tr("root.edgeCcMissing"))
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter} {Tab} {Tab}")
+    T.Equal(s.Clip.Published.Length, 1)
+}
+T.Case("Edge 웹 Outlook: 숨은 Cc는 참조를 요청한 경우에만 중단한다", "F-100", CaseEdgeSkipsCcWhenNotRequestedAndGuardsHiddenCc)
+
+CaseEdgeWaitsForTabInsteadOfSkippingCc() {
+    s := MakeEdgeSetup()
+    s.Drv.DelayNextTab := true
+    s.Drv.CcLabel := "Cc, edit"
+    s.Drv.BodyLabel := "Message body, editing"
+    s.Drv.OnWait((d, n) => (n = 6 ? d.AdvanceTab() : 0))
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], ["cc@example.com"])).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter} {Tab} ^v {Enter} {Tab} {Tab} ^v")
+    T.Equal(s.Clip.Published[2].Text, "cc@example.com")
+}
+T.Case("Edge 웹 Outlook: Tab 초점이 늦게 옮겨도 Cc 칸을 건너뛰지 않는다", "F-100", CaseEdgeWaitsForTabInsteadOfSkippingCc)
+
+CaseEdgeStopsIfClipboardChangesBeforePaste() {
+    for step in [2, 3, 4, 9] {
+        s := MakeEdgeSetup()
+        clip := s.Clip
+        s.Drv.OnWait((d, n) => (n = step ? clip.SetText("user copied text") : 0))
+        T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("dom.clipChangedDuringDraft"))
+        expected := (step = 2) ? "^+f" : (step = 3) ? "^+f ^v" : "^+f ^v {Enter} {Tab} {Tab} {Tab}"
+        T.Equal(s.Drv.KeyTrace(), expected)
+        history := s.Clip.History
+        T.Equal(history[history.Length].Op, "RestoreSkipped")
+        T.Equal(s.Clip.GetText(), "user copied text")
+    }
+}
+T.Case("Edge 웹 Outlook: 도중에 다른 내용이 복사되면 붙여넣거나 덮어쓰지 않는다", "F-100", CaseEdgeStopsIfClipboardChangesBeforePaste)
 
 ExitApp T.Summary()
