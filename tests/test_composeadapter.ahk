@@ -618,4 +618,83 @@ CaseFailureViewNoOffer() {
 }
 T.Case("사전 검사 실패와 직접 취소는 단추 · 제목 없이 메시지만", "F-107", CaseFailureViewNoOffer)
 
+class SimulatedEdgeDriver extends FakeWindowDriver {
+    ProcessName := "msedge.exe"
+    Url := "https://outlook.office.com/mail/inbox"
+    Document := 12
+    Field := ""
+    OpenForward := true
+    SwitchOnCommit := false
+
+    WindowProcessName(hwnd) => this.ProcessName
+    EdgeFocus(hwnd) {
+        if (!this.IsActive(hwnd) || this.ProcessName != "msedge.exe")
+            return ""
+        return { Url: this.Url, Document: this.Document, Name: this.Field, Editable: this.Field != "" }
+    }
+    SameEdgeDocument(a, b) => a = b
+
+    SendKeys(hwnd, keys) {
+        super.SendKeys(hwnd, keys)
+        if (keys = "^+f" && this.OpenForward)
+            this.Field := "To"
+        else if (keys = "{Tab}") {
+            switch this.Field {
+                case "To": this.Field := "Cc"
+                case "Cc": this.Field := "Subject"
+                case "Subject": this.Field := "Message body"
+            }
+        }
+    }
+
+    SendCommit(hwnd, recheck := "") {
+        if this.SwitchOnCommit
+            this.Document += 1
+        super.SendCommit(hwnd, recheck)
+    }
+}
+
+MakeEdgeSetup() {
+    drv := SimulatedEdgeDriver()
+    drv.AddWindow(1001, "Chrome_WidgetWin_1")
+    return { Drv: drv, Service: ComposeService(drv, MemoryClipboard(), FakeSettings()) }
+}
+
+CaseEdgeWebForwardUsesVerifiedFields() {
+    s := MakeEdgeSetup()
+    res := s.Service.Execute(MakeDraft(["to@example.com"], ["cc@example.com"]))
+    T.True(res.Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter} {Tab} ^v {Enter} {Tab} {Tab} ^v")
+    T.Equal(s.Drv.Activations.Length, 0)
+}
+T.Case("Edge 웹 Outlook: 웹 전달 키로 초안을 열고 입력 칸을 확인한다", "F-100", CaseEdgeWebForwardUsesVerifiedFields)
+
+CaseEdgeRefusesWrongTabOrBrowser() {
+    for url in ["https://outlook.office.com.example.org/mail/inbox", "http://outlook.office.com/mail"
+        , "https://outlook.live.com/calendar", "https://example.org/mail"] {
+        s := MakeEdgeSetup()
+        s.Drv.Url := url
+        T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeSelectMessage"))
+        T.Equal(s.Drv.SentKeys.Length, 0)
+    }
+    s := MakeEdgeSetup()
+    s.Drv.ProcessName := "chrome.exe"
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.notSupportedOutlook", "Chrome_WidgetWin_1"))
+    T.Equal(s.Drv.SentKeys.Length, 0)
+}
+T.Case("Edge 웹 Outlook: 다른 탭과 브라우저에는 입력하지 않는다", "F-100", CaseEdgeRefusesWrongTabOrBrowser)
+
+CaseEdgeRequiresComposeAndRecipientFocus() {
+    noDraft := MakeEdgeSetup()
+    noDraft.Drv.OpenForward := false
+    T.Throws(() => noDraft.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(noDraft.Drv.KeyTrace(), "^+f")
+
+    moved := MakeEdgeSetup()
+    moved.Drv.SwitchOnCommit := true
+    T.Throws(() => moved.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeFocusChanged"))
+    T.Equal(moved.Drv.KeyTrace(), "^+f ^v")
+}
+T.Case("Edge 웹 Outlook: 초안이나 입력 탭이 확인되지 않으면 멈춘다", "F-100", CaseEdgeRequiresComposeAndRecipientFocus)
+
 ExitApp T.Summary()

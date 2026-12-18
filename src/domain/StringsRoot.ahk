@@ -282,6 +282,22 @@ class StringsRoot {
             , "{1} 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요"
             , "{1} is not supported. Use New Outlook instead"
             , "{1} nie jest obsługiwany. Użyj New Outlook"],
+        ["root.edgeSelectMessage"
+            , "Edge의 웹 Outlook 메일 탭에서 전달할 메시지를 선택하고 다시 시도하세요."
+            , "Select the message to forward in the Outlook on the web mail tab in Edge, then try again."
+            , "Wybierz wiadomość do przekazania na karcie poczty Outlook w Edge i spróbuj ponownie."],
+        ["root.edgeForwardNotReady"
+            , "웹 Outlook의 전달 초안에서 받는 사람 칸을 확인하지 못했습니다. 웹 Outlook의 단축키 설정이 Outlook으로 되어 있는지 확인하세요."
+            , "The To field in the web Outlook forward draft could not be confirmed. Check that Outlook is selected as the keyboard shortcut style."
+            , "Nie można potwierdzić pola Do w szkicu przekazania w Outlooku w sieci Web. Sprawdź, czy styl skrótów klawiaturowych ustawiono na Outlook."],
+        ["root.edgeFocusChanged"
+            , "Edge에서 웹 Outlook 메일 탭이나 초점이 바뀌어 입력을 멈췄습니다."
+            , "Input stopped because the Outlook mail tab or focus changed in Edge."
+            , "Wprowadzanie przerwano, ponieważ w Edge zmieniła się karta poczty Outlook lub fokus."],
+        ["root.edgeFieldMissing"
+            , "웹 Outlook에서 입력 칸({1})을 확인하지 못했습니다. 참조가 필요하면 작성 창에서 참조 칸을 표시하세요."
+            , "The web Outlook input field ({1}) could not be confirmed. If you need Cc, show the Cc field in the compose pane."
+            , "Nie można potwierdzić pola ({1}) w Outlooku w sieci Web. Jeśli potrzebujesz kopii, pokaż pole DW w oknie tworzenia."],
         ["root.notNewOutlook"
             , "활성 창이 New Outlook 이 아닙니다 (클래스: {1})"
             , "The active window is not New Outlook (class: {1})"

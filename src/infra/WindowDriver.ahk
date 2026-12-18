@@ -119,6 +119,108 @@ class WindowDriver {
         }
     }
 
+    WindowProcessName(hwnd) {
+        try return WinGetProcessName("ahk_id " . hwnd)
+        return ""
+    }
+
+    ; Read the focused Edge document through UI Automation without changing focus or clipboard.
+    EdgeFocus(hwnd) {
+        if (!this.IsActive(hwnd) || this.WindowProcessName(hwnd) != "msedge.exe")
+            return ""
+        try {
+            uia := this._EdgeAutomation()
+            ComCall(6, uia, "Ptr", hwnd, "Ptr*", &root := 0) ; ElementFromHandle
+            if !root
+                return ""
+            root := ComValue(13, root, 1)
+            ComCall(8, uia, "Ptr*", &focused := 0) ; GetFocusedElement
+            if !focused
+                return ""
+            node := ComValue(13, focused, 1)
+            ComCall(16, uia, "Ptr*", &walker := 0) ; RawViewWalker
+            if !walker
+                return ""
+            walker := ComValue(13, walker, 1)
+            kind := this._EdgeControlType(node)
+            name := (kind = 50004 || kind = 50003) ? this._EdgeName(node) : ""
+            document := 0
+            loop 64 {
+                ComCall(3, uia, "Ptr", ComObjValue(node), "Ptr", ComObjValue(root), "Int*", &atRoot := 0)
+                if atRoot {
+                    if (!IsObject(document) || !this.IsActive(hwnd))
+                        return ""
+                    url := this._EdgeDocumentUrl(document)
+                    return { Document: document, Url: url, Name: name, Editable: kind = 50004 || kind = 50003 }
+                }
+                if (this._EdgeControlType(node) = 50030) { ; Document
+                    ; Refuse focus within nested documents, including a message's embedded content.
+                    if IsObject(document)
+                        return ""
+                    document := node
+                }
+                ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)
+                if !parent
+                    return ""
+                node := ComValue(13, parent, 1)
+            }
+        }
+        return ""
+    }
+
+    SameEdgeDocument(a, b) {
+        ; IUIAutomation::CompareElements compares runtime identities across UIA lookups.
+        try {
+            uia := this._EdgeAutomation()
+            ComCall(3, uia, "Ptr", ComObjValue(a), "Ptr", ComObjValue(b), "Int*", &same := 0)
+            return same != 0
+        }
+        return false
+    }
+
+    _EdgeAutomation() {
+        static uia := ComObject("{FF48DBA4-60EF-4201-AA87-54103EEF594E}", "{30CBE57D-D9D0-452A-AB13-7AC5AC4825EE}")
+        return uia
+    }
+
+    _EdgeControlType(element) {
+        ComCall(21, element, "Int*", &kind := 0) ; CurrentControlType
+        return kind
+    }
+
+    _EdgeName(element) {
+        ComCall(23, element, "Ptr*", &name := 0) ; CurrentName
+        return WindowDriver._ReadBstr(name)
+    }
+
+    _EdgeDocumentUrl(document) {
+        ; Chromium exposes a document's committed URL through its Value pattern.
+        for property in [30045, 30093] { ; Value.Value, LegacyIAccessible.Value
+            value := Buffer(A_PtrSize = 8 ? 24 : 16, 0)
+            try {
+                ComCall(10, document, "Int", property, "Ptr", value) ; GetCurrentPropertyValue
+                if (NumGet(value, 0, "UShort") = 8) { ; VT_BSTR
+                    bstr := NumGet(value, 8, "Ptr")
+                    if bstr {
+                        url := StrGet(bstr, "UTF-16")
+                        if (url != "")
+                            return url
+                    }
+                }
+            } finally {
+                DllCall("OleAut32\VariantClear", "Ptr", value)
+            }
+        }
+        return ""
+    }
+
+    static _ReadBstr(value) {
+        if !value
+            return ""
+        try return StrGet(value, "UTF-16")
+        finally DllCall("OleAut32\SysFreeString", "Ptr", value)
+    }
+
     IsActive(hwnd) {
         if !hwnd
             return false
@@ -190,7 +292,7 @@ class WindowDriver {
     ; 수신자 칩 확정용 {Enter}. 맨 Enter 를 내보낼 수 있는 유일한 공개 경로.
     ; 수정키가 물리적으로 눌려 있으면 OS 가 Ctrl+Enter(즉시 발송)로 합성할 수 있으므로
     ; 먼저 떨어질 때까지 기다리고, 안 떨어지면 보내지 않고 던진다 (INV-06).
-    SendCommit(hwnd) {
+    SendCommit(hwnd, recheck := "") {
         if !this.IsActive(hwnd)
             this._BlockFocus("SendCommit", hwnd, "{Enter}")
 
@@ -203,6 +305,13 @@ class WindowDriver {
         if !this.IsActive(hwnd)
             this._BlockFocus("SendCommit", hwnd, "{Enter}")
 
+        if IsObject(recheck) {
+            recheck.Call()
+            if !this.IsActive(hwnd)
+                this._BlockFocus("SendCommit", hwnd, "{Enter}")
+            if this._AnyModifierDown()
+                this._BlockSafety("SendCommit", hwnd, "{Enter}", "", "dom.wdModifierHeld")
+        }
         this._Send("{Enter}")
         this._Record("SendCommit", hwnd, "{Enter}")
     }

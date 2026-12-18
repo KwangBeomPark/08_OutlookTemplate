@@ -156,7 +156,9 @@ class FakeWindowDriver {
         this._Record("Paste", hwnd, "^v", 0)
     }
 
-    SendCommit(hwnd) {
+    SendCommit(hwnd, recheck := "") {
+        if IsObject(recheck)
+            recheck.Call()
         if (this._modifiersHeld)
             throw Error("INV-06 위반: 수정키가 눌린 상태에서 Enter 를 보내려 했습니다")
         this._RequireActive(hwnd, "SendCommit")

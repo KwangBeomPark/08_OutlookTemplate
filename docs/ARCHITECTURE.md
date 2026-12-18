@@ -144,7 +144,7 @@ AHK v2 는 이를 언어로 강제할 수 없어서 두 가지로 대신한다.
 
 ### 2.5 작성 어댑터 경계
 
-`ComposeService` 가 현재 창의 클래스를 보고 어댑터를 고른다 (`ResolveAdapter`). 어댑터는 상속 없이 같은 메서드 관례를 따른다.
+`ComposeService`가 현재 창의 클래스와 브라우저 프로세스를 보고 어댑터를 고른다 (`ResolveAdapter`).
 
 ```
 Matches(winClass)          이 창이 내 것인가
@@ -153,7 +153,7 @@ CheckSupported(draft)      이 초안을 이 어댑터로 넣을 수 있는가
 FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로 채운다. 발송 키는 없다
 ```
 
-지원하는 것은 New Outlook(`NewOutlookAdapter`) 하나다 ([SPEC.md §4.2.1](SPEC.md)). 타이밍은 `SettingsStore.TimingProfile()` 이 주는 이름 있는 값을 쓰므로, 프리셋을 바꿔도 어댑터의 숫자를 고치지 않는다.
+`NewOutlookAdapter`는 New Outlook 앱을 처리한다. `EdgeOutlookAdapter`는 같은 초안 흐름을 사용하고 Edge의 메일 문서와 입력 칸을 추가로 확인한다 ([SPEC.md §4.2.1](SPEC.md)). 두 어댑터는 `SettingsStore.TimingProfile()`의 대기 값을 사용한다.
 
 **중요:** 키보드와 클립보드만으로는 필드 포커스를 항상 증명할 수 없다. 그래서 자동화는 초안까지만 만들고, 사용자가 초안을 검토한 뒤 직접 보낸다. 어떤 어댑터에도 발송 단계는 없다.
 

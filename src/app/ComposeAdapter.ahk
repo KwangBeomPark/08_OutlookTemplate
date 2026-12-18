@@ -133,11 +133,13 @@ class NewOutlookAdapter {
         if !check.IsValid
             this._Fail("Precheck", this._JoinList(check.Errors, "`n"), 0, false, "")
         info := this._InspectActive()
+        if (info.Problem != "")
+            this._Fail("Precheck", info.Problem, 0, false, "")
         hwnd := info.Hwnd
 
         ; 설정값 검증도 키를 보내기 전에 끝낸다 (중간에 숫자 오류로 멈추지 않도록)
         try {
-            forwardKey := String(this._settings.Get("ForwardKey"))
+            forwardKey := this._ForwardKey()
             tabCount := Integer(this._settings.Get("CcToBodyTabs"))
             t := this._settings.TimingProfile()
         } catch as cfgErr {
@@ -158,47 +160,26 @@ class NewOutlookAdapter {
 
             ; ---- 5. 전달 단축키 ----
             stage := "OpenCompose"
+            this._CheckForwardFocus(info)
             this._driver.SendKeys(hwnd, forwardKey)
             draftLeftOpen := true    ; 여기부터는 새 작성 창이 떴을 수 있다
 
             ; ---- 6. 작성 창 로딩 대기. 창이 바뀌는 게 정상이므로 guardHwnd 를 주지 않는다 ----
             this._driver.Wait(t.ForwardOpenMs)
 
-            ; ---- 7. 버그 A 수정: 대상 창 재해석. 이후 전부 이 핸들 기준 ----
-            active := this._driver.ActiveWindow()
-            if !active {
-                ; 전달 창이 제때 뜨지 않았다 - 기다리는 시간으로 고쳐질 수 있는 **유일한** 원인
-                late := FocusLostError(this._lang.Tr("root.noWindowAfter"))
-                late.TimingFix := true
-                throw late
-            }
-            activeClass := this._driver.WindowClass(active)
-            unsupportedName := this.UnsupportedName(activeClass)
-            if (unsupportedName != "")
-                throw FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
-            if !this.Matches(activeClass)
-                throw FocusLostError(this._lang.Tr("root.notOutlookAfter", activeClass))
-            composeHwnd := active
+            compose := this._InspectCompose(info)
+            composeHwnd := compose.Hwnd
 
-            ; ---- 8. To ----
             stage := "To"
-            this._FillRecipientField(composeHwnd, session, draft.To, t.ToPasteMs, t.ToCommitMs)
+            this._FillRecipientField(compose, "To", session, draft.To, t.ToPasteMs, t.ToCommitMs)
 
-            ; ---- 9. To -> Cc ----
             stage := "Cc"
-            this._driver.SendKeys(composeHwnd, "{Tab}")
-            this._driver.Wait(t.CcTabMs, composeHwnd)
-
-            ; ---- 10. Cc (없으면 붙여넣기와 확정을 건너뛴다. Tab 이동은 그대로) ----
+            this._NavigateCc(compose, draft, t)
             if (this._CountNonEmpty(draft.Cc) > 0)
-                this._FillRecipientField(composeHwnd, session, draft.Cc, t.CcPasteMs, t.CcCommitMs)
+                this._FillRecipientField(compose, "Cc", session, draft.Cc, t.CcPasteMs, t.CcCommitMs)
 
-            ; ---- 11. 버그 B 수정: 본문까지 Tab (설정값) ----
             stage := "NavigateBody"
-            loop tabCount {
-                this._driver.SendKeys(composeHwnd, "{Tab}")
-                this._driver.Wait(t.BodyTabMs, composeHwnd)
-            }
+            this._NavigateBody(compose, draft, t, tabCount)
 
             ; ---- 12. 본문 에디터 안착 대기 ----
             this._driver.Wait(t.BodyReadyMs, composeHwnd)
@@ -214,11 +195,13 @@ class NewOutlookAdapter {
                 else
                     note := this._lang.Tr("root.bodyNone")
             } else {
+                this._CheckInput(compose, "Body")
                 if (Trim(html) != "")
                     this._clipboard.PublishHtml(session, html, plain)
                 else
                     this._clipboard.PublishText(session, plain)
                 this._driver.Wait(t.BodyPasteMs, composeHwnd)
+                this._CheckInput(compose, "Body")
                 this._driver.Paste(composeHwnd)
                 ; 버그 C 수정: WebView2 가 붙여넣기를 끝낼 때까지 복원하지 않고 기다린다
                 this._driver.Wait(t.ClipboardRestoreMs, composeHwnd)
@@ -252,13 +235,55 @@ class NewOutlookAdapter {
     ; 받는 사람 칸 하나를 채우고 칩을 확정한다 (To / Cc 공용, 대기 값은 칸마다 따로).
     ; SendCommit 은 칩 확정용 {Enter} 의 유일하게 허용된 경로다.
     ;   클립보드에 올림 → pasteMs → 붙여넣기 → commitMs → Enter → commitMs
-    _FillRecipientField(composeHwnd, session, addresses, pasteMs, commitMs) {
+    _FillRecipientField(compose, field, session, addresses, pasteMs, commitMs) {
+        this._CheckInput(compose, field)
         this._clipboard.PublishText(session, this._JoinList(addresses, "; "))
         this._driver.Wait(pasteMs)
-        this._driver.Paste(composeHwnd)
+        this._CheckInput(compose, field)
+        this._driver.Paste(compose.Hwnd)
         this._driver.Wait(commitMs)
-        this._driver.SendCommit(composeHwnd)
-        this._driver.Wait(commitMs, composeHwnd)
+        this._CommitRecipient(compose, field)
+        this._driver.Wait(commitMs, compose.Hwnd)
+    }
+
+    _ForwardKey() => String(this._settings.Get("ForwardKey"))
+
+    _CheckForwardFocus(info) {
+    }
+
+    _CheckInput(compose, field) {
+    }
+
+    _CommitRecipient(compose, field) {
+        this._driver.SendCommit(compose.Hwnd)
+    }
+
+    _InspectCompose(info) {
+        active := this._driver.ActiveWindow()
+        if !active {
+            late := FocusLostError(this._lang.Tr("root.noWindowAfter"))
+            late.TimingFix := true
+            throw late
+        }
+        activeClass := this._driver.WindowClass(active)
+        unsupportedName := this.UnsupportedName(activeClass)
+        if (unsupportedName != "")
+            throw FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
+        if !this.Matches(activeClass)
+            throw FocusLostError(this._lang.Tr("root.notOutlookAfter", activeClass))
+        return { Hwnd: active }
+    }
+
+    _NavigateCc(compose, draft, t) {
+        this._driver.SendKeys(compose.Hwnd, "{Tab}")
+        this._driver.Wait(t.CcTabMs, compose.Hwnd)
+    }
+
+    _NavigateBody(compose, draft, t, tabCount) {
+        loop tabCount {
+            this._driver.SendKeys(compose.Hwnd, "{Tab}")
+            this._driver.Wait(t.BodyTabMs, compose.Hwnd)
+        }
     }
 
     ; 현재 활성 창을 살펴 { Hwnd, Class, Problem } 으로 돌려준다. Problem 이 "" 이면 지원 대상.
@@ -320,6 +345,97 @@ class NewOutlookAdapter {
     }
 }
 
+; Outlook on the web uses a distinct shortcut and verifies the active document and field.
+class EdgeOutlookAdapter extends NewOutlookAdapter {
+    Matches(winClass) {
+        return winClass = "Chrome_WidgetWin_1"
+            && this._driver.WindowProcessName(this._driver.ActiveWindow()) = "msedge.exe"
+    }
+
+    static IsMailUrl(url) {
+        return RegExMatch(url, "i)^https://outlook\.(?:office\.com|office365\.com|cloud\.microsoft|live\.com)/mail(?:[/?#]|$)") > 0
+    }
+
+    static FieldOf(focus) {
+        if !focus.Editable
+            return ""
+        switch StrLower(Trim(focus.Name, " :")) {
+            case "to", "받는 사람", "do", "to recipients": ; i18n-keep: external Outlook field labels
+                return "To"
+            case "cc", "참조", "dw", "cc recipients": ; i18n-keep: external Outlook field labels
+                return "Cc"
+            case "message body", "email body", "메일 본문", "메시지 본문", "본문", "treść wiadomości": ; i18n-keep: external Outlook field labels
+                return "Body"
+        }
+        return ""
+    }
+
+    _ForwardKey() => "^+f"
+
+    _InspectActive() {
+        hwnd := this._driver.ActiveWindow()
+        focus := this._driver.EdgeFocus(hwnd)
+        if (!IsObject(focus) || !EdgeOutlookAdapter.IsMailUrl(focus.Url) || focus.Editable)
+            return { Hwnd: hwnd, Problem: this._lang.Tr("root.edgeSelectMessage") }
+        return { Hwnd: hwnd, Problem: "", Web: focus }
+    }
+
+    _CheckForwardFocus(info) {
+        focus := this._CheckDocument(info.Hwnd, info.Web)
+        if focus.Editable
+            throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+    }
+
+    _InspectCompose(info) {
+        ; Forward in Edge opens inline. Do not follow a different tab or browser window.
+        focus := this._CheckDocument(info.Hwnd, info.Web, false)
+        if (EdgeOutlookAdapter.FieldOf(focus) != "To")
+            throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
+        return { Hwnd: info.Hwnd, Web: focus }
+    }
+
+    _CheckDocument(hwnd, expected, sameUrl := true) {
+        focus := this._driver.EdgeFocus(hwnd)
+        if (!IsObject(focus) || !EdgeOutlookAdapter.IsMailUrl(focus.Url)
+            || (sameUrl && focus.Url !== expected.Url)
+            || !this._driver.SameEdgeDocument(focus.Document, expected.Document)) {
+            throw FocusLostError(this._lang.Tr("root.edgeFocusChanged"))
+        }
+        return focus
+    }
+
+    _CheckInput(compose, field) {
+        focus := this._CheckDocument(compose.Hwnd, compose.Web)
+        if (EdgeOutlookAdapter.FieldOf(focus) != field)
+            throw FocusLostError(this._lang.Tr("root.edgeFieldMissing", field))
+    }
+
+    _CommitRecipient(compose, field) {
+        this._driver.SendCommit(compose.Hwnd, ObjBindMethod(this, "_CheckInput", compose, field))
+    }
+
+    _NavigateCc(compose, draft, t) {
+        if (this._CountNonEmpty(draft.Cc) > 0)
+            this._TabToField(compose, "Cc", t.CcTabMs)
+    }
+
+    _NavigateBody(compose, draft, t, tabCount) {
+        if (Trim(draft.HtmlBody) != "" || Trim(draft.PlainBody) != "")
+            this._TabToField(compose, "Body", t.BodyTabMs)
+    }
+
+    _TabToField(compose, field, waitMs) {
+        loop 12 {
+            focus := this._CheckDocument(compose.Hwnd, compose.Web)
+            if (EdgeOutlookAdapter.FieldOf(focus) = field)
+                return
+            this._driver.SendKeys(compose.Hwnd, "{Tab}")
+            this._driver.Wait(Max(waitMs, 25), compose.Hwnd)
+        }
+        this._CheckInput(compose, field)
+    }
+}
+
 ; ------------------------------------------------------------------------------
 ; ComposeService - 활성 창을 보고 어댑터를 골라 실행한다
 ; 새 클라이언트를 추가할 때는 이 파일의 기본 어댑터 목록만 고치면 된다.
@@ -327,7 +443,7 @@ class NewOutlookAdapter {
 class ComposeService {
     _lang := ""
 
-    ; adapters 를 비우면 기본 목록(New Outlook 하나)을 쓴다.
+    ; adapters 를 비우면 New Outlook 및 Edge 웹 Outlook 을 쓴다.
     ; useLang: Lang 객체 (메시지 글자). 안 주면 한국어다.
     __New(driver, clipboard, settings, adapters := "", useLang := 0) {
         this._lang := IsObject(useLang) ? useLang : Lang("ko")
@@ -335,7 +451,8 @@ class ComposeService {
         if IsObject(adapters)
             this._adapters := adapters
         else
-            this._adapters := [NewOutlookAdapter(driver, clipboard, settings, this._lang)]
+            this._adapters := [NewOutlookAdapter(driver, clipboard, settings, this._lang)
+                , EdgeOutlookAdapter(driver, clipboard, settings, this._lang)]
     }
 
     ; 현재 활성 창에 맞는 어댑터. 없으면 던진다.

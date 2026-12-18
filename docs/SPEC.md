@@ -123,15 +123,17 @@
 `body_id = NONE` 은 **본문을 새로 붙여넣지 않는다**는 뜻이다. Outlook이 이미 만든 전달 원문을 지운다는
 뜻이 아니다. v0.5의 3번 동작(`"Recipients applied — no body added."`)과 같다.
 
-### 4.2.1 지원 대상은 New Outlook 하나다 (DEC-04)
+### 4.2.1 전달 대상 (DEC-04)
 
-| 클라이언트 | 창 클래스 | 상태 |
-|---|---|---|
-| **New Outlook** (웹 기반) | `Outlook Host` | **지원.** 유일한 대상 |
-| Classic Outlook | `rctrl_renwnd32` | **미지원.** 대상 환경에서 사용 불가 |
+| 클라이언트 | 확인 방법 |
+|---|---|
+| New Outlook | `Outlook Host` 창 |
+| Microsoft Edge의 웹 Outlook | Edge의 활성 메일 문서와 입력 칸을 Windows UI Automation으로 확인 |
+| Classic Outlook | 미지원 |
 
-대상 환경에서 Classic Outlook을 쓸 수 없으므로 어댑터를 하나만 만든다.
-검증할 수 없는 클라이언트를 "지원"이라고 적지 않는다(INV-05).
+웹 Outlook은 단축키 방식을 Outlook으로 설정하고, 메일 목록에서 전달할 메시지를 선택한다.
+전달 초안을 여는 키는 `Ctrl+Shift+F`다. 이후 같은 메일 문서의 받는 사람, 참조, 본문 칸을 확인하고 입력한다.
+참조가 필요하면 작성 창에서 참조 칸을 표시한다. 탭이 바뀌거나 칸을 확인할 수 없으면 입력을 멈춘다.
 
 **이 선택이 3단계를 어렵게 만든다는 점을 기록해 둔다.** New Outlook은 WebView2 기반이라
 `ControlGetFocus` 같은 Win32 조회로 필드 포커스를 확인할 수 없다. 즉 **"지금 커서가 본문에

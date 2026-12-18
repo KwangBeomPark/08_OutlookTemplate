@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.1 — Edge 웹 Outlook 전달 초안
+
+릴리스 노트는 [v1.6.1](docs/release-notes/v1.6.1.md)에서 확인할 수 있습니다.
+
+- Edge의 웹 Outlook에서 선택한 메일을 전달 초안으로 열 수 있습니다. 웹 Outlook 단축키 방식은 Outlook으로 설정해야 합니다. 메일 탭이나 입력 칸을 확인할 수 없으면 입력을 멈춥니다.
+
 ## 1.6.0 — 엑셀 없이 앱에서 설정 · 설정 공유 파일
 
 릴리즈 노트: [docs/release-notes/v1.6.0.md](docs/release-notes/v1.6.0.md)
