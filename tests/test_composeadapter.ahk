@@ -624,21 +624,52 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     Document := 12
     Field := ""
     OpenForward := true
+    FocusForwardTo := true
     SwitchOnCommit := false
+    RedirectFocus := false
+    FocusMoves := []
+    ToEditors := []
+    ToLabel := "To"
+    ToContainerName := ""
+    ToContainer := 0
 
     WindowProcessName(hwnd) => this.ProcessName
     EdgeFocus(hwnd) {
         if (!this.IsActive(hwnd) || this.ProcessName != "msedge.exe")
             return ""
-        return { Url: this.Url, Document: this.Document, Name: this.Field, Editable: this.Field != "" }
+        focus := { Url: this.Url, Document: this.Document, Name: this.Field
+            , Element: this.Field, Editable: this.Field != "" }
+        if (this.Field = "To" && this.ToEditors.Length) {
+            editor := this.ToEditors[1]
+            focus.Element := editor.Element
+            focus.Name := editor.Name
+            focus.ContainerName := editor.ContainerName
+        }
+        return focus
     }
     SameEdgeDocument(a, b) => a = b
+    SameEdgeElement(a, b) => (IsObject(a) && IsObject(b)) ? a = b : (!IsObject(a) && !IsObject(b) && a = b)
+    EdgeEditors(hwnd, document) => this.ToEditors
+
+    AddToEditor(element) {
+        this.ToEditors.Push({
+            Element: element, Name: this.ToLabel, ContainerName: this.ToContainerName
+            , Container: this.ToContainer, Editable: true, Visible: true, Focusable: true
+        })
+    }
+
+    FocusEdgeEditor(hwnd, element) {
+        this.FocusMoves.Push(element)
+        if !this.RedirectFocus
+            this.Field := "To"
+    }
 
     SendKeys(hwnd, keys) {
         super.SendKeys(hwnd, keys)
-        if (keys = "^+f" && this.OpenForward)
-            this.Field := "To"
-        else if (keys = "{Tab}") {
+        if (keys = "^+f" && this.OpenForward) {
+            this.AddToEditor("draft-to")
+            this.Field := this.FocusForwardTo ? "To" : "Message body"
+        } else if (keys = "{Tab}") {
             switch this.Field {
                 case "To": this.Field := "Cc"
                 case "Cc": this.Field := "Subject"
@@ -657,7 +688,8 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
 MakeEdgeSetup() {
     drv := SimulatedEdgeDriver()
     drv.AddWindow(1001, "Chrome_WidgetWin_1")
-    return { Drv: drv, Service: ComposeService(drv, MemoryClipboard(), FakeSettings()) }
+    clip := MemoryClipboard()
+    return { Drv: drv, Clip: clip, Service: ComposeService(drv, clip, FakeSettings()) }
 }
 
 CaseEdgeWebForwardUsesVerifiedFields() {
@@ -696,5 +728,79 @@ CaseEdgeRequiresComposeAndRecipientFocus() {
     T.Equal(moved.Drv.KeyTrace(), "^+f ^v")
 }
 T.Case("Edge 웹 Outlook: 초안이나 입력 탭이 확인되지 않으면 멈춘다", "F-100", CaseEdgeRequiresComposeAndRecipientFocus)
+
+CaseEdgeFindsToWhenDraftFocusesBody() {
+    s := MakeEdgeSetup()
+    s.Drv.FocusForwardTo := false
+    s.Drv.ToLabel := "To, edit"
+    res := s.Service.Execute(MakeDraft(["to@example.com"], []))
+    T.True(res.Ok)
+    T.Equal(s.Drv.FocusMoves.Length, 1)
+    T.Equal(s.Drv.FocusMoves[1], "draft-to")
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter} {Tab} {Tab} {Tab} ^v")
+    T.Equal(s.Clip.Published[1].Text, "to@example.com")
+}
+T.Case("Edge 웹 Outlook: 본문에 초점이 있는 전달 초안에서도 받는 사람을 채운다", "F-100", CaseEdgeFindsToWhenDraftFocusesBody)
+
+CaseEdgeFindsDelayedToWithComboBoxLabel() {
+    s := MakeEdgeSetup()
+    s.Drv.OpenForward := false
+    s.Drv.ToLabel := ""
+    s.Drv.ToContainerName := "To"
+    s.Drv.OnWait((d, n) => (n = 15 ? ShowEdgeRecipientComboBox(d) : 0))
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.FocusMoves.Length, 1)
+    T.Equal(s.Drv.FocusMoves[1], "draft-to")
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+}
+T.Case("Edge 웹 Outlook: 늦게 열리는 초안의 콤보 상자에서 To 입력 칸을 찾는다", "F-100", CaseEdgeFindsDelayedToWithComboBoxLabel)
+
+ShowEdgeRecipientComboBox(drv) {
+    wrapper := {}
+    drv.ToContainer := wrapper
+    drv.AddToEditor("draft-to")
+    drv.ToEditors.Push({ Element: wrapper, Name: "To", ContainerName: ""
+        , Container: 0, Editable: true, Visible: true, Focusable: true })
+}
+
+CaseEdgeStopsBeforePastingUnverifiedTo() {
+    s := MakeEdgeSetup()
+    s.Drv.AddToEditor("existing-to")
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeSelectMessage"))
+    T.Equal(s.Drv.SentKeys.Length, 0)
+    T.Equal(s.Clip.Published.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.OpenForward := false
+    s.Drv.AddToEditor("hidden-existing-to")
+    s.Drv.ToEditors[1].Visible := false
+    s.Drv.OnWait((d, n) => (n = 3 ? (d.ToEditors[1].Visible := true) : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+    T.Equal(s.Drv.FocusMoves.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 1 ? d.AddToEditor("second-to") : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+    T.Equal(s.Drv.FocusMoves.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.FocusForwardTo := false
+    s.Drv.RedirectFocus := true
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.OpenForward := false
+    s.Drv.OnWait((d, n) => (n = 3 ? (d.Document += 1) : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeFocusChanged"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+}
+T.Case("Edge 웹 Outlook: 기존·중복 To, 초점 이동 실패와 탭 변경에서는 붙여넣지 않는다", "F-100", CaseEdgeStopsBeforePastingUnverifiedTo)
 
 ExitApp T.Summary()

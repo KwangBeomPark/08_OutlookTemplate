@@ -142,8 +142,9 @@ class WindowDriver {
             if !walker
                 return ""
             walker := ComValue(13, walker, 1)
-            kind := this._EdgeControlType(node)
-            name := (kind = 50004 || kind = 50003) ? this._EdgeName(node) : ""
+            element := node
+            kind := this._EdgeControlType(element)
+            editable := kind = 50004 || kind = 50003
             document := 0
             loop 64 {
                 ComCall(3, uia, "Ptr", ComObjValue(node), "Ptr", ComObjValue(root), "Int*", &atRoot := 0)
@@ -151,7 +152,13 @@ class WindowDriver {
                     if (!IsObject(document) || !this.IsActive(hwnd))
                         return ""
                     url := this._EdgeDocumentUrl(document)
-                    return { Document: document, Url: url, Name: name, Editable: kind = 50004 || kind = 50003 }
+                    if editable
+                        info := this._EdgeEditorInfo(element, kind, walker, document)
+                    else
+                        info := { Element: element, Editable: false }
+                    info.Document := document
+                    info.Url := url
+                    return info
                 }
                 if (this._EdgeControlType(node) = 50030) { ; Document
                     ; Refuse focus within nested documents, including a message's embedded content.
@@ -168,7 +175,9 @@ class WindowDriver {
         return ""
     }
 
-    SameEdgeDocument(a, b) {
+    SameEdgeDocument(a, b) => this.SameEdgeElement(a, b)
+
+    SameEdgeElement(a, b) {
         ; IUIAutomation::CompareElements compares runtime identities across UIA lookups.
         try {
             uia := this._EdgeAutomation()
@@ -176,6 +185,84 @@ class WindowDriver {
             return same != 0
         }
         return false
+    }
+
+    EdgeEditors(hwnd, document) {
+        if (!this.IsActive(hwnd) || this.WindowProcessName(hwnd) != "msedge.exe")
+            throw FocusLostError()
+        uia := this._EdgeAutomation()
+        ComCall(16, uia, "Ptr*", &walker := 0) ; RawViewWalker
+        walker := ComValue(13, walker, 1)
+        condition := this._EdgeEditorCondition(uia)
+        ComCall(6, document, "Int", 4, "Ptr", ComObjValue(condition), "Ptr*", &found := 0) ; FindAll descendants
+        found := ComValue(13, found, 1)
+        ComCall(3, found, "Int*", &count := 0) ; IUIAutomationElementArray::Length
+        editors := []
+        loop count {
+            ComCall(4, found, "Int", A_Index - 1, "Ptr*", &element := 0) ; GetElement
+            element := ComValue(13, element, 1)
+            info := this._EdgeEditorInfo(element, this._EdgeControlType(element), walker, document)
+            if info.Editable {
+                ComCall(38, element, "Int*", &offscreen := 0) ; CurrentIsOffscreen
+                ComCall(27, element, "Int*", &canFocus := 0) ; CurrentIsKeyboardFocusable
+                ComCall(28, element, "Int*", &enabled := 0) ; CurrentIsEnabled
+                info.Visible := !offscreen
+                info.Focusable := canFocus && enabled
+                editors.Push(info)
+            }
+        }
+        return editors
+    }
+
+    FocusEdgeEditor(hwnd, element) {
+        if (this.IsActive(hwnd) && this.WindowProcessName(hwnd) = "msedge.exe") {
+            ; SetFocus can fail while the draft is opening. The caller checks actual focus.
+            try ComCall(3, element)
+        }
+    }
+
+    _EdgeEditorInfo(element, kind, walker, document) {
+        info := { Element: element, Name: this._EdgeName(element), Container: 0, ContainerName: "", Editable: false }
+        node := element
+        loop 64 {
+            ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)
+            if !parent
+                return info
+            node := ComValue(13, parent, 1)
+            type := this._EdgeControlType(node)
+            if (type = 50030) { ; Document
+                info.Editable := this.SameEdgeDocument(node, document)
+                return info
+            }
+            if (kind = 50004 && type = 50003 && !IsObject(info.Container)) {
+                info.Container := node
+                info.ContainerName := this._EdgeName(node)
+            }
+        }
+        return info
+    }
+
+    _EdgeEditorCondition(uia) {
+        static condition := 0
+        if !condition {
+            controls := []
+            for type in [50004, 50003] { ; Edit, ComboBox
+                ; CreatePropertyCondition takes a VT_I4 VARIANT by value. Win64 passes it
+                ; by pointer to a copy. Win32 passes its four DWORDs directly on the stack.
+                if (A_PtrSize = 8) {
+                    value := Buffer(24, 0)
+                    NumPut("UShort", 3, value, 0)
+                    NumPut("Int", type, value, 8)
+                    ComCall(23, uia, "Int", 30003, "Ptr", value, "Ptr*", &control := 0)
+                } else {
+                    ComCall(23, uia, "Int", 30003, "UInt", 3, "UInt", 0, "Int", type, "UInt", 0, "Ptr*", &control := 0)
+                }
+                controls.Push(ComValue(13, control, 1))
+            }
+            ComCall(28, uia, "Ptr", ComObjValue(controls[1]), "Ptr", ComObjValue(controls[2]), "Ptr*", &combined := 0) ; CreateOrCondition
+            condition := ComValue(13, combined, 1)
+        }
+        return condition
     }
 
     _EdgeAutomation() {

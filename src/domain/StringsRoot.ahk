@@ -17,7 +17,7 @@ class StringsRoot {
 
     ; UI Automation names supplied by web Outlook, independent of the app language.
     static EdgeFieldNames := Map(
-        "to", "To", "받는 사람", "To", "do", "To", "to recipients", "To",
+        "to", "To", "받는 사람", "To", "do", "To", "to recipients", "To", "to, edit", "To",
         "cc", "Cc", "참조", "Cc", "dw", "Cc", "cc recipients", "Cc",
         "message body", "Body", "email body", "Body", "메일 본문", "Body",
         "메시지 본문", "Body", "본문", "Body", "treść wiadomości", "Body")
@@ -295,9 +295,9 @@ class StringsRoot {
             , "Select the message to forward in the Outlook on the web mail tab in Edge, then try again."
             , "Wybierz wiadomość do przekazania na karcie poczty Outlook w Edge i spróbuj ponownie."],
         ["root.edgeForwardNotReady"
-            , "웹 Outlook의 전달 초안에서 받는 사람 칸을 확인하지 못했습니다. 웹 Outlook의 단축키 설정이 Outlook으로 되어 있는지 확인하세요."
-            , "The To field in the web Outlook forward draft could not be confirmed. Check that Outlook is selected as the keyboard shortcut style."
-            , "Nie można potwierdzić pola Do w szkicu przekazania w Outlooku w sieci Web. Sprawdź, czy styl skrótów klawiaturowych ustawiono na Outlook."],
+            , "웹 Outlook에서 전달 초안의 받는 사람 칸을 확인하지 못했습니다. 초안이 열려 있으면 받는 사람을 직접 입력하세요. 초안이 열리지 않았다면 웹 Outlook의 단축키 방식이 Outlook인지 확인하세요."
+            , "The To field in the Outlook on the web forward draft could not be confirmed. If the draft is open, enter the recipients manually. If it did not open, check that the keyboard shortcut style is set to Outlook."
+            , "Nie można potwierdzić pola Do w szkicu przekazania w Outlooku w sieci Web. Jeśli szkic jest otwarty, wpisz odbiorców ręcznie. Jeśli szkic się nie otworzył, sprawdź, czy styl skrótów klawiaturowych ustawiono na Outlook."],
         ["root.edgeFocusChanged"
             , "Edge에서 웹 Outlook 메일 탭이나 초점이 바뀌어 입력을 멈췄습니다."
             , "Input stopped because the Outlook mail tab or focus changed in Edge."

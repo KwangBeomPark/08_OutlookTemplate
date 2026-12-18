@@ -164,10 +164,8 @@ class NewOutlookAdapter {
             this._driver.SendKeys(hwnd, forwardKey)
             draftLeftOpen := true    ; 여기부터는 새 작성 창이 떴을 수 있다
 
-            ; ---- 6. 작성 창 로딩 대기. 창이 바뀌는 게 정상이므로 guardHwnd 를 주지 않는다 ----
-            this._driver.Wait(t.ForwardOpenMs)
-
-            compose := this._InspectCompose(info)
+            ; ---- 6. 작성 창이 준비되면 입력 시작 ----
+            compose := this._InspectCompose(info, t.ForwardOpenMs)
             composeHwnd := compose.Hwnd
 
             stage := "To"
@@ -258,7 +256,8 @@ class NewOutlookAdapter {
         this._driver.SendCommit(compose.Hwnd)
     }
 
-    _InspectCompose(info) {
+    _InspectCompose(info, waitMs) {
+        this._driver.Wait(waitMs)
         active := this._driver.ActiveWindow()
         if !active {
             late := FocusLostError(this._lang.Tr("root.noWindowAfter"))
@@ -359,7 +358,10 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     static FieldOf(focus) {
         if !focus.Editable
             return ""
-        return StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.Name, " :")), "")
+        field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.Name, " :`t")), "")
+        if (field = "" && focus.HasOwnProp("ContainerName"))
+            field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.ContainerName, " :`t")), "")
+        return field
     }
 
     _ForwardKey() => "^+f"
@@ -376,14 +378,71 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         focus := this._CheckDocument(info.Hwnd, info.Web)
         if focus.Editable
             throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+        info.ExistingTo := this._FindToFields(info.Hwnd, focus.Document)
+        for field in info.ExistingTo {
+            if field.Visible
+                throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+        }
+        if this._CheckDocument(info.Hwnd, focus).Editable
+            throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
     }
 
-    _InspectCompose(info) {
-        ; Forward in Edge opens inline. Do not follow a different tab or browser window.
-        focus := this._CheckDocument(info.Hwnd, info.Web, false)
-        if (EdgeOutlookAdapter.FieldOf(focus) != "To")
-            throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
-        return { Hwnd: info.Hwnd, Web: focus }
+    _InspectCompose(info, waitMs) {
+        ; The draft can open without putting keyboard focus in To.
+        remaining := Max(waitMs, 3500)
+        delay := Min(remaining, 175)
+        loop {
+            this._driver.Wait(delay, info.Hwnd)
+            remaining -= delay
+            focus := this._CheckDocument(info.Hwnd, info.Web, false)
+            visible := []
+            for field in this._FindToFields(info.Hwnd, focus.Document) {
+                if field.Visible
+                    visible.Push(field)
+            }
+            if (visible.Length = 1 && visible[1].Focusable && !this._WasPresent(info, visible[1])) {
+                field := visible[1]
+                focus := this._CheckDocument(info.Hwnd, focus)
+                if !this._driver.SameEdgeElement(focus.Element, field.Element)
+                    this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
+                focus := this._CheckDocument(info.Hwnd, focus)
+                if (EdgeOutlookAdapter.FieldOf(focus) = "To"
+                    && this._driver.SameEdgeElement(focus.Element, field.Element)) {
+                    return { Hwnd: info.Hwnd, Web: focus }
+                }
+            }
+            if (remaining <= 0)
+                throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
+            delay := Min(remaining, 175)
+        }
+    }
+
+    _FindToFields(hwnd, document) {
+        fields := []
+        for editor in this._driver.EdgeEditors(hwnd, document) {
+            if (EdgeOutlookAdapter.FieldOf(editor) = "To")
+                fields.Push(editor)
+        }
+        ; A combo box and the edit control inside it represent one recipient field.
+        for child in fields.Clone() {
+            if (!IsObject(child.Container) || !child.Visible || !child.Focusable)
+                continue
+            for index, field in fields {
+                if this._driver.SameEdgeElement(child.Container, field.Element) {
+                    fields.RemoveAt(index)
+                    break
+                }
+            }
+        }
+        return fields
+    }
+
+    _WasPresent(info, field) {
+        for existing in info.ExistingTo {
+            if this._driver.SameEdgeElement(existing.Element, field.Element)
+                return true
+        }
+        return false
     }
 
     _CheckDocument(hwnd, expected, sameUrl := true) {

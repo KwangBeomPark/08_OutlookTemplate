@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.2 — Edge 웹 Outlook 받는 사람 입력 수정
+
+릴리스 노트는 [v1.6.2](docs/release-notes/v1.6.2.md)에서 확인할 수 있습니다.
+
+- 전달 초안이 늦게 열리거나 초점이 받는 사람 칸으로 자동 이동하지 않아도, 같은 탭에서 새 초안의 받는 사람 칸을 찾아 확인한 뒤 입력합니다.
+
 ## 1.6.1 — Edge 웹 Outlook 전달 초안
 
 릴리스 노트는 [v1.6.1](docs/release-notes/v1.6.1.md)에서 확인할 수 있습니다.
