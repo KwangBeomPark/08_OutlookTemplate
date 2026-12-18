@@ -630,8 +630,12 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     FocusMoves := []
     ToEditors := []
     ToLabel := "To"
+    ToLinkedLabel := ""
     ToContainerName := ""
     ToContainer := 0
+    ToVisible := true
+    OmitEditorList := false
+    FocusUsesContainer := false
 
     WindowProcessName(hwnd) => this.ProcessName
     EdgeFocus(hwnd) {
@@ -641,20 +645,22 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
             , Element: this.Field, Editable: this.Field != "" }
         if (this.Field = "To" && this.ToEditors.Length) {
             editor := this.ToEditors[1]
-            focus.Element := editor.Element
-            focus.Name := editor.Name
+            focus.Element := this.FocusUsesContainer ? editor.Container : editor.Element
+            focus.Name := this.FocusUsesContainer ? editor.ContainerName : editor.Name
+            focus.LabelName := editor.LabelName
+            focus.Container := this.FocusUsesContainer ? 0 : editor.Container
             focus.ContainerName := editor.ContainerName
         }
         return focus
     }
     SameEdgeDocument(a, b) => a = b
     SameEdgeElement(a, b) => (IsObject(a) && IsObject(b)) ? a = b : (!IsObject(a) && !IsObject(b) && a = b)
-    EdgeEditors(hwnd, document) => this.ToEditors
+    EdgeEditors(hwnd, document) => this.OmitEditorList ? [] : this.ToEditors
 
     AddToEditor(element) {
         this.ToEditors.Push({
-            Element: element, Name: this.ToLabel, ContainerName: this.ToContainerName
-            , Container: this.ToContainer, Editable: true, Visible: true, Focusable: true
+            Element: element, Name: this.ToLabel, LabelName: this.ToLinkedLabel, ContainerName: this.ToContainerName
+            , Container: this.ToContainer, Editable: true, Visible: this.ToVisible, Focusable: true
         })
     }
 
@@ -763,6 +769,42 @@ ShowEdgeRecipientComboBox(drv) {
         , Container: 0, Editable: true, Visible: true, Focusable: true })
 }
 
+CaseEdgeUsesFocusedToWhenDocumentSearchOmitsIt() {
+    for visibility in ["not-listed", "offscreen-flag"] {
+        s := MakeEdgeSetup()
+        s.Drv.OmitEditorList := visibility = "not-listed"
+        s.Drv.ToVisible := visibility != "offscreen-flag"
+        T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+        T.Equal(s.Drv.FocusMoves.Length, 0)
+        T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+        T.Equal(s.Clip.Published[1].Text, "to@example.com")
+    }
+}
+T.Case("Edge 웹 Outlook: 목록에서 빠진 To도 실제 초점에서 확인한다", "F-100", CaseEdgeUsesFocusedToWhenDocumentSearchOmitsIt)
+
+CaseEdgeRecognizesTheLinkedLabelAndPickerWrapper() {
+    s := MakeEdgeSetup()
+    s.Drv.ToLabel := ""
+    s.Drv.ToLinkedLabel := "To"
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+
+    s := MakeEdgeSetup()
+    s.Drv.ToLabel := ""
+    s.Drv.ToContainer := {}
+    s.Drv.ToContainerName := "To"
+    s.Drv.FocusUsesContainer := true
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.FocusMoves.Length, 0)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+}
+T.Case("Edge 웹 Outlook: 연결된 To 레이블과 같은 받는 사람 입력 상자를 확인한다", "F-100", CaseEdgeRecognizesTheLinkedLabelAndPickerWrapper)
+
+MarkExistingEdgeToFocused(drv) {
+    drv.OmitEditorList := true
+    drv.Field := "To"
+}
+
 CaseEdgeStopsBeforePastingUnverifiedTo() {
     s := MakeEdgeSetup()
     s.Drv.AddToEditor("existing-to")
@@ -774,7 +816,7 @@ CaseEdgeStopsBeforePastingUnverifiedTo() {
     s.Drv.OpenForward := false
     s.Drv.AddToEditor("hidden-existing-to")
     s.Drv.ToEditors[1].Visible := false
-    s.Drv.OnWait((d, n) => (n = 3 ? (d.ToEditors[1].Visible := true) : 0))
+    s.Drv.OnWait((d, n) => (n = 3 ? MarkExistingEdgeToFocused(d) : 0))
     T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
     T.Equal(s.Drv.KeyTrace(), "^+f")
     T.Equal(s.Clip.Published.Length, 0)

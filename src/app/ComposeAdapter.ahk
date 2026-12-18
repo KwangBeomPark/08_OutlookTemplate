@@ -358,10 +358,14 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     static FieldOf(focus) {
         if !focus.Editable
             return ""
-        field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.Name, " :`t")), "")
-        if (field = "" && focus.HasOwnProp("ContainerName"))
-            field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.ContainerName, " :`t")), "")
-        return field
+        for property in ["Name", "LabelName", "ContainerName"] {
+            if !focus.HasOwnProp(property)
+                continue
+            field := StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.%property%, " :`t")), "")
+            if (field != "")
+                return field
+        }
+        return ""
     }
 
     _ForwardKey() => "^+f"
@@ -395,19 +399,26 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
             this._driver.Wait(delay, info.Hwnd)
             remaining -= delay
             focus := this._CheckDocument(info.Hwnd, info.Web, false)
-            visible := []
+            candidates := []
             for field in this._FindToFields(info.Hwnd, focus.Document) {
-                if field.Visible
-                    visible.Push(field)
+                if (field.Visible && field.Focusable)
+                    candidates.Push(field)
             }
-            if (visible.Length = 1 && visible[1].Focusable && !this._WasPresent(info, visible[1])) {
-                field := visible[1]
+            focus := this._CheckDocument(info.Hwnd, focus)
+            if (EdgeOutlookAdapter.FieldOf(focus) = "To") {
+                ; GetFocusedElement can expose To before the document search lists it.
+                if (!this._WasPresent(info, focus)
+                    && (candidates.Length = 0
+                        || (candidates.Length = 1 && this._SameRecipientControl(focus, candidates[1])
+                            && !this._WasPresent(info, candidates[1])))) {
+                    return { Hwnd: info.Hwnd, Web: focus }
+                }
+            } else if (candidates.Length = 1 && !this._WasPresent(info, candidates[1])) {
+                field := candidates[1]
+                this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
                 focus := this._CheckDocument(info.Hwnd, focus)
-                if !this._driver.SameEdgeElement(focus.Element, field.Element)
-                    this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
-                focus := this._CheckDocument(info.Hwnd, focus)
-                if (EdgeOutlookAdapter.FieldOf(focus) = "To"
-                    && this._driver.SameEdgeElement(focus.Element, field.Element)) {
+                if (EdgeOutlookAdapter.FieldOf(focus) = "To" && this._SameRecipientControl(focus, field)
+                    && !this._WasPresent(info, focus)) {
                     return { Hwnd: info.Hwnd, Web: focus }
                 }
             }
@@ -437,9 +448,15 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         return fields
     }
 
+    _SameRecipientControl(a, b) {
+        return this._driver.SameEdgeElement(a.Element, b.Element)
+            || (IsObject(a.Container) && this._driver.SameEdgeElement(a.Container, b.Element))
+            || (IsObject(b.Container) && this._driver.SameEdgeElement(a.Element, b.Container))
+    }
+
     _WasPresent(info, field) {
         for existing in info.ExistingTo {
-            if this._driver.SameEdgeElement(existing.Element, field.Element)
+            if this._SameRecipientControl(existing, field)
                 return true
         }
         return false

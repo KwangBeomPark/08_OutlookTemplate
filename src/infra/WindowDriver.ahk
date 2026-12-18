@@ -222,7 +222,13 @@ class WindowDriver {
     }
 
     _EdgeEditorInfo(element, kind, walker, document) {
-        info := { Element: element, Name: this._EdgeName(element), Container: 0, ContainerName: "", Editable: false }
+        info := { Element: element, Name: this._EdgeName(element), LabelName: ""
+            , Container: 0, ContainerName: "", Editable: false }
+        try {
+            ComCall(44, element, "Ptr*", &label := 0) ; CurrentLabeledBy
+            if label
+                info.LabelName := this._EdgeName(ComValue(13, label, 1))
+        }
         node := element
         loop 64 {
             ComCall(3, walker, "Ptr", ComObjValue(node), "Ptr*", &parent := 0)

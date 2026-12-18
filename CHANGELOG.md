@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.3 — Edge 웹 Outlook의 To 초점 확인 보완
+
+릴리스 노트는 [v1.6.3](docs/release-notes/v1.6.3.md)에서 확인할 수 있습니다.
+
+- 커서가 To 칸에 있는데도 브라우저의 접근성 목록에서 해당 칸을 찾지 못해 멈추는 경우를 처리합니다. 초점이 있는 입력 칸의 레이블과 같은 Outlook 탭인지 확인합니다.
+
 ## 1.6.2 — Edge 웹 Outlook 받는 사람 입력 수정
 
 릴리스 노트는 [v1.6.2](docs/release-notes/v1.6.2.md)에서 확인할 수 있습니다.
