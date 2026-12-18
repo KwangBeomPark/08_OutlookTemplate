@@ -14,6 +14,14 @@
 
 class StringsRoot {
     static EnglishDefault := true
+
+    ; UI Automation names supplied by web Outlook, independent of the app language.
+    static EdgeFieldNames := Map(
+        "to", "To", "받는 사람", "To", "do", "To", "to recipients", "To",
+        "cc", "Cc", "참조", "Cc", "dw", "Cc", "cc recipients", "Cc",
+        "message body", "Body", "email body", "Body", "메일 본문", "Body",
+        "메시지 본문", "Body", "본문", "Body", "treść wiadomości", "Body")
+
     ; --- 조립 루트 · 트레이 팝업 힌트 ---
     static Part1 := [
         ["root.recoverTitle"

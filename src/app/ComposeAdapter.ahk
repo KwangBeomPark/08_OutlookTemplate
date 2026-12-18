@@ -359,15 +359,7 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     static FieldOf(focus) {
         if !focus.Editable
             return ""
-        switch StrLower(Trim(focus.Name, " :")) {
-            case "to", "받는 사람", "do", "to recipients": ; i18n-keep: external Outlook field labels
-                return "To"
-            case "cc", "참조", "dw", "cc recipients": ; i18n-keep: external Outlook field labels
-                return "Cc"
-            case "message body", "email body", "메일 본문", "메시지 본문", "본문", "treść wiadomości": ; i18n-keep: external Outlook field labels
-                return "Body"
-        }
-        return ""
+        return StringsRoot.EdgeFieldNames.Get(StrLower(Trim(focus.Name, " :")), "")
     }
 
     _ForwardKey() => "^+f"
