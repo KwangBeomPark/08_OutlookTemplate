@@ -456,8 +456,11 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
             }
             if !aliasIndex {
                 fields.Push(editor)
-            } else if (editor.Visible && (!field.Visible
-                || (editor.Focusable && (!field.Focusable || (IsObject(editor.Container) && !IsObject(field.Container)))))) {
+                continue
+            }
+            existing := fields[aliasIndex]
+            if (editor.Visible && (!existing.Visible
+                || (editor.Focusable && (!existing.Focusable || (IsObject(editor.Container) && !IsObject(existing.Container)))))) {
                 ; Prefer the visible, focusable edit inside a recipient picker.
                 fields[aliasIndex] := editor
             }
