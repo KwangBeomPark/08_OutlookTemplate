@@ -314,6 +314,23 @@ CasePasteSnippetPlainOnly() {
 }
 T.Case("HTML 이 없으면 평문으로 붙여넣는다", "F-173", CasePasteSnippetPlainOnly)
 
+class ReplacedSnippetClipboard extends MemoryClipboard {
+    PublishHtml(session, html, plainText := "") {
+        super.PublishHtml(session, html, plainText)
+        this.SetText("new user clipboard")
+    }
+}
+
+CasePasteSnippetRefusesChangedClipboard() {
+    s := MakePasteSetup()
+    clip := ReplacedSnippetClipboard()
+    bridge := ComposerBridge(RecordingService(), s.Driver, clip)
+    T.Throws(() => bridge.PasteSnippet(MakeDraft("<p>x</p>", "x")), Lang("ko").Tr("dom.clipChangedDuringDraft"))
+    T.Equal(s.Driver.SentKeys.Length, 0)
+    T.Equal(clip.GetText(), "new user clipboard")
+}
+T.Case("상용구 준비 후 클립보드가 바뀌면 붙여넣지 않는다", "F-173", CasePasteSnippetRefusesChangedClipboard)
+
 CasePasteSnippetNeedsActiveWindow() {
     line := []
     drv := FakeWindowDriver()

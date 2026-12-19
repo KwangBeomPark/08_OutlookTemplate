@@ -417,13 +417,12 @@ class WindowDriver {
         if !this.IsActive(hwnd)
             this._BlockFocus("SendCommit", hwnd, "{Enter}")
 
-        if IsObject(recheck) {
+        if IsObject(recheck)
             recheck.Call()
-            if !this.IsActive(hwnd)
-                this._BlockFocus("SendCommit", hwnd, "{Enter}")
-            if this._AnyModifierDown()
-                this._BlockSafety("SendCommit", hwnd, "{Enter}", "", "dom.wdModifierHeld")
-        }
+        if !this.IsActive(hwnd)
+            this._BlockFocus("SendCommit", hwnd, "{Enter}")
+        if this._AnyModifierDown()
+            this._BlockSafety("SendCommit", hwnd, "{Enter}", "", "dom.wdModifierHeld")
         this._Send("{Enter}")
         this._Record("SendCommit", hwnd, "{Enter}")
     }

@@ -243,7 +243,7 @@ class NewOutlookAdapter {
         this._driver.Paste(compose.Hwnd)
         this._driver.Wait(commitMs)
         this._clipboard.AssertUnchanged(session)
-        this._CommitRecipient(compose, field)
+        this._driver.SendCommit(compose.Hwnd, ObjBindMethod(this, "_CheckRecipientCommit", compose, field, session))
         this._driver.Wait(commitMs, compose.Hwnd)
     }
 
@@ -255,8 +255,9 @@ class NewOutlookAdapter {
     _CheckInput(compose, field) {
     }
 
-    _CommitRecipient(compose, field) {
-        this._driver.SendCommit(compose.Hwnd)
+    _CheckRecipientCommit(compose, field, session) {
+        this._CheckInput(compose, field)
+        this._clipboard.AssertUnchanged(session)
     }
 
     _InspectCompose(info, waitMs) {
@@ -523,10 +524,6 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         if (field = "Cc")
             throw FocusLostError(this._lang.Tr("root.edgeCcMissing"))
         throw FocusLostError(this._lang.Tr("root.edgeFieldMissing", field))
-    }
-
-    _CommitRecipient(compose, field) {
-        this._driver.SendCommit(compose.Hwnd, ObjBindMethod(this, "_CheckInput", compose, field))
     }
 
     _NavigateCc(compose, draft, t) {

@@ -264,7 +264,7 @@ class StringsDomain {
         ["dom.fhOpenFail", "해시를 구하려고 파일을 열지 못했습니다: {1}", "Could not open the file to hash it: {1}", ""],
         ["dom.clipOpen", "클립보드를 열 수 없습니다 (Timeout/사용 중).", "Could not open the clipboard (timeout / in use).", "Nie można otworzyć schowka (przekroczono czas / jest używany)."],
         ["dom.clipChanged", "클립보드 스냅샷을 캡처하는 동안 내용이 변경되었습니다.", "The clipboard changed while it was being captured.", "Schowek zmienił się podczas przechwytywania."],
-        ["dom.clipChangedDuringDraft", "입력 도중 클립보드가 바뀌어 붙여넣기를 멈췄습니다.", "Pasting stopped because the clipboard changed while preparing the draft.", "Wklejanie przerwano, ponieważ schowek zmienił się podczas przygotowywania szkicu."],
+        ["dom.clipChangedDuringDraft", "입력 도중 클립보드가 바뀌어 붙여넣기를 멈췄습니다.", "Pasting stopped because the clipboard changed while entering the template.", "Wklejanie przerwano, ponieważ schowek zmienił się podczas wstawiania szablonu."],
         ["dom.wdFocusLostSend", "대상 창이 활성이 아니어서 입력을 중단했습니다(재활성화하지 않음) - hwnd {1}", "Input stopped because the target window is not active (it is not re-activated) - hwnd {1}", ""],
         ["dom.wdFocusLostWait", "대기 중 대상 창이 활성에서 벗어났습니다 - hwnd {1}", "The target window lost focus while waiting - hwnd {1}", ""],
         ["dom.wdCancelled", "대기 중 Esc 로 취소되었습니다", "Cancelled with Esc while waiting", "Anulowano klawiszem Esc podczas oczekiwania"],

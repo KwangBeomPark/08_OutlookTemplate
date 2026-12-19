@@ -626,6 +626,7 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     OpenForward := true
     FocusForwardTo := true
     SwitchOnCommit := false
+    BeforeCommit := ""
     RedirectFocus := false
     FocusMoves := []
     ToEditors := []
@@ -719,6 +720,8 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     SendCommit(hwnd, recheck := "") {
         if this.SwitchOnCommit
             this.Document += 1
+        if IsObject(this.BeforeCommit)
+            this.BeforeCommit.Call()
         super.SendCommit(hwnd, recheck)
     }
 }
@@ -952,5 +955,14 @@ CaseEdgeStopsIfClipboardChangesBeforePaste() {
     }
 }
 T.Case("Edge 웹 Outlook: 도중에 다른 내용이 복사되면 붙여넣거나 덮어쓰지 않는다", "F-100", CaseEdgeStopsIfClipboardChangesBeforePaste)
+
+CaseEdgeStopsIfClipboardChangesWhileWaitingToCommit() {
+    s := MakeEdgeSetup()
+    s.Drv.BeforeCommit := () => s.Clip.SetText("new user clipboard")
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("dom.clipChangedDuringDraft"))
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v")
+    T.Equal(s.Clip.GetText(), "new user clipboard")
+}
+T.Case("Edge 웹 Outlook: Enter 직전에 클립보드가 바뀌면 받는 사람을 확정하지 않는다", "F-100", CaseEdgeStopsIfClipboardChangesWhileWaitingToCommit)
 
 ExitApp T.Summary()

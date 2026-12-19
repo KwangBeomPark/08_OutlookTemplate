@@ -4,8 +4,7 @@
 ; test_windowdriver.ahk - infra/WindowDriver.ahk 검증
 ;
 ; ★ 이 파일은 실제 키를 OS 로 보내지 않는다.
-;   - 진짜 WindowDriver 에서는 **순수 정적 함수**(IsSendKeystroke, ContainsBareEnter)만
-;     직접 호출한다. 이건 창도 OS 도 건드리지 않는다.
+;   - 순수 정적 함수와, OS 입력을 가짜로 바꾼 WindowDriver 의 가드를 호출한다.
 ;   - 창 조작·입력·대기의 계약은 FakeWindowDriver 로 검증한다. 어댑터가 실제로 쓰는 것도
 ;     테스트에서는 이 가짜이므로, 가짜가 계약을 지키는지가 중요하다.
 ;   - 진짜 드라이버가 실제 Outlook 창에서 올바로 동작하는지는 **사람이 확인해야 한다.**
@@ -171,6 +170,26 @@ CaseSendCommitRefusesWithModifiers() {
     T.Equal(drv.SentKeys.Length, 0)
 }
 T.Case("수정키가 눌려 있으면 Enter 를 보내지 않는다", "F-094", CaseSendCommitRefusesWithModifiers)
+
+class RepressedModifierDriver extends WindowDriver {
+    Keys := []
+    Repressed := false
+
+    IsActive(hwnd) => true
+    _KeyPressed(keyName) => this.Repressed && keyName = "LCtrl"
+
+    _Send(keys) {
+        this.Keys.Push(keys)
+        this.Repressed := true
+    }
+}
+
+CaseSendCommitRechecksModifierWithoutCallback() {
+    drv := RepressedModifierDriver()
+    T.Throws(() => drv.SendCommit(1001), "INV-06")
+    T.ArrayEqual(drv.Keys, ["{Ctrl up}{Alt up}{Shift up}{LWin up}{RWin up}"])
+}
+T.Case("Enter 직전에 다시 눌린 Ctrl을 확인한다", "F-094", CaseSendCommitRechecksModifierWithoutCallback)
 
 CaseSendCommitWorksWhenReleased() {
     drv := MakeDrv()

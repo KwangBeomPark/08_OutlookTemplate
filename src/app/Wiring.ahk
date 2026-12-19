@@ -126,6 +126,7 @@ class ComposerBridge {
                 this._clip.PublishHtml(session, html, plain)
             else
                 this._clip.PublishText(session, plain)
+            this._clip.AssertUnchanged(session)
             this._driver.Paste(hwnd)
             ; 붙여넣기가 끝나기 전에 클립보드를 되돌리면 빈 내용이 들어간다.
             this._driver.Wait(this._RestoreMs(), hwnd)
