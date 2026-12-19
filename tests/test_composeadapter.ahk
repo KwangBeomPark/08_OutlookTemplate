@@ -901,7 +901,8 @@ T.Case("Edge 웹 Outlook: To와 Cc로 다르게 표시된 컨트롤에는 입력
 CaseEdgeStopsWhenDraftChangesInSameTab() {
     for step in [2, 3, 4] {
         s := MakeEdgeSetup()
-        s.Drv.OnWait((d, n) => (n = step ? d.ReplaceDraftTo() : 0))
+        changeAt := step
+        s.Drv.OnWait((d, n) => (n = changeAt ? d.ReplaceDraftTo() : 0))
         T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeDraftChanged"))
         expected := (step = 2) ? "^+f" : (step = 3) ? "^+f ^v" : "^+f ^v {Enter}"
         T.Equal(s.Drv.KeyTrace(), expected)
@@ -945,7 +946,8 @@ CaseEdgeStopsIfClipboardChangesBeforePaste() {
     for step in [2, 3, 4, 9] {
         s := MakeEdgeSetup()
         clip := s.Clip
-        s.Drv.OnWait((d, n) => (n = step ? clip.SetText("user copied text") : 0))
+        changeAt := step
+        s.Drv.OnWait((d, n) => (n = changeAt ? clip.SetText("user copied text") : 0))
         T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("dom.clipChangedDuringDraft"))
         expected := (step = 2) ? "^+f" : (step = 3) ? "^+f ^v" : "^+f ^v {Enter} {Tab} {Tab} {Tab}"
         T.Equal(s.Drv.KeyTrace(), expected)
