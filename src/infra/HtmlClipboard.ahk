@@ -103,10 +103,16 @@ class HtmlClipboard {
                 this.SetEncodedFormat(htmlFormat, htmlText, "UTF-8")
         } finally {
             if opened {
-                ; Read our sequence before releasing the clipboard to another process.
                 if changed
                     session.Seq := DllCall("GetClipboardSequenceNumber", "UInt")
                 DllCall("CloseClipboard")
+                if changed {
+                    ; Windows may add text formats on close. Only adopt that sequence
+                    ; while this script still owns the clipboard.
+                    closedSeq := DllCall("GetClipboardSequenceNumber", "UInt")
+                    if (closedSeq && DllCall("GetClipboardOwner", "Ptr") = A_ScriptHwnd)
+                        session.Seq := closedSeq
+                }
             }
             Critical oldCritical
         }

@@ -2,6 +2,13 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.4 - Edge 웹 Outlook 전달 입력 수정
+
+상세 변경은 [v1.6.4](docs/release-notes/v1.6.4.md)에서 확인할 수 있습니다.
+
+- Outlook 웹이 빈 받는 사람 칸을 그룹으로 표시할 때도 전달 초안의 입력란을 확인합니다. Outlook이 붙여넣은 주소를 이미 등록했으면 Enter를 건너뛰고 다음 입력을 이어갑니다.
+- Windows가 클립보드 텍스트 형식을 추가할 때 생기는 오탐을 고쳤습니다. 다른 창·탭·초안이나 입력란으로 초점이 이동하거나 클립보드가 바뀌면 입력을 멈춥니다.
+
 ## 1.6.3 — Edge 웹 Outlook의 To 초점 확인 보완
 
 릴리스 노트는 [v1.6.3](docs/release-notes/v1.6.3.md)에서 확인할 수 있습니다.

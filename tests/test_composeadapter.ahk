@@ -633,6 +633,7 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     ToLabel := "To"
     ToLinkedLabel := ""
     ToContainerName := ""
+    ToRecipientField := ""
     ToContainer := 0
     ToVisible := true
     OmitEditorList := false
@@ -642,6 +643,8 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     CcLabel := "Cc"
     BodyLabel := "Message body"
     DelayNextTab := false
+    AcceptRecipientOnPaste := false
+    RecipientChips := 0
 
     WindowProcessName(hwnd) => this.ProcessName
     EdgeFocus(hwnd) {
@@ -660,12 +663,15 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
             focus.LabelName := editor.LabelName
             focus.Container := this.FocusUsesContainer ? 0 : editor.Container
             focus.ContainerName := editor.ContainerName
+            if editor.HasOwnProp("RecipientField")
+                focus.RecipientField := editor.RecipientField
         }
         return focus
     }
     SameEdgeDocument(a, b) => a = b
     SameEdgeElement(a, b) => (IsObject(a) && IsObject(b)) ? a = b : (!IsObject(a) && !IsObject(b) && a = b)
     EdgeEditors(hwnd, document) => this.OmitEditorList ? [] : this.ToEditors
+    EdgeRecipientChipCount(well) => this.RecipientChips
 
     EdgeControlInDocument(element, document) {
         if (document != this.Document)
@@ -681,7 +687,8 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     AddToEditor(element) {
         this.ToEditors.Push({
             Element: element, Name: this.ToLabel, LabelName: this.ToLinkedLabel, ContainerName: this.ToContainerName
-            , Container: this.ToContainer, Editable: true, Visible: this.ToVisible, Focusable: true
+            , RecipientField: this.ToRecipientField, Container: this.ToContainer
+            , Editable: true, Visible: this.ToVisible, Focusable: true
         })
     }
 
@@ -701,6 +708,14 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
                 this.DelayNextTab := false
             else
                 this.AdvanceTab()
+        }
+    }
+
+    Paste(hwnd) {
+        super.Paste(hwnd)
+        if (this.AcceptRecipientOnPaste && this.Field = "To") {
+            this.RecipientChips += 1
+            this.Field := "Subject"
         }
     }
 
@@ -741,6 +756,41 @@ CaseEdgeWebForwardUsesVerifiedFields() {
     T.Equal(s.Drv.Activations.Length, 0)
 }
 T.Case("Edge 웹 Outlook: 웹 전달 키로 초안을 열고 입력 칸을 확인한다", "F-100", CaseEdgeWebForwardUsesVerifiedFields)
+
+CaseEdgeUsesFocusedRecipientGroup() {
+    s := MakeEdgeSetup()
+    s.Drv.ToLabel := ""
+    s.Drv.ToRecipientField := "To"
+    s.Drv.ToContainer := {}
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+    T.Equal(s.Drv.FocusMoves.Length, 0)
+    T.Equal(s.Clip.Published[1].Text, "to@example.com")
+
+    s := MakeEdgeSetup()
+    s.Drv.ToRecipientField := "To"
+    s.Drv.ToLabel := "Cc"
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+
+    s := MakeEdgeSetup()
+    s.Drv.ToRecipientField := "To"
+    s.Drv.OnWait((d, n) => (n = 2 ? d.Field := "Subject" : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeFieldMissing", "To"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+}
+T.Case("Edge web Outlook uses the focused recipient group and stops on a conflicting field", "F-100", CaseEdgeUsesFocusedRecipientGroup)
+
+CaseEdgeSkipsEnterWhenPasteAlreadyAddsRecipient() {
+    s := MakeEdgeSetup()
+    s.Drv.ToRecipientField := "To"
+    s.Drv.ToContainer := {}
+    s.Drv.AcceptRecipientOnPaste := true
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"])).Ok)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Tab} ^v")
+    T.Equal(s.Clip.Published.Length, 2)
+}
+T.Case("Edge web Outlook skips Enter when the pasted recipient is already registered", "F-100", CaseEdgeSkipsEnterWhenPasteAlreadyAddsRecipient)
 
 CaseEdgeRefusesWrongTabOrBrowser() {
     for url in ["https://outlook.office.com.example.org/mail/inbox", "http://outlook.office.com/mail"

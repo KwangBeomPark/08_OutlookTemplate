@@ -144,7 +144,7 @@ class WindowDriver {
             walker := ComValue(13, walker, 1)
             element := node
             kind := this._EdgeControlType(element)
-            editable := kind = 50004 || kind = 50003
+            editorKind := kind = 50004 || kind = 50003 || kind = 50026
             document := 0
             loop 64 {
                 ComCall(3, uia, "Ptr", ComObjValue(node), "Ptr", ComObjValue(root), "Int*", &atRoot := 0)
@@ -152,7 +152,7 @@ class WindowDriver {
                     if (!IsObject(document) || !this.IsActive(hwnd))
                         return ""
                     url := this._EdgeDocumentUrl(document)
-                    if editable
+                    if editorKind
                         info := this._EdgeEditorInfo(element, kind, walker, document)
                     else
                         info := { Element: element, Editable: false }
@@ -213,6 +213,23 @@ class WindowDriver {
         return editors
     }
 
+    EdgeRecipientChipCount(well) {
+        if (this._EdgeRecipientField(well) = "")
+            return -1
+        static groups := this._EdgePropertyCondition(this._EdgeAutomation(), 30003, 3, 50026)
+        ComCall(6, well, "Int", 4, "Ptr", ComObjValue(groups), "Ptr*", &found := 0)
+        found := ComValue(13, found, 1)
+        ComCall(3, found, "Int*", &count := 0)
+        chips := 0
+        loop count {
+            ComCall(4, found, "Int", A_Index - 1, "Ptr*", &element := 0)
+            element := ComValue(13, element, 1)
+            if RegExMatch(this._EdgeAutomationId(element), "i)^REK[0-9A-F]+$")
+                chips += 1
+        }
+        return chips
+    }
+
     EdgeControlInDocument(element, document) {
         try {
             ComCall(16, this._EdgeAutomation(), "Ptr*", &walker := 0) ; RawViewWalker
@@ -237,8 +254,23 @@ class WindowDriver {
     }
 
     _EdgeEditorInfo(element, kind, walker, document) {
-        info := { Element: element, Name: this._EdgeName(element), LabelName: ""
-            , Container: 0, ContainerName: "", Editable: false }
+        info := { Element: element, Name: "", LabelName: ""
+            , Container: 0, ContainerName: "", RecipientField: "", Editable: false }
+        if (kind = 50026) { ; Outlook can expose an empty recipient input as a focusable Group.
+            parent := this._EdgeParent(element, walker)
+            if (!IsObject(parent) || this._EdgeControlType(parent) != 50026)
+                return info
+            info.RecipientField := this._EdgeRecipientField(parent)
+            if (info.RecipientField = "")
+                return info
+            ComCall(27, element, "Int*", &canFocus := 0) ; CurrentIsKeyboardFocusable
+            ComCall(28, element, "Int*", &enabled := 0) ; CurrentIsEnabled
+            if (!canFocus || !enabled)
+                return info
+            info.Container := parent
+            info.ContainerName := this._EdgeName(parent)
+        }
+        info.Name := this._EdgeName(element)
         try {
             ComCall(44, element, "Ptr*", &label := 0) ; CurrentLabeledBy
             if label
@@ -254,12 +286,32 @@ class WindowDriver {
                 info.Editable := this.SameEdgeDocument(node, document)
                 return info
             }
+            if (type = 50026 && info.RecipientField = "") {
+                recipientField := this._EdgeRecipientField(node)
+                if (recipientField != "") {
+                    ; The same picker can alternate between Group and Edit while typing.
+                    info.RecipientField := recipientField
+                    info.Container := node
+                    info.ContainerName := this._EdgeName(node)
+                }
+            }
             if (kind = 50004 && type = 50003 && !IsObject(info.Container)) {
                 info.Container := node
                 info.ContainerName := this._EdgeName(node)
             }
         }
         return info
+    }
+
+    _EdgeRecipientField(group) {
+        if RegExMatch(this._EdgeAutomationId(group), "i)^MSG_[A-Z0-9+/=_-]+_(TO|CC)$", &match)
+            return StrUpper(SubStr(match[1], 1, 1)) . StrLower(SubStr(match[1], 2))
+        return ""
+    }
+
+    _EdgeAutomationId(element) {
+        ComCall(29, element, "Ptr*", &id := 0) ; CurrentAutomationId
+        return WindowDriver._ReadBstr(id)
     }
 
     _EdgeParent(node, walker) {
@@ -270,24 +322,36 @@ class WindowDriver {
     _EdgeEditorCondition(uia) {
         static condition := 0
         if !condition {
-            controls := []
-            for type in [50004, 50003] { ; Edit, ComboBox
-                ; CreatePropertyCondition takes a VT_I4 VARIANT by value. Win64 passes it
-                ; by pointer to a copy. Win32 passes its four DWORDs directly on the stack.
-                if (A_PtrSize = 8) {
-                    value := Buffer(24, 0)
-                    NumPut("UShort", 3, value, 0)
-                    NumPut("Int", type, value, 8)
-                    ComCall(23, uia, "Int", 30003, "Ptr", value, "Ptr*", &control := 0)
-                } else {
-                    ComCall(23, uia, "Int", 30003, "UInt", 3, "UInt", 0, "Int", type, "UInt", 0, "Ptr*", &control := 0)
-                }
-                controls.Push(ComValue(13, control, 1))
-            }
-            ComCall(28, uia, "Ptr", ComObjValue(controls[1]), "Ptr", ComObjValue(controls[2]), "Ptr*", &combined := 0) ; CreateOrCondition
+            edit := this._EdgePropertyCondition(uia, 30003, 3, 50004) ; VT_I4 Edit
+            combo := this._EdgePropertyCondition(uia, 30003, 3, 50003) ; VT_I4 ComboBox
+            group := this._EdgePropertyCondition(uia, 30003, 3, 50026) ; VT_I4 Group
+            focusable := this._EdgePropertyCondition(uia, 30009, 11, -1) ; VT_BOOL IsKeyboardFocusable
+
+            ComCall(25, uia, "Ptr", ComObjValue(group), "Ptr", ComObjValue(focusable)
+                , "Ptr*", &focusableGroup := 0) ; CreateAndCondition
+            focusableGroup := ComValue(13, focusableGroup, 1)
+            ComCall(28, uia, "Ptr", ComObjValue(edit), "Ptr", ComObjValue(combo)
+                , "Ptr*", &textEditors := 0) ; CreateOrCondition
+            textEditors := ComValue(13, textEditors, 1)
+            ComCall(28, uia, "Ptr", ComObjValue(textEditors), "Ptr", ComObjValue(focusableGroup)
+                , "Ptr*", &combined := 0)
             condition := ComValue(13, combined, 1)
         }
         return condition
+    }
+
+    _EdgePropertyCondition(uia, property, variantType, value) {
+        ; CreatePropertyCondition takes a VARIANT by value. Win64 passes a pointer to a copy.
+        if (A_PtrSize = 8) {
+            variant := Buffer(24, 0)
+            NumPut("UShort", variantType, variant, 0)
+            NumPut("Int", value, variant, 8)
+            ComCall(23, uia, "Int", property, "Ptr", variant, "Ptr*", &condition := 0)
+        } else {
+            ComCall(23, uia, "Int", property, "UInt", variantType, "UInt", 0
+                , "Int", value, "UInt", 0, "Ptr*", &condition := 0)
+        }
+        return ComValue(13, condition, 1)
     }
 
     _EdgeAutomation() {

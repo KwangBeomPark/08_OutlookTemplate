@@ -238,14 +238,19 @@ class NewOutlookAdapter {
         this._CheckInput(compose, field)
         this._clipboard.PublishText(session, this._JoinList(addresses, "; "))
         this._driver.Wait(pasteMs)
+        before := this._RecipientChipCount(compose, field)
         this._CheckInput(compose, field)
         this._clipboard.AssertUnchanged(session)
         this._driver.Paste(compose.Hwnd)
         this._driver.Wait(commitMs)
         this._clipboard.AssertUnchanged(session)
+        if (before >= 0 && this._RecipientChipCount(compose, field) = before + this._CountNonEmpty(addresses))
+            return
         this._driver.SendCommit(compose.Hwnd, ObjBindMethod(this, "_CheckRecipientCommit", compose, field, session))
         this._driver.Wait(commitMs, compose.Hwnd)
     }
+
+    _RecipientChipCount(compose, field) => -1
 
     _ForwardKey() => String(this._settings.Get("ForwardKey"))
 
@@ -362,7 +367,7 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     static FieldOf(focus) {
         if !focus.Editable
             return ""
-        matched := ""
+        matched := focus.HasOwnProp("RecipientField") ? focus.RecipientField : ""
         for property in ["Name", "LabelName", "ContainerName"] {
             if !focus.HasOwnProp(property)
                 continue
@@ -521,6 +526,18 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         focus := this._CheckDocument(compose.Hwnd, focus)
         if (EdgeOutlookAdapter.FieldOf(focus) != field || !this._SameRecipientControl(compose.Fields[field], focus))
             throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+    }
+
+    _RecipientChipCount(compose, field) {
+        recipient := compose.Fields[field]
+        if (!recipient.HasOwnProp("RecipientField") || recipient.RecipientField != field
+            || !IsObject(recipient.Container)) {
+            return -1
+        }
+        ; Outlook can commit pasted addresses itself and move keyboard focus.
+        focus := this._CheckDocument(compose.Hwnd, compose.Web)
+        this._CheckDraft(compose, focus)
+        return this._driver.EdgeRecipientChipCount(recipient.Container)
     }
 
     _FailMissingField(field) {
