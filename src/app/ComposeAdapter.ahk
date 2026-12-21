@@ -408,11 +408,13 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
 
     _InspectCompose(info, waitMs) {
         ; The draft can open without putting keyboard focus in To.
-        remaining := Max(waitMs, 3500)
+        waitBudget := Max(waitMs, 3500)
+        remaining := waitBudget
         while (remaining > 0) {
             delay := Min(remaining, 175)
             this._driver.Wait(delay, info.Hwnd)
             remaining -= delay
+            focusUnconfirmed := false
             focus := this._CheckDocument(info.Hwnd, info.Web, false, true)
             if !IsObject(focus)
                 continue
@@ -434,6 +436,7 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
                 }
             } else if (candidates.Length = 1 && !this._WasPresent(info, candidates[1])) {
                 field := candidates[1]
+                focusUnconfirmed := true
                 this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
                 focus := this._CheckDocument(info.Hwnd, focus, true, true)
                 if !IsObject(focus)
@@ -444,7 +447,10 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
                 }
             }
         }
-        throw FocusLostError(this._lang.Tr("root.edgeForwardNotReady"))
+        reason := focusUnconfirmed ? this._lang.Tr("root.edgeForwardFocusUnconfirmed")
+            : this._lang.Tr("root.edgeForwardNotReady")
+        throw FocusLostError(reason
+            . "`n" . this._lang.Tr("root.edgeForwardWaitBudget", waitBudget))
     }
 
     _FindToFields(hwnd, document) {

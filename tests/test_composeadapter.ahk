@@ -745,7 +745,8 @@ MakeEdgeSetup() {
     drv := SimulatedEdgeDriver()
     drv.AddWindow(1001, "Chrome_WidgetWin_1")
     clip := MemoryClipboard()
-    return { Drv: drv, Clip: clip, Service: ComposeService(drv, clip, FakeSettings()) }
+    settings := FakeSettings()
+    return { Drv: drv, Clip: clip, Settings: settings, Service: ComposeService(drv, clip, settings) }
 }
 
 CaseEdgeWebForwardUsesVerifiedFields() {
@@ -810,8 +811,22 @@ T.Case("Edge 웹 Outlook: 다른 탭과 브라우저에는 입력하지 않는�
 CaseEdgeRequiresComposeAndRecipientFocus() {
     noDraft := MakeEdgeSetup()
     noDraft.Drv.OpenForward := false
-    T.Throws(() => noDraft.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    useLang := Lang("ko")
+    T.Throws(() => noDraft.Service.Execute(MakeDraft(["to@example.com"])),
+        useLang.Tr("root.edgeForwardNotReady") . "`n" . useLang.Tr("root.edgeForwardWaitBudget", 3500))
     T.Equal(noDraft.Drv.KeyTrace(), "^+f")
+    T.Equal(noDraft.Drv.TotalWaitMs, 3500)
+
+    noDraft := MakeEdgeSetup()
+    profile := noDraft.Settings.TimingProfile()
+    profile.ForwardOpenMs := 5000
+    noDraft.Settings.CustomProfile := profile
+    noDraft.Settings.Set("TimingPreset", "Custom")
+    noDraft.Drv.OpenForward := false
+    T.Throws(() => noDraft.Service.Execute(MakeDraft(["to@example.com"])),
+        useLang.Tr("root.edgeForwardNotReady") . "`n" . useLang.Tr("root.edgeForwardWaitBudget", 5000))
+    T.Equal(noDraft.Drv.KeyTrace(), "^+f")
+    T.Equal(noDraft.Drv.TotalWaitMs, 5000)
 
     moved := MakeEdgeSetup()
     moved.Drv.SwitchOnCommit := true
@@ -918,7 +933,16 @@ CaseEdgeStopsBeforePastingUnverifiedTo() {
     s := MakeEdgeSetup()
     s.Drv.FocusForwardTo := false
     s.Drv.RedirectFocus := true
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardFocusUnconfirmed"))
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.FocusForwardTo := false
+    s.Drv.RedirectFocus := true
+    s.Drv.OnWait((d, n) => (n = 2 ? d.AddToEditor("second-to") : 0))
     T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), Lang("ko").Tr("root.edgeForwardNotReady"))
+    T.Equal(s.Drv.FocusMoves.Length, 1)
     T.Equal(s.Drv.KeyTrace(), "^+f")
     T.Equal(s.Clip.Published.Length, 0)
 

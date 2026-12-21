@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.6 - Edge 웹 Outlook 전달 오류 진단 개선
+
+상세 변경은 [v1.6.6](docs/release-notes/v1.6.6.md)에서 확인할 수 있습니다.
+
+- 전달이 멈추면 받는 사람 칸을 확인하지 못한 경우와 입력 초점을 확인하지 못한 경우를 구분합니다. 초안 확인에 적용된 대기값도 표시합니다.
+
 ## 1.6.5 - 엑셀로 설정 편집할 때 값 보존과 오류 안내 개선
 
 상세 변경은 [v1.6.5](docs/release-notes/v1.6.5.md)에서 확인할 수 있습니다.

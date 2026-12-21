@@ -298,6 +298,14 @@ class StringsRoot {
             , "웹 Outlook에서 전달 초안의 받는 사람 칸을 확인하지 못했습니다. 초안이 열려 있으면 받는 사람을 직접 입력하세요. 초안이 열리지 않았다면 웹 Outlook의 단축키 방식이 Outlook인지 확인하세요."
             , "The To field in the Outlook on the web forward draft could not be confirmed. If the draft is open, enter the recipients manually. If it did not open, check that the keyboard shortcut style is set to Outlook."
             , "Nie można potwierdzić pola Do w szkicu przekazania w Outlooku w sieci Web. Jeśli szkic jest otwarty, wpisz odbiorców ręcznie. Jeśli szkic się nie otworzył, sprawdź, czy styl skrótów klawiaturowych ustawiono na Outlook."],
+        ["root.edgeForwardFocusUnconfirmed"
+            , "웹 Outlook에서 전달 초안의 받는 사람 칸을 찾았지만 입력 초점을 확인하지 못했습니다. 초안에서 받는 사람을 직접 입력하세요."
+            , "The To field in the Outlook on the web forward draft was found, but keyboard focus could not be verified. Enter the recipients directly in the draft."
+            , "Znaleziono pole Do w szkicu przekazania w Outlooku w sieci Web, ale nie udało się potwierdzić fokusu klawiatury. Wpisz odbiorców bezpośrednio w szkicu."],
+        ["root.edgeForwardWaitBudget"
+            , "초안 확인에 적용된 대기값은 {1}ms입니다."
+            , "The wait setting applied to the draft check was {1} ms."
+            , "W sprawdzaniu szkicu zastosowano czas oczekiwania {1} ms."],
         ["root.edgeFocusChanged"
             , "Edge에서 웹 Outlook 메일 탭이나 초점이 바뀌어 입력을 멈췄습니다."
             , "Input stopped because the Outlook mail tab or focus changed in Edge."
