@@ -532,6 +532,8 @@ CaseRelativeAndAbsoluteRoundTrip() {
     ; 폴더 밖이면 그대로 둔다
     T.Equal(SettingsPublisher.Relative(base, "D:\다른곳\x"), "D:\다른곳\x")
     T.Equal(SettingsPublisher.Absolute(base, "D:\다른곳\x"), "D:\다른곳\x")
+    T.Equal(SettingsPublisher.Relative(base, base), base)
+    T.Equal(SettingsPublisher.Relative("C:\Program Folders\Outlook Template\UserSetting", "C:\edit.xlsx"), "C:\edit.xlsx")
 }
 T.Case("경로를 상대·절대로 오간다", "PUB-05", CaseRelativeAndAbsoluteRoundTrip)
 

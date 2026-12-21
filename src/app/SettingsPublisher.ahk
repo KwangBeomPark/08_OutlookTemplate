@@ -202,8 +202,9 @@ class SettingsPublisher {
         p := String(path)
         if (base = "" || p = "")
             return p
+        ; 짧거나 같은 길이면 구분자 자리가 없어 InStr의 두 번째 인수가 빈 문자열이 된다.
         ; 구분자까지 본다 - C:\OT 안의 파일이 아닌 C:\OT_share\a 를 "_share\a" 로 줄이지 않게
-        if (InStr("\/", SubStr(p, StrLen(base) + 1, 1)) && StrLen(p) > StrLen(base)
+        if (StrLen(p) > StrLen(base) && InStr("\/", SubStr(p, StrLen(base) + 1, 1))
             && StrCompare(SubStr(p, 1, StrLen(base)), base, false) = 0)
             return LTrim(SubStr(p, StrLen(base) + 1), "\/")
         return p
