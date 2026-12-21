@@ -1,6 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Off
-;@Ahk2Exe-SetVersion 1.6.6.0
+;@Ahk2Exe-SetVersion 1.6.7.0
 ; ==============================================================================
 ; OutlookTemplate (App08) - 결재 메일 전달 및 업무 액션 도크
 ;

@@ -630,6 +630,7 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     RedirectFocus := false
     FocusMoves := []
     ToEditors := []
+    ScanError := 0
     ToLabel := "To"
     ToLinkedLabel := ""
     ToContainerName := ""
@@ -670,7 +671,11 @@ class SimulatedEdgeDriver extends FakeWindowDriver {
     }
     SameEdgeDocument(a, b) => a = b
     SameEdgeElement(a, b) => (IsObject(a) && IsObject(b)) ? a = b : (!IsObject(a) && !IsObject(b) && a = b)
-    EdgeEditors(hwnd, document) => this.OmitEditorList ? [] : this.ToEditors
+    EdgeEditors(hwnd, document) {
+        if IsObject(this.ScanError)
+            throw this.ScanError
+        return this.OmitEditorList ? [] : this.ToEditors
+    }
     EdgeRecipientChipCount(well) => this.RecipientChips
 
     EdgeControlInDocument(element, document) {
@@ -962,6 +967,63 @@ CaseEdgeWaitsThroughBriefUnavailableDocumentFocus() {
     T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
 }
 T.Case("Edge 웹 Outlook: 초안 로딩 중 잠시 사라진 초점은 같은 탭에서 다시 확인한다", "F-100", CaseEdgeWaitsThroughBriefUnavailableDocumentFocus)
+
+CaseEdgeRetriesUnavailableRecipientScan() {
+    s := MakeEdgeSetup()
+    s.Drv.FocusForwardTo := false
+    s.Drv.OnWait((d, n) => (d.ScanError := n = 1 ? OSError(0x80040201) : 0))
+    T.True(s.Service.Execute(MakeDraft(["to@example.com"], [], "")).Ok)
+    T.Equal(s.Drv.Waits[1] + s.Drv.Waits[2], 350)
+    T.Equal(s.Drv.FocusMoves.Length, 1)
+    T.Equal(s.Drv.KeyTrace(), "^+f ^v {Enter}")
+}
+T.Case("Edge 웹 Outlook: 전달 초안의 UIA 요소를 다시 조회한 뒤 입력한다", "F-100", CaseEdgeRetriesUnavailableRecipientScan)
+
+CaseEdgeRefusesUnavailableRecipientScan() {
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (d.ScanError := OSError(-2147220991)))
+    useLang := Lang("ko")
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])),
+        useLang.Tr("root.edgeForwardNotReady") . "`n" . useLang.Tr("root.edgeForwardWaitBudget", 3500))
+    T.Equal(s.Drv.TotalWaitMs, 3500)
+    T.Equal(s.Drv.FocusMoves.Length, 0)
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 1 ? d.ScanError := OSError(0x80040201) : d.Document += 1))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), useLang.Tr("root.edgeFocusChanged"))
+    T.Equal(s.Drv.TotalWaitMs, 350)
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.Published.Length, 0)
+}
+T.Case("Edge 웹 Outlook: 접근성 조회 실패가 계속되거나 탭이 바뀌면 입력을 멈춘다", "F-100", CaseEdgeRefusesUnavailableRecipientScan)
+
+CaseEdgeLimitsUnavailableRecipientScanRetry() {
+    for failure in [OSError(0x80004005), Error("Unrelated error mentioning 0x80040201")] {
+        s := MakeEdgeSetup()
+        scanError := failure
+        s.Drv.OnWait((d, n) => (d.ScanError := scanError))
+        T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), scanError.Message)
+        T.Equal(s.Drv.TotalWaitMs, 175)
+        T.Equal(s.Drv.KeyTrace(), "^+f")
+        T.Equal(s.Clip.Published.Length, 0)
+    }
+
+    stale := OSError(0x80040201)
+    s := MakeEdgeSetup()
+    s.Drv.ScanError := stale
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), stale.Message)
+    T.Equal(s.Drv.KeyTrace(), "")
+    T.Equal(s.Clip.Published.Length, 0)
+
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 2 ? d.ScanError := stale : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["to@example.com"])), stale.Message)
+    T.Equal(s.Drv.KeyTrace(), "^+f")
+    T.Equal(s.Clip.History[s.Clip.History.Length].Op, "Restore")
+}
+T.Case("Edge 웹 Outlook: 초안을 여는 중의 특정 접근성 오류만 다시 조회한다", "F-100", CaseEdgeLimitsUnavailableRecipientScanRetry)
 
 CaseEdgeRefusesConflictingRecipientLabels() {
     s := MakeEdgeSetup()

@@ -2,6 +2,12 @@
 
 All notable changes to Outlook Template are documented here.
 
+## 1.6.7 - Edge 웹 Outlook 전달 초안의 접근성 조회 재시도
+
+상세 변경은 [v1.6.7](docs/release-notes/v1.6.7.md)에서 확인할 수 있습니다.
+
+- 전달 초안이 열릴 때 웹 Outlook의 접근성 요소를 일시적으로 읽을 수 없으면, 설정된 대기 범위 안에서 같은 메일 화면을 다시 확인합니다.
+
 ## 1.6.6 - Edge 웹 Outlook 전달 오류 진단 개선
 
 상세 변경은 [v1.6.6](docs/release-notes/v1.6.6.md)에서 확인할 수 있습니다.

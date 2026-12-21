@@ -418,8 +418,16 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
             focus := this._CheckDocument(info.Hwnd, info.Web, false, true)
             if !IsObject(focus)
                 continue
+            try {
+                fields := this._FindToFields(info.Hwnd, focus.Document)
+            } catch OSError as err {
+                ; UIA_E_ELEMENTNOTAVAILABLE: discard the incomplete scan while the draft is opening.
+                if ((err.Number & 0xFFFFFFFF) != 0x80040201)
+                    throw err
+                continue
+            }
             candidates := []
-            for field in this._FindToFields(info.Hwnd, focus.Document) {
+            for field in fields {
                 if (field.Visible && field.Focusable)
                     candidates.Push(field)
             }
