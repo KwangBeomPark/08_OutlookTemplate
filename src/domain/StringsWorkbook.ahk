@@ -50,6 +50,10 @@ class StringsWorkbook {
             , "통합문서를 만드는 사이에 같은 이름의 파일이 생겼습니다. 덮어쓰지 않았습니다.`n`n    {1}`n`n만들어 둔 임시 파일은 지우지 못했습니다. 직접 지워 주세요:`n    {2}"
             , "A file with the same name appeared while the workbook was being created. It was not overwritten.`n`n    {1}`n`nThe temporary file could not be removed. Please delete it yourself:`n    {2}"
             , "W trakcie tworzenia skoroszytu pojawił się plik o tej samej nazwie. Nie został nadpisany.`n`n    {1}`n`nNie udało się usunąć pliku tymczasowego. Usuń go ręcznie:`n    {2}"],
+        ["wb.exportTargetChanged"
+            , "내보내는 사이에 대상 파일이 바뀌었습니다. 파일을 확인한 뒤 다시 내보내 주세요.`n    {1}"
+            , "The destination file changed during export. Check the file, then export again.`n    {1}"
+            , "Plik docelowy zmienił się podczas eksportu. Sprawdź plik i ponów eksport.`n    {1}"],
         ["wb.createTargetExists"
             , "통합문서를 만드는 사이에 같은 이름의 파일이 생겼습니다. 덮어쓰지 않았습니다.`n`n    {1}`n`n그 파일이 맞는지 확인하고, 아니면 옮긴 뒤 다시 눌러 주세요."
             , "A file with the same name appeared while the workbook was being created. It was not overwritten.`n`n    {1}`n`nCheck that it is the right file; if not, move it away and try again."
@@ -167,6 +171,22 @@ class StringsWorkbook {
             , "{1} 시트({2})에 고칠 줄이 있습니다:"
             , "Sheet {1} ({2}) has rows to fix:"
             , "Arkusz {1} ({2}) zawiera wiersze do poprawy:"],
+        ["wb.headerOnly"
+            , "값이 같은 상태에서 빈 열의 제목만 바꾼 내용은 반영되지 않았습니다."
+            , "Changes to empty column headers alone were not applied."
+            , "Zmiany samych nagłówków pustych kolumn nie zostały zastosowane."],
+        ["wb.cellValueError"
+            , "{1} 시트 {2} 셀에 엑셀 오류 값이 있습니다. 값을 고친 뒤 저장하고 닫아 주세요."
+            , "Cell {2} on sheet {1} contains an Excel error value. Correct it, then save and close the workbook."
+            , "Komórka {2} w arkuszu {1} zawiera wartość błędu Excela. Popraw ją, zapisz i zamknij skoroszyt."],
+        ["wb.exportRangeTooLarge"
+            , "{1} 시트의 {2}행·{3}열은 내보낼 수 없습니다. 머리글을 포함해 최대 {4}행·{5}열까지 지원합니다."
+            , "Sheet {1} cannot be exported with {2} rows and {3} columns. The limit, including headers, is {4} rows and {5} columns."
+            , "Arkusza {1} z {2} wierszami i {3} kolumnami nie można wyeksportować. Limit wraz z nagłówkami wynosi {4} wierszy i {5} kolumn."],
+        ["wb.cellTooLong"
+            , "{1} 시트 {2} 셀의 값이 너무 깁니다. 엑셀에 기록할 때 {3}자를 넘는 값은 내보낼 수 없습니다."
+            , "Cell {2} on sheet {1} is too long. Values that exceed {3} characters when written to Excel cannot be exported."
+            , "Wartość w komórce {2} arkusza {1} jest za długa. Przy zapisie do Excela nie może przekraczać {3} znaków."],
         ["wb.warnExtraHeaderLost"
             , "{1} 시트에 줄이 없어서 '{2}' 열 제목이 사라집니다. 그 시트에 줄을 한 줄이라도 두시면 제목이 남습니다."
             , "Sheet {1} has no rows, so the column title '{2}' will be lost. Keep at least one row in that sheet and the title is kept."

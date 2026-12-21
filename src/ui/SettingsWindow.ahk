@@ -2806,6 +2806,10 @@ class SettingsWindow {
             text := this._lang.Tr("settings.same")
             if plan.CommandsOff.Length           ; 명령을 켠 것이 유일한 변경이다 - 왜 그대로인지 말한다
                 text .= "`n`n" . this._CommandsText(plan)
+            if (plan.Kind = "xlsx") {
+                for warning in plan.Warnings
+                    text .= "`n`n" . warning
+            }
             this._Note(text)
             return
         }

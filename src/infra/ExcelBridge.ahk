@@ -70,6 +70,7 @@ class ExcelBridge {
     ; 자료가 있는 범위의 상한. 넘으면 읽지 않고 알려준다 - 조용히 자르지 않는다.
     static MaxRows := 100000
     static MaxCols := 256
+    static MaxCellLength := 32767
 
     ; opts.Factory : 엑셀 애플리케이션을 만들어 주는 함수. 시험이 가짜를 넣는다.
     __New(opts := "") {
@@ -221,6 +222,8 @@ class ExcelBridge {
             ;   못 지우면 사람이 지울 수 있게 경로를 오류에 담는다.
             if (saveStarted && !ExcelBridge.RemoveTemp(tmp))
                 throw I18n.Err("wb.createFailedTemp", path, err.Message, tmp)
+            if err.HasProp("MsgKey")
+                throw err
             throw I18n.Err("wb.createFailed", path, err.Message)
         }
         this._TearDown(app, book)
@@ -330,10 +333,13 @@ class ExcelBridge {
         if !(headers is Array) || headers.Length = 0
             throw Error("Sheet has no headers: " . String(one.Name))
 
+        rows := (one.HasProp("Rows") && one.Rows is Array) ? one.Rows : []
+        if (headers.Length > ExcelBridge.MaxCols || rows.Length + 1 > ExcelBridge.MaxRows)
+            throw I18n.Err("wb.exportRangeTooLarge", one.Name, rows.Length + 1, headers.Length
+                , ExcelBridge.MaxRows, ExcelBridge.MaxCols)
+
         sheet := book.Sheets.Add(, book.Sheets.Item(book.Sheets.Count))
         sheet.Name := one.Name
-
-        rows := (one.HasProp("Rows") && one.Rows is Array) ? one.Rows : []
         bound := (one.HasProp("FormatRows") && one.FormatRows > 0) ? one.FormatRows : 1000
         if (bound < rows.Length + 1)
             bound := rows.Length + 1
@@ -360,7 +366,6 @@ class ExcelBridge {
 
     ; 2차원 값을 한 번에 쓴다.
     ; ★ COM 은 AHK 배열을 그대로 받지 못하므로 ComObjArray(VT_VARIANT) 로 옮긴다.
-    ;   가짜는 AHK 배열을 그대로 받으므로, 만들지 못하면 그대로 넘긴다.
     _WriteBlock(sheet, top, left, grid) {
         rowCount := grid.Length
         colCount := 0
@@ -371,22 +376,19 @@ class ExcelBridge {
         if (rowCount = 0 || colCount = 0)
             return
 
-        payload := grid
-        try {
-            arr := ComObjArray(12, rowCount, colCount)
-            r := 1
-            while (r <= rowCount) {
-                c := 1
-                while (c <= colCount) {
-                    v := ""
-                    if (grid[r] is Array && c <= grid[r].Length)
-                        v := grid[r][c]
-                    arr[r - 1, c - 1] := String(v)
-                    c++
-                }
-                r++
+        payload := ComObjArray(12, rowCount, colCount)
+        for r, row in grid {
+            loop colCount {
+                c := A_Index
+                text := (row is Array && c <= row.Length) ? String(row[c]) : ""
+                ; 텍스트 서식이어도 Excel은 맨 앞의 작은따옴표를 접두 문자로 소비한다.
+                if (SubStr(text, 1, 1) = "'")
+                    text := "'" . text
+                if (StrLen(text) > ExcelBridge.MaxCellLength)
+                    throw I18n.Err("wb.cellTooLong", sheet.Name
+                        , this._ColumnLetter(left + c - 1) . (top + r - 1), ExcelBridge.MaxCellLength)
+                payload[r - 1, c - 1] := text
             }
-            payload := arr
         }
         rng := sheet.Range(sheet.Cells.Item(top, left)
             , sheet.Cells.Item(top + rowCount - 1, left + colCount - 1))
@@ -544,7 +546,10 @@ class ExcelBridge {
     ; UpdateLinks := 0 (바깥 자료를 가져오지 않는다), ReadOnly := true.
     _OpenReadOnly(app, path) {
         try {
-            book := app.Workbooks.Open(path, 0, true)
+            ; Password를 생략하면 보이지 않는 Excel이 입력을 기다린다.
+            ; 이번 열기에만 쓰는 자리표시자로 암호 입력 창을 띄우지 않는다.
+            noPassword := Format("OT-{:08X}{:04X}", Random(0, 0x7FFFFFFF), Random(0, 0xFFFF))
+            book := app.Workbooks.Open(path, 0, true, , noPassword, , true)
         } catch as err {
             ; 암호 · 손상 · 보호된 보기 · 권한이 전부 여기로 온다. 분류를 지어내지
             ; 않고 원래 오류를 그대로 전한다 - 사람이 그걸 보고 판단한다.
@@ -693,7 +698,7 @@ class ExcelBridge {
         }
         c := upTo
         while (c >= 1) {
-            if (this._Cell(this._At(values, 1, c, upTo = 1, sheetName)) != "")
+            if (this._Cell(this._At(values, 1, c, upTo = 1, sheetName), sheetName, 1, c) != "")
                 return c
             c--
         }
@@ -779,7 +784,7 @@ class ExcelBridge {
             row := []
             c := 1
             while (c <= lastCol) {
-                row.Push(this._Cell(this._At(values, r, c, single, sheetName)))
+                row.Push(this._Cell(this._At(values, r, c, single, sheetName), sheetName, r, c))
                 c++
             }
             out.Push(row)
@@ -819,7 +824,7 @@ class ExcelBridge {
         } catch as err {
             throw I18n.Err("wb.readSheetFailed", sheetName, err.Message)
         }
-        if (single && !IsObject(values))
+        if single
             return values
         throw I18n.Err("wb.readSheetFailed", sheetName
             , "R" . r . "C" . c . " (" . Type(values) . ")")
@@ -833,14 +838,13 @@ class ExcelBridge {
     ;   여기서는 **되살리지 않는다.** 엑셀이 이미 날짜로 바꿔 버린 값은 원래 글자를
     ;   알 수 없고, 추측해서 고치면 더 나쁘다. 글자로 만들어 넘기고, 그것이 그 열에
     ;   맞는 값인지는 위 계층의 검증이 본다.
-    _Cell(raw) {
-        if (raw = "")
-            return ""
-        if (raw is Float) {
-            ; 1.0 을 "1.0" 이 아니라 "1" 로. seq·enabled 가 그렇게 온다.
-            if (raw = Floor(raw) && Abs(raw) < 1000000000)
-                return String(Integer(raw))
-        }
+    _Cell(raw, sheetName, row, col) {
+        ; 값 붙여넣기로 남은 #N/A 등의 오류 값도 수식 없이 들어올 수 있다.
+        if IsObject(raw)
+            throw I18n.Err("wb.cellValueError", sheetName, this._ColumnLetter(col) . row)
+        ; Excel 숫자의 유효 자릿수(15자리) 안에서 정수는 끝에 .0을 붙이지 않는다.
+        if (raw is Float && Abs(raw) < 1e15 && raw = Floor(raw))
+            return String(Integer(raw))
         return Trim(String(raw), " `t`r`n")
     }
 

@@ -285,9 +285,10 @@ class FakeWorkbooks {
     __New(app) {
         this._app := app
     }
-    Open(path, updateLinks := "", readOnly := "") {
+    Open(path, updateLinks := "", readOnly := "", format := "", password := "", writePassword := "", ignoreReadOnlyRecommended := false) {
         this._app.Log.Push("open:" . path . "|links=" . String(updateLinks)
-            . "|ro=" . String(readOnly))
+            . "|ro=" . String(readOnly) . "|hasPasswordArg=" . (password != "")
+            . "|ignoreReadOnlyRecommended=" . String(ignoreReadOnlyRecommended))
         if (this._app._openError != "")
             throw Error(this._app._openError)
         return FakeWorkbook(this._app._sheets, this._app.Log)
@@ -804,14 +805,30 @@ T.Case("★★ 수식이 있으면 거절한다", "XL-09", CaseFormulasAreRefuse
 CaseNumbersComeBackAsPlainText() {
     ; .Value2 는 숫자를 실수로 준다. seq 가 "1.0" 이 되면 안 된다.
     sheets := [FakeSheet("menuLevel", [
-        ["seq", "level_name", "enabled"],
-        [1.0, "MenuGroup1", 1.0]])]
+        ["seq", "level_name", "enabled", "note"],
+        [1.0, "MenuGroup1", 1.0, 12345678901.0]])]
     m := MakeBridge(sheets)
     recs := m.Bridge.ReadSheets(TouchBook(), ["menuLevel"])["menuLevel"]
     T.Equal(recs[2][1], "1", "숫자가 '1.0' 으로 들어옵니다")
     T.Equal(recs[2][3], "1", "")
+    T.Equal(recs[2][4], "12345678901")
 }
 T.Case("정수로 온 숫자를 그대로 글자로 만든다", "XL-02", CaseNumbersComeBackAsPlainText)
+
+CaseErrorValueNamesCell() {
+    bad := ComValue(10, -2146826246)    ; #N/A가 수식 없이 값으로 들어온 경우
+    for fixture in [{ Grid: [[bad]], Cell: "A1" }, { Grid: [["seq", "note"], ["1", bad]], Cell: "B2" }] {
+        reader := MakeBridge([FakeSheet("menuLevel", fixture.Grid)])
+        msg := ""
+        try reader.Bridge.ReadSheets(TouchBook(), ["menuLevel"])
+        catch as err
+            msg := err.Message
+        T.Contains(msg, "menuLevel")
+        T.Contains(msg, fixture.Cell)
+        T.Contains(msg, "오류 값")
+    }
+}
+T.Case("Excel 오류 값은 머리글과 자료 모두 시트·셀 위치를 알려 준다", "XL-02", CaseErrorValueNamesCell)
 
 CaseTrimsCells() {
     sheets := [FakeSheet("bodies", [
@@ -859,6 +876,8 @@ CaseOpensSafely() {
     T.True(LogHas(m.Log, "set:EnableEvents=0"), "통합문서의 이벤트가 돕니다")
     T.True(LogHas(m.Log, "|links=0"), "★ 바깥 자료를 가져오며 엽니다")
     T.True(LogHas(m.Log, "|ro=1"), "★ 읽기 전용으로 열지 않습니다")
+    T.True(LogHas(m.Log, "|hasPasswordArg=1"), "Excel이 보이지 않는 암호 입력 창을 띄웁니다")
+    T.True(LogHas(m.Log, "|ignoreReadOnlyRecommended=1"))
 }
 T.Case("★ 매크로를 끄고 읽기 전용으로 연다", "XL-03", CaseOpensSafely)
 

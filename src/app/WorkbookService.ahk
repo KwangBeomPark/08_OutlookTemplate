@@ -209,6 +209,25 @@ class WorkbookService {
             , WorkbookId: spec.Provenance["OT_WorkbookId"] }
     }
 
+    ; 표의 값이 같아 적용하지 않을 때는 추가 열의 제목만 달라졌는지 알린다.
+    static HasDifferentHeaders(before, after) {
+        for one in WorkbookSchema.Sheets {
+            key := WorkbookService._PartKeyFor(one.Sheet)
+            old := Map()
+            old.CaseSense := "Off"
+            for name in WorkbookSchema.HeadersFor(one.Class, before.%key%)
+                old[name] := true
+            current := WorkbookSchema.HeadersFor(one.Class, after.%key%)
+            if (current.Length != old.Count)
+                return true
+            for name in current {
+                if !old.Has(name)
+                    return true
+            }
+        }
+        return false
+    }
+
     ; 설계를 짓는다. 엑셀을 건드리지 않으므로 시험이 그대로 들여다볼 수 있다.
     BuildSpec(parts) {
         sheets := []
@@ -310,6 +329,10 @@ class WorkbookService {
                 . " date and leading zeros disappear."
             , "  · 모든 칸을 「텍스트」 서식으로 박아 두었습니다. 풀면 1-2 가 날짜가 되고"
                 . " 선행 0 이 사라집니다."],
+            ["  · Keep the source cells as text too. Paste values only so the source formatting"
+                . " does not replace the text format. Check pasted values before importing."
+            , "  · 원본 셀도 텍스트로 두고 [값 붙여넣기] 를 쓰세요. 서식까지 붙이면 텍스트 서식이 바뀔 수 있습니다."
+                . " 가져오기 전에 붙여넣은 값을 확인하세요."],
             ["  · Columns you add on the right are NOT text-formatted. Format them as"
                 . " Text yourself before typing."
             , "  · 오른쪽에 새로 더한 열은 텍스트 서식이 아닙니다. 값을 넣기 전에"

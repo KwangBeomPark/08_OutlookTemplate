@@ -414,6 +414,46 @@ CaseFormatIsTextAndBounded() {
 }
 T.Case("★ 서식은 텍스트이고 줄 수가 제한된다", "XL-10", CaseFormatIsTextAndBounded)
 
+CaseTextEscapesApostropheOnly() {
+    m := MakeWriter(), spec := SampleSpec()
+    spec.Sheets[1].Rows[1] := ["00123", "'26 결산", "=1+1", "1-2"]
+    spec.Sheets[1].Headers[4] := "'note"
+    m.Bridge.CreateWorkbook(T.TempDir() . "\w.xlsx", spec)
+    sheet := BookOf(m).Sheets2[2]
+    T.Equal(sheet.At(1, 4), "''note")
+    T.Equal(sheet.At(2, 1), "00123")
+    T.Equal(sheet.At(2, 2), "''26 결산")
+    T.Equal(sheet.At(2, 3), "=1+1")
+    T.Equal(sheet.At(2, 4), "1-2")
+}
+T.Case("Excel에 넘기는 머리글과 값의 첫 작은따옴표를 보존한다", "XL-10", CaseTextEscapesApostropheOnly)
+
+CaseExportRefusesOverLimit() {
+    for limit in ["text", "apostrophe", "columns", "rows"] {
+        m := MakeWriter(), spec := SampleSpec(), data := spec.Sheets[1]
+        path := T.TempDir() . "\w.xlsx"
+        if (limit = "text")
+            data.Rows[1][4] := Format("{:32768}", "x")
+        if (limit = "apostrophe")
+            data.Rows[1][4] := "'" . Format("{:32766}", "")
+        if (limit = "columns")
+            data.Headers.Length := ExcelBridge.MaxCols + 1
+        if (limit = "rows")
+            data.Rows.Length := ExcelBridge.MaxRows
+        msg := ""
+        try m.Bridge.CreateWorkbook(path, spec)
+        catch as err
+            msg := Lang("en").ErrText(err)
+        want := (limit = "columns") ? "256 columns" : (limit = "rows") ? "100000 rows" : "D2"
+        T.Contains(msg, want, limit)
+        T.Contains(msg, "menuLevel", limit)
+        T.False(RegExMatch(msg, "[가-힣]"), limit)
+        T.Equal(FileExist(path), "")
+        T.Equal(IndexOfLog(m.Log, "saveas:"), 0)
+    }
+}
+T.Case("가져올 수 없는 크기나 잘릴 값은 내보내지 않는다", "XL-10", CaseExportRefusesOverLimit)
+
 ; ==============================================================================
 ; 2. 머리글과 자료
 ; ==============================================================================

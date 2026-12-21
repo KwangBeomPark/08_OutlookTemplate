@@ -296,8 +296,12 @@ class SettingsChanges {
         }
         if !plan.HasProp("Absent")
             return
-        if (plan.HasProp("Fingerprint") && !SettingsChanges.SourceMatches(plan))      ; 앱의 메뉴 편집에는 원본 파일이 없다
-            throw I18n.Err("data.changedFile", plan.Path)
+        if plan.HasProp("Fingerprint") {       ; 앱의 메뉴 편집에는 원본 파일이 없다
+            if (plan.Kind = "xlsx" && ExcelBridge.InUse(plan.Path))
+                throw I18n.Err("wb.openInExcel", plan.Path)
+            if !SettingsChanges.SourceMatches(plan)
+                throw I18n.Err("data.changedFile", plan.Path)
+        }
         for path in plan.Absent {
             if CsvStore.IsRegularFile(path)
                 throw I18n.Err("data.changedFile", path)
@@ -419,14 +423,22 @@ class SettingsChanges {
                 return this.Workbook().Create(parts, path, ui)
             if ExcelBridge.InUse(path)
                 return { Ok: false, Problem: ui.Tr("wb.createOpenInExcel", path) }
+            before := SettingsPublisher.FileStamp(path)
+            if (before = "absent")
+                throw I18n.Err("wb.exportTargetChanged", path)
             temp := ExcelBridge.TempNameFor(path)
             res := this.Workbook().Create(parts, temp, ui)
             if !res.Ok
                 return res
             try {
+                if ExcelBridge.InUse(path)
+                    throw I18n.Err("wb.createOpenInExcel", path)
+                if (SettingsPublisher.FileStamp(path) != before)
+                    throw I18n.Err("wb.exportTargetChanged", path)
                 CsvStore.CommitTemp(temp, path)
             } catch as err {
-                ExcelBridge.RemoveTemp(temp)
+                if !ExcelBridge.RemoveTemp(temp)
+                    throw I18n.Err("wb.createFailedTemp", path, ui.ErrText(err), temp)
                 throw err
             }
             return { Ok: true, Path: path }
@@ -534,6 +546,9 @@ class SettingsChanges {
             plan.EmptyCount := empties
             plan.CommandsOff := received.CommandsOff
             plan.NewLinks := received.NewLinks
+            if (cand.Kind = "xlsx" && plan.Same && IsObject(live)
+                && WorkbookService.HasDifferentHeaders(live, received.Parts))
+                plan.Warnings.Push(ui.Tr("wb.headerOnly"))
         }
         return plan
     }

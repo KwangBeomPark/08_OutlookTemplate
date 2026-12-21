@@ -4112,6 +4112,22 @@ CaseExportExcelOpensThatFile() {
 }
 T.Case("★ 내보내기: 엑셀 파일은 만들어 열고, 적용 안 한 편집이 빠진다고 말한다", "SHR-06", CaseExportExcelOpensThatFile)
 
+CaseImportExplainsHeaderOnlyChange() {
+    dir := NewDataDir()
+    d := ExportDesk(dir, 0, XlsxIn(dir))
+    cand := d.W._repo.Parts()
+    raw := RowMapper.Dehydrate(cand.Levels[1], ApprovalLevel)
+    raw["new_header"] := ""
+    cand.Levels[1] := RowMapper.Hydrate(ApprovalLevel, raw)
+    cand.Warnings := []
+    d.W._workbook := FakeWorkbook(cand)
+    d.W._ImportSettings()
+    T.Equal(d.Asked.Length, 0)
+    T.Contains(d.Notes[1], "빈 열의 제목만 바꾼 내용은 반영되지 않았습니다")
+    T.False(d.W._repo.Parts().Levels[1].ExtraColumns.Has("new_header"))
+}
+T.Case("빈 열의 제목만 달라 가져오지 않으면 까닭을 알린다", "SHR-07", CaseImportExplainsHeaderOnlyChange)
+
 CaseImportTellsWhatToWatch() {
     from := NewDataDir(), repo := Repository(from)
     repo.Load()

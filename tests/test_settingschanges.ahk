@@ -972,6 +972,27 @@ CaseWorkbookBytesChangedAfterRead() {
 }
 T.Case("변경 0건도 승인 뒤 엑셀 원본을 다시 대조한다", "CHG-12", CaseWorkbookBytesChangedAfterRead)
 
+CaseWorkbookReopenedAfterPreview() {
+    dir := NewDir(), repo := Repository(dir), repo.Load()
+    ch := NewImportChanges(dir, repo, NewBodiesCandidate(repo))
+    plan := ch.PlanImport(ch.ReadCandidate(XlsxIn(dir)), true)
+    T.True(plan.Ok)
+    before := TablesText(dir)
+    holder := FileOpen(plan.Path, "rw-w")
+    try {
+        T.True(SettingsChanges.SourceMatches(plan), "전제: 저장된 바이트는 같아야 한다")
+        res := ch.ApplyImport(plan)
+        T.False(res.Ok)
+        T.Contains(res.Problem, "엑셀에서 열려 있습니다")
+        T.Equal(TablesText(dir), before)
+        T.Equal(ch.ListBackups().Length, 0)
+    } finally {
+        holder.Close()
+    }
+    T.True(ch.ApplyImport(plan).Ok, "파일을 닫았고 지문도 같으므로 적용할 수 있어야 한다")
+}
+T.Case("미리보기 후 다시 연 엑셀은 적용을 중단한다", "CHG-12", CaseWorkbookReopenedAfterPreview)
+
 CaseRestorePinnedToApprovedCopy() {
     for target in ["original", "copy", "live"] {
         dir := NewDir()
@@ -1267,5 +1288,31 @@ CaseExcelExportReplacesOnlyWhenDone() {
     T.False(got.Ok), T.Contains(got.Problem, ".otset")
 }
 T.Case("★ 엑셀 파일은 다 만든 뒤에 바꿔 놓고, 모르는 파일은 고르라고 말한다", "SHR-05", CaseExcelExportReplacesOnlyWhenDone)
+
+CaseExcelExportProtectsChangedTarget() {
+    dir := NewDir(), repo := Repository(dir), repo.Load()
+    for replacement in ["동기화가 새로 쓴 파일", ""] {
+        folder := T.TempDir(), path := folder . "\mine.xlsx"
+        CsvStore.WriteTextAtomic(path, "old")
+        incoming := replacement
+        maker := { Create: (this_, parts, temp, ui) => ReplaceWhileMaking(path, temp, incoming) }
+        res := SettingsChanges({ Repo: repo, DataDir: dir, Workbook: maker }).Export(path)
+        T.False(res.Ok)
+        T.Contains(res.Problem, "대상 파일이 바뀌었습니다")
+        T.Equal(FileExist(path) ? CsvStore.ReadText(path) : "", replacement)
+        n := 0
+        loop files folder . "\*.*"
+            n++
+        T.Equal(n, replacement != "" ? 1 : 0, "임시 파일이 남았습니다")
+    }
+}
+ReplaceWhileMaking(target, temp, replacement) {
+    CsvStore.WriteTextAtomic(temp, "export")
+    FileDelete(target)
+    if (replacement != "")
+        CsvStore.WriteTextAtomic(target, replacement)
+    return { Ok: true, Path: temp }
+}
+T.Case("엑셀을 만드는 동안 바뀌거나 사라진 덮어쓰기 대상은 그대로 둔다", "SHR-05", CaseExcelExportProtectsChangedTarget)
 
 ExitApp T.Summary()

@@ -2,7 +2,7 @@
 ; Per-user installer. UserSetting is never removed on uninstall.
 
 #ifndef MyAppVersion
-#define MyAppVersion "1.6.4"
+#define MyAppVersion "1.6.5"
 #endif
 
 #ifndef MyAppExeSource
