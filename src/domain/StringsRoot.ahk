@@ -263,17 +263,17 @@ class StringsRoot {
             , "[FocusLostError] After forwarding, the active window is not Outlook, so typing was stopped (class: {1})"
             , ""],
         ["root.bodyEmptyFile"
-            , "본문 내용이 비어 있어 본문 입력을 건너뛰었습니다 (본문 파일: {1})."
-            , "The body content is empty, so entering the body was skipped (body file: {1})."
-            , "Treść jest pusta, więc wpisywanie treści pominięto (plik treści: {1})."],
-        ["root.bodyNone"
-            , "본문이 지정되지 않아 본문 입력은 건너뛰었습니다."
-            , "No body was specified, so entering the body was skipped."
-            , "Nie wskazano treści, więc wpisywanie treści pominięto."],
+            , "본문 파일이 비어 있어 본문을 넣지 않았습니다. 초안을 확인하고 필요하면 직접 적으세요. (본문 파일: {1})"
+            , "The body file is empty, so no body was entered. Check the draft and type the body yourself if you need one. (body file: {1})"
+            , "Plik treści jest pusty, więc nie wprowadzono treści. Sprawdź szkic i w razie potrzeby wpisz treść samodzielnie. (plik treści: {1})"],
         ["root.restoreFailed"
-            , "클립보드 복원에 실패했습니다: {1}"
-            , "Restoring the clipboard failed: {1}"
-            , "Nie udało się przywrócić schowka: {1}"],
+            , "전에 복사해 두신 내용을 클립보드에 되돌리지 못했습니다. 필요하면 다시 복사하세요. ({1})"
+            , "What you had copied before could not be put back on the clipboard. Copy it again if you need it. ({1})"
+            , "Nie udało się przywrócić wcześniejszej zawartości schowka. W razie potrzeby skopiuj ją ponownie. ({1})"],
+        ["root.doneWithNotice"
+            , "작업을 마쳤습니다. 다만 확인하실 것이 있습니다.`n`n{1}"
+            , "Finished, but please note:`n`n{1}"
+            , "Zakończono, ale zwróć uwagę:`n`n{1}"],
         ["root.draftDone"
             , "초안 입력을 마쳤습니다. 수신자와 본문을 확인한 뒤 발송하세요. 입력 위치는 자동으로 확인되지 않았으므로 사람이 직접 봐야 합니다."
             , "The draft has been filled in. Check the recipients and the body, then send it. The input position is not verified automatically, so a person has to look."
@@ -287,9 +287,9 @@ class StringsRoot {
             , "There is no active window. Select the Outlook window and try again"
             , "Brak aktywnego okna. Wybierz okno Outlooka i spróbuj ponownie"],
         ["root.unsupportedClient"
-            , "{1} 은(는) 지원하지 않습니다. New Outlook 에서 사용하세요"
-            , "{1} is not supported. Use New Outlook instead"
-            , "{1} nie jest obsługiwany. Użyj New Outlook"],
+            , "{1} 은(는) 지원하지 않습니다. 새 Outlook 이나 Edge 로 연 웹 Outlook 에서 사용하세요"
+            , "{1} is not supported. Use the new Outlook or Outlook on the web in Edge"
+            , "{1} nie jest obsługiwany. Użyj nowego Outlooka lub Outlooka w sieci Web w Edge"],
         ["root.edgeSelectMessage"
             , "Edge의 웹 Outlook 메일 탭에서 전달할 메시지를 선택하고 다시 시도하세요."
             , "Select the message to forward in the Outlook on the web mail tab in Edge, then try again."
@@ -327,9 +327,9 @@ class StringsRoot {
             , "The active window is not New Outlook (class: {1})"
             , "Aktywne okno nie jest New Outlook (klasa: {1})"],
         ["root.notSupportedOutlook"
-            , "활성 창이 지원하는 Outlook 이 아닙니다 (클래스: {1})"
-            , "The active window is not a supported Outlook (class: {1})"
-            , "Aktywne okno nie jest obsługiwanym Outlookiem (klasa: {1})"],
+            , "활성 창이 지원하는 Outlook 이 아닙니다. 새 Outlook 이나 Edge 로 연 웹 Outlook 에서 메일을 고른 뒤 다시 시도하세요. (클래스: {1})"
+            , "The active window is not a supported Outlook. Select a mail in the new Outlook or in Outlook on the web in Edge, then try again. (class: {1})"
+            , "Aktywne okno nie jest obsługiwanym Outlookiem. Zaznacz wiadomość w nowym Outlooku lub w Outlooku w sieci Web w Edge i spróbuj ponownie. (klasa: {1})"],
         ["root.bodyFileNotFound"
             , "본문 파일을 찾을 수 없습니다: {1}`n{2} 또는 {2}\bodies 안에 있어야 합니다."
             , "The body file was not found: {1}`nIt must be in {2} or {2}\bodies."

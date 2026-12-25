@@ -96,7 +96,7 @@ class PreviewWindow {
                 usesTo := ActionRegistry.UsesRecipients(action)
                 usesBody := ActionRegistry.UsesBody(action)
 
-                ; 실행과 같은 함수. 여기 보이는 것이 실제로 들어갈 것이다.
+                ; 실행과 같은 함수. 앱이 넣으려는 값이다 (본문은 이름만 보인다 - 파일이 비었는지는 실행할 때 안다).
                 draft := cat.BuildComposeDraft(mr)
 
                 toList := usesTo ? draft.To.Clone() : []

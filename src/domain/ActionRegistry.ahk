@@ -380,7 +380,7 @@ class ActionRegistry {
         if (!IsObject(ctx) || !HasProp(ctx, "Composer") || !IsObject(ctx.Composer) || !HasMethod(ctx.Composer, "FillDraft")) {
             throw PropertyError("ctx needs a Composer.FillDraft service.")
         }
-        ctx.Composer.FillDraft(prepared.Draft)
+        return ctx.Composer.FillDraft(prepared.Draft)      ; 결과의 Notice 를 루트가 보인다
     }
 
     ; --------------------------------------------------------------------------
@@ -425,7 +425,7 @@ class ActionRegistry {
         if (!IsObject(ctx) || !HasProp(ctx, "Composer") || !IsObject(ctx.Composer) || !HasMethod(ctx.Composer, "PasteSnippet")) {
             throw PropertyError("ctx needs a Composer.PasteSnippet service.")
         }
-        ctx.Composer.PasteSnippet(prepared.Draft)
+        return ctx.Composer.PasteSnippet(prepared.Draft)
     }
 
     ; --------------------------------------------------------------------------

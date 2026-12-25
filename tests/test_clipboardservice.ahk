@@ -84,6 +84,25 @@ CaseRestoreNeverThrows() {
 }
 T.Case("복원 실패는 기록하되 던지지 않는다", "F-121", CaseRestoreNeverThrows)
 
+; Changed 가 거짓이거나 없으면 클립보드를 열기 전에 끝난다 - 실제 클립보드는 건드리지 않는다.
+CaseRestoreTellsFailureFromSkip() {
+    svc := ClipboardService()
+    broken := {}
+    T.False(svc.Restore(broken))
+    T.True(HasProp(broken, "RestoreError"), "★ 복원 실패를 부른 쪽이 알 수 없습니다")
+    untouched := { Changed: false }
+    T.True(svc.Restore(untouched))
+    T.False(HasProp(untouched, "RestoreError"), "실패가 아닌데 실패로 남겼습니다")
+    T.False(svc.Restore(0), "세션이 아닌 값에 던지거나 성공했다고 합니다")
+    ; 새로 복사한 것을 지키려고 건너뛴 false 는 실패가 아니다. 부르면 실제 클립보드를 열어야 하므로 소스로 본다:
+    ; 오류를 남기는 곳은 catch 안 한 곳뿐이다.
+    src := FileRead(SrcPath, "UTF-8")
+    StrReplace(src, "RestoreError :=", "", , &places)
+    T.Equal(places, 1, "★ 복원 실패를 남기는 곳이 한 곳이 아닙니다")
+    T.True(RegExMatch(src, "catch as err \{\s+if IsObject\(session\)\s+session\.RestoreError := err") > 0, "★ 실패가 아닌 때에도 실패로 남깁니다")
+}
+T.Case("★ 복원 실패는 세션에 남고, 되돌릴 것이 없으면 남지 않는다", "F-121", CaseRestoreTellsFailureFromSkip)
+
 ; ------------------------------------------------------------------------------
 ; 4. 계약된 API 가 전부 있는가
 ; ------------------------------------------------------------------------------

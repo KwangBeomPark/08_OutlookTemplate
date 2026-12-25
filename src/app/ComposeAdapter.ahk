@@ -21,9 +21,11 @@
 ;   C. WebView2 의 비동기 붙여넣기 중 클립보드를 복원함 -> 복원 전에 ClipboardRestoreMs 만큼 기다린다.
 ;
 ; 확인하는 것과 확인하지 못하는 것:
-;   키보드와 클립보드만으로는 "필드에 제대로 들어갔다" 를 증명할 수 없다(WebView2 라 커서
-;   위치를 코드로 알 수 없다). 그래서 결과의 Verified 는 언제나 false 이고, 완료 문구도
-;   사람이 수신자와 본문을 확인해야 한다는 것이 드러나게 쓴다.
+;   NewOutlookAdapter  - 창만 확인한다. 입력 칸은 보지 못하고 정한 횟수만큼 Tab 을 누른다.
+;   EdgeOutlookAdapter - 메일 문서와 입력 칸(받는 사람 · 참조 · 본문)을 UI Automation 으로 확인하고,
+;                        확인하지 못하면 멈춘다. 위의 Tab 횟수와 전달 키 설정은 쓰지 않는다.
+;   어느 쪽도 "넣은 내용이 맞다" 는 증명하지 못한다. 그래서 결과의 Verified 는 언제나 false 이고,
+;   완료 문구도 사람이 수신자와 본문을 확인해야 한다는 것이 드러나게 쓴다.
 ;
 ; 실패 처리: 이미 입력된 내용을 되돌리려 하지 않는다. 작성 중인 초안이 Outlook 에 남아
 ; 있을 수 있으므로 DraftLeftOpen 으로 알리고 사람이 직접 확인하게 한다.
@@ -32,7 +34,7 @@
 ; FillDraft / Execute 가 실패할 때 던지는 예외. 결과 객체를 Result 에 담는다.
 ; 메시지에는 원인 메시지가 그대로 들어간다(예: "[FocusLostError] ...", "Classic Outlook ...").
 class ComposeError extends Error {
-    Result := ""   ; { Ok, Stage, Message, ComposeHwnd, DraftLeftOpen, Verified }
+    Result := ""   ; { Ok, Stage, Message, Notice, ComposeHwnd, DraftLeftOpen, Verified }
     Cause := ""    ; 원래 던져진 값(SafetyError / FocusLostError / CancelledError 등)
 }
 
@@ -63,6 +65,19 @@ ComposeFailureView(result, cause, useLang) {
     if (IsObject(cause) && HasProp(cause, "TimingFix") && cause.TimingFix && String(result.Stage) = "OpenCompose")
         return { Text: text . "`n`n" . useLang.Tr("root.timingHint"), OfferTiming: true }
     return { Text: text, OfferTiming: false }
+}
+
+; 끝난 작업에서 사람에게 알릴 것이 있으면 그 글, 없으면 "". 성공할 때마다 창을 띄우지 않는다.
+;   result: Execute 가 돌려준 것. 전달 · 붙여넣기가 아니면 결과 객체가 아닐 수 있다.
+ComposeNoticeView(result, useLang) {
+    if (!IsObject(result) || !HasProp(result, "Notice") || result.Notice = "")
+        return ""
+    return useLang.Tr("root.doneWithNotice", result.Notice)
+}
+
+; 클립보드를 되돌리다 **실패**했을 때의 안내. 사용자가 새로 복사해 되돌리지 않은 것은 실패가 아니다.
+ClipboardRestoreNotice(session, useLang) {
+    return HasProp(session, "RestoreError") ? useLang.Tr("root.restoreFailed", useLang.ErrText(session.RestoreError)) : ""
 }
 
 ; ------------------------------------------------------------------------------
@@ -190,8 +205,7 @@ class NewOutlookAdapter {
                 ; 본문 HTML 을 이 파일에서 읽지 않는다. 비어 있으면 건너뛰고 사실을 알린다.
                 if (Trim(draft.BodyFileName) != "")
                     note := this._lang.Tr("root.bodyEmptyFile", draft.BodyFileName)
-                else
-                    note := this._lang.Tr("root.bodyNone")
+                ; 본문을 정하지 않은 메뉴(NONE)는 사용자가 정한 것이라 알리지 않는다.
             } else {
                 this._CheckInput(compose, "Body")
                 if (Trim(html) != "")
@@ -212,23 +226,19 @@ class NewOutlookAdapter {
 
         ; ---- 14. 성공이든 실패든 클립보드 복원을 시도한다 ----
         if (IsObject(session) && restoreOn) {
-            try {
-                this._clipboard.Restore(session)
-            } catch as restoreErr {
-                note .= (note = "" ? "" : " ") . this._lang.Tr("root.restoreFailed", this._lang.ErrText(restoreErr))
-            }
+            this._clipboard.Restore(session)      ; 던지지 않는다
+            restoreNote := ClipboardRestoreNotice(session, this._lang)
+            if (restoreNote != "")
+                note .= (note = "" ? "" : "`n`n") . restoreNote
         }
 
         ; ---- 15. 결과 ----
         if failed {
             reason := (failure is Error) ? this._lang.ErrText(failure) : String(failure)
-            this._Fail(stage, reason . (note = "" ? "" : " " . note), composeHwnd, draftLeftOpen, failure)
+            this._Fail(stage, reason . (note = "" ? "" : "`n`n" . note), composeHwnd, draftLeftOpen, failure)
         }
 
-        msg := this._lang.Tr("root.draftDone")
-        if (note != "")
-            msg .= " " . note
-        return this._Result(true, "Completed", msg, composeHwnd, false)
+        return this._Result(true, "Completed", this._lang.Tr("root.draftDone"), composeHwnd, false, note)
     }
 
     ; 받는 사람 칸 하나를 채우고 칩을 확정한다 (To / Cc 공용, 대기 값은 칸마다 따로).
@@ -308,9 +318,9 @@ class NewOutlookAdapter {
         return { Hwnd: hwnd, Class: winClass, Problem: "" }
     }
 
-    ; 결과 객체. Verified 는 항상 false 다.
-    _Result(ok, stage, message, composeHwnd, draftLeftOpen) {
-        return { Ok: ok, Stage: stage, Message: message, ComposeHwnd: composeHwnd, DraftLeftOpen: draftLeftOpen, Verified: false }
+    ; 결과 객체. Verified 는 항상 false 다. notice: 끝났지만 사람이 알아야 할 것 (없으면 "").
+    _Result(ok, stage, message, composeHwnd, draftLeftOpen, notice := "") {
+        return { Ok: ok, Stage: stage, Message: message, Notice: notice, ComposeHwnd: composeHwnd, DraftLeftOpen: draftLeftOpen, Verified: false }
     }
 
     ; 실패 결과를 만들어 ComposeError 로 던진다.

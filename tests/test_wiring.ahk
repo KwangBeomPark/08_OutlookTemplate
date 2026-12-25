@@ -176,6 +176,20 @@ CaseFillMissingFileNamesIt() {
 }
 T.Case("본문 파일이 없으면 이름을 말하며 던진다", "F-171", CaseFillMissingFileNamesIt)
 
+; 앱이 만든 빈 본문은 0 바이트가 아니라 HTML 틀이 있다. 그대로 붙여넣으면 아무것도 안 들어가고 말도 없다.
+CaseFillLeavesEmptyDocumentEmpty() {
+    dir := SeedBodyFile("bodies/empty.html", HtmlTidy.EmptyDocument())
+    prep := { Action: "forward", Draft: MakeDraft("", "", "empty.html") }
+    T.True(BodyLoader.Fill(prep, dir))
+    T.Equal(prep.Draft.HtmlBody . prep.Draft.PlainBody, "", "★ 빈 문서를 본문으로 넣으려 합니다")
+
+    dir := SeedBodyFile("bodies/picture.html", HtmlTidy.WrapDocument("<img src='cid:a'>"))
+    prep := { Action: "forward", Draft: MakeDraft("", "", "picture.html") }
+    T.True(BodyLoader.Fill(prep, dir))
+    T.Contains(prep.Draft.HtmlBody, "<img", "★ 그림만 있는 본문을 비었다고 했습니다")
+}
+T.Case("★ 틀만 있는 본문 파일은 빈 본문이다", "F-171", CaseFillLeavesEmptyDocumentEmpty)
+
 CaseFillSkipsDirectoryWithBodyName() {
     ; 설정 폴더 바로 아래에 body9.html 이라는 **폴더**가 있고, 진짜 파일은 bodies 안에 있다
     dir := SeedBodyFile("bodies/body9.html", "<p>진짜 본문</p>")
@@ -313,6 +327,40 @@ CasePasteSnippetPlainOnly() {
         "HTML 이 없으면 평문으로 올려야 합니다")
 }
 T.Case("HTML 이 없으면 평문으로 붙여넣는다", "F-173", CasePasteSnippetPlainOnly)
+
+ThrowText(d, n) {
+    throw "plain text"
+}
+
+CasePasteSnippetTellsRestoreFailure() {
+    s := MakePasteSetup()
+    T.Equal(s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x")).Notice, "", "알릴 것이 없는데 알립니다")
+    s.Clip.SetRestoreFails(true)
+    T.Contains(s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x")).Notice, "clipboard is busy", "★ 복원 실패를 말하지 않습니다")
+
+    ; 붙여넣다 멈췄는데 되돌리지도 못했다 - 둘 다 말한다. 되돌렸으면 원래 오류 그대로다.
+    s.Driver.OnWait((d, n) => d.SetEscPressed(true))
+    T.Throws(() => s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x")), "취소")
+    s.Driver.SetEscPressed(false)
+    T.Throws(() => s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x")), "clipboard is busy", "★ 멈춘 뒤 복원 실패를 버렸습니다")
+    s.Driver.SetEscPressed(false)
+    s.Clip.SetRestoreFails(false)
+    caught := 0
+    try s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x"))
+    catch as err
+        caught := err
+    T.True(IsObject(caught) && !InStr(caught.Message, "클립보드"), "되돌렸는데 못 되돌렸다고 합니다")
+
+    ; Error 가 아닌 것을 던져도 성공으로 바뀌지 않는다
+    s := MakePasteSetup()
+    s.Driver.OnWait(ThrowText)
+    caught := ""
+    try s.Bridge.PasteSnippet(MakeDraft("<p>x</p>", "x"))
+    catch Any as err
+        caught := err
+    T.Equal(caught, "plain text", "★ 붙여넣기 실패를 성공으로 바꿨습니다")
+}
+T.Case("★ 붙여넣은 뒤 클립보드를 되돌리지 못하면 알린다", "F-173", CasePasteSnippetTellsRestoreFailure)
 
 class ReplacedSnippetClipboard extends MemoryClipboard {
     PublishHtml(session, html, plainText := "") {

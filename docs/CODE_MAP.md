@@ -18,11 +18,13 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
 
 - `src/infra/` (L0, no domain knowledge): `AppPaths.ahk` where the settings folder is and what
   the first run copies into it (it canonicalizes the seed path first — measuring an
-  un-canonicalized one truncated every copied filename). Seeding is the **only** way the
-  folder gets populated; there is no importer for the old formats, and two tests keep it out.
+  un-canonicalized one truncated every copied filename). Seeding only makes the
+  first example set; after that the folder changes through the settings window (menu apply, `.otset` or `.xlsx`
+  import, backup restore). There is no importer for the old formats, and two tests keep it out.
   `CsvStore.ahk` encoding/TSV/atomic writes/backups, `HtmlClipboard.ahk` the Win32 CF_HTML format,
   `ClipboardService.ahk` clipboard boundary, `WindowDriver.ahk` the single keystroke boundary
-  with the never-send guard, `ShellRunner.ahk` the single `Run` boundary (http/https only;
+  with the never-send guard; it also reads the mail page and its fields in Edge through UI Automation,
+  `ExcelBridge.ahk` the only file that talks to Excel (COM), `ShellRunner.ahk` the single `Run` boundary (http/https only;
   `RunCommand` refuses without an injected confirmation step; `OpenPath` canonicalizes
   the path first and open it only when it is inside the settings folder and really exists),
   `StartupManager.ahk` the Windows startup shortcut,
@@ -56,6 +58,7 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   content change, lost extra columns, mistakes validation does not block); `RecipientDiff` lists
   the menus whose real recipients change, person by person, and `FirstSendable` names the menu
   that can forward first when none could before,
+  `WorkbookSchema.ahk` the sheets and columns of the Excel copy (names only, no Excel),
   `RecipientMigration.ahk` moves addresses out of the group cells of an old (two recipient
   columns, up to 1.5.0) menu table and proves the recipients stay the same,
   `ReleaseJson.ahk` a strict bounded JSON reader for release metadata (ported from the suite so
@@ -108,8 +111,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   injected, so the refusals are tested with fakes. It never writes to `UserSetting` (the last
   check time goes to `%APPDATA%`), and checking never throws: a failed check is a status, not an
   interruption,
-  `ComposeAdapter.ahk` the New Outlook keystroke
-  sequence, `Wiring.ahk` `BodyLoader` (body file -> draft HTML) and `ComposerBridge`
+  `ComposeAdapter.ahk` the keystroke sequence: `NewOutlookAdapter` (counts Tabs, cannot see the fields)
+  and `EdgeOutlookAdapter` for Outlook on the web in Edge (confirms the draft and each field, stops if it cannot), `Wiring.ahk` `BodyLoader` (body file -> draft HTML) and `ComposerBridge`
   (registry's Composer contract -> `ComposeService`).
 - `src/ui/` (L3): `MenuPresenter.ahk` the `Win+Shift+Z` state machine and the tray — it is the
   tray's only owner, and the items the old tray had that no screen replaced (open the settings

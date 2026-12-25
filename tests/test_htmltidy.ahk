@@ -224,6 +224,21 @@ CaseFromTextEmptyAndEmptyDocument() {
 }
 T.Case("빈 글은 글자 없는 문서가 된다", "TIDY-09", CaseFromTextEmptyAndEmptyDocument)
 
+CaseIsEmptyDocument() {
+    for doc in ["", " `r`n", HtmlTidy.EmptyDocument(), Chr(0xFEFF) . StrReplace(HtmlTidy.EmptyDocument(), "`n", "`r`n") . "`r`n"]
+        T.True(HtmlTidy.IsEmptyDocument(doc), "빈 문서를 비었다고 하지 않습니다: " . doc)
+    for inner in ["<p>글</p>", "<img src='cid:a'>", "<br><br>", "<p>&nbsp;</p>", "<hr>", "<head></head><p>글</p><head></head>"]
+        T.False(HtmlTidy.IsEmptyDocument(HtmlTidy.WrapDocument(inner)), "★ 붙여넣을 것이 있는데 비었다고 합니다: " . inner)
+    T.False(HtmlTidy.IsEmptyDocument("<html><head><p>본문</p></head><body></body></html>"), "★ 머리 안에 잘못 적힌 본문을 비었다고 합니다")
+    T.False(HtmlTidy.IsEmptyDocument(StrReplace(HtmlTidy.EmptyDocument(), "<body>", "< body>")), "글자로 보일 틀을 비었다고 합니다")
+    long := ""
+    loop 20000
+        long .= " "
+    T.False(HtmlTidy.IsEmptyDocument(HtmlTidy.WrapDocument(long . "글")), "긴 공백 뒤의 글을 놓칩니다")
+    T.False(HtmlTidy.IsEmptyDocument('<body data-note="<!--"><img src="logo.png" alt="-->"></body>'), "★ 속성 안의 주석 글자에 속아 그림을 지웠습니다")
+}
+T.Case("★ 앱이 만든 빈 문서만 비었다 (그림 · 빈 줄은 아니다)", "TIDY-10", CaseIsEmptyDocument)
+
 ; ------------------------------------------------------------------------------
 ; 5. 계층
 ; ------------------------------------------------------------------------------

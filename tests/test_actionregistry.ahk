@@ -44,13 +44,14 @@ T.Init("ActionRegistry")
 ; ------------------------------------------------------------------------------
 class RecordingComposer {
     Calls := []
+    Result := { Ok: true, Notice: "note" }
     FillDraft(draft) {
         this.Calls.Push({ Method: "FillDraft", Draft: draft })
-        return true
+        return this.Result
     }
     PasteSnippet(draft) {
         this.Calls.Push({ Method: "PasteSnippet", Draft: draft })
-        return true
+        return this.Result
     }
 }
 
@@ -206,7 +207,8 @@ CaseForwardExecuteDelegates() {
     ctx := MakeCtx()
     p := ActionRegistry.Get("forward").Prepare(
         cat.FindMenuRow(1, "Request A", "Item A"), cat.LevelBySeq(1), cat)
-    ActionRegistry.Get("forward").Execute(p, ctx)
+    T.Equal(ActionRegistry.Get("forward").Execute(p, ctx), ctx.Composer.Result, "★ 전달 결과(알릴 것)를 버렸습니다")
+    T.Equal(ActionRegistry.Get("pastesnippet").Execute(p, MakeCtx()).Notice, "note", "★ 붙여넣기 결과(알릴 것)를 버렸습니다")
     T.Equal(ctx.Composer.Calls.Length, 1, "Composer 에 위임하지 않았습니다")
     T.Equal(ctx.Composer.Calls[1].Method, "FillDraft")
     T.Equal(ctx.Shell.Calls.Length, 0, "forward 가 Shell 을 건드렸습니다")

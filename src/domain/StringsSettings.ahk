@@ -815,13 +815,13 @@ class StringsSettings {
             , "Enter the recipient's address and press [{1}]. Your first forward menu is then ready."
             , "Wpisz adres odbiorcy i naciśnij [{1}]. Pierwsze menu przekazywania będzie gotowe."],
         ["settings.firstSetupDone"
-            , "`n`n준비됐습니다. 새 Outlook 에서 메일을 고르고 Win+Shift+Z → {1} › {2} 를 누르세요."
-            , "`n`nYou are ready. Select a mail in the new Outlook, then press Win+Shift+Z → {1} › {2}."
-            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku i naciśnij Win+Shift+Z → {1} › {2}."],
+            , "`n`n준비됐습니다. 새 Outlook 이나 Edge 로 연 웹 Outlook 에서 메일을 고르고 Win+Shift+Z → {1} › {2} 를 누르세요."
+            , "`n`nYou are ready. Select a mail in the new Outlook or in Outlook on the web in Edge, then press Win+Shift+Z → {1} › {2}."
+            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku lub w Outlooku w sieci Web w Edge i naciśnij Win+Shift+Z → {1} › {2}."],
         ["settings.firstSetupDoneN"
-            , "`n`n준비됐습니다. 새 Outlook 에서 메일을 고르고 Win+Shift 를 누른 채 Z 를 {3}번 → {1} › {2} 를 누르세요."
-            , "`n`nYou are ready. Select a mail in the new Outlook, hold Win+Shift and press Z {3} times → {1} › {2}."
-            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku, przytrzymaj Win+Shift i naciśnij Z {3} razy → {1} › {2}."],
+            , "`n`n준비됐습니다. 새 Outlook 이나 Edge 로 연 웹 Outlook 에서 메일을 고르고 Win+Shift 를 누른 채 Z 를 {3}번 → {1} › {2} 를 누르세요."
+            , "`n`nYou are ready. Select a mail in the new Outlook or in Outlook on the web in Edge, hold Win+Shift and press Z {3} times → {1} › {2}."
+            , "`n`nGotowe. Zaznacz wiadomość w nowym Outlooku lub w Outlooku w sieci Web w Edge, przytrzymaj Win+Shift i naciśnij Z {3} razy → {1} › {2}."],
         ["settings.publishViewStale"
             , "`n`n이 화면은 새로 그리지 못했습니다. 설정 창을 닫았다가 다시 여십시오: {1}"
             , "`n`nThis window could not be refreshed. Close the settings window and open it again: {1}"

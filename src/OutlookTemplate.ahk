@@ -1,6 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Off
-;@Ahk2Exe-SetVersion 1.6.7.0
+;@Ahk2Exe-SetVersion 1.6.8.0
 ; ==============================================================================
 ; OutlookTemplate (App08) - 결재 메일 전달 및 업무 액션 도크
 ;
@@ -692,7 +692,9 @@ EngineSelect(level, menuRow) {
             ShowWaitingGroups(waiting)
             return
         }
-        spec.Execute(prepared, { Composer: Engine.Composer, Shell: Engine.Shell })
+        notice := ComposeNoticeView(spec.Execute(prepared, { Composer: Engine.Composer, Shell: Engine.Shell }), AppLang)
+        if (notice != "")
+            MsgBox(notice, AppName, "Icon!")
     } catch as err {
         ShowActionFailure(err)
     }

@@ -3,14 +3,14 @@
 # 📧 Outlook Template: Szkice przekazania z gotowymi odbiorcami Do/DW i treścią
 
 <p align="center">
-  <img src="assets/outlook_template_infographic.svg" width="950" alt="Outlook Template: szkice przekazania dla New Outlook obsługiwane z klawiatury">
+  <img src="assets/outlook_template_infographic.svg" width="950" alt="Outlook Template: szkice przekazania z klawiatury dla nowego Outlooka i Outlooka w sieci Web w Edge">
 </p>
 
 > **Predefiniowani odbiorcy Do/DW · Gotowe szablony treści HTML · Szybkie przygotowanie wiadomości**
 
 **Outlook Template** to narzędzie dla systemu Windows, które pomaga szybko i bezbłędnie przygotowywać cykliczne wiadomości, raporty i wnioski akceptacyjne w programie Microsoft Outlook.
 
-W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo pominąć ważne osoby w DW albo skopiować niewłaściwą treść. Program pozwala wcześniej zdefiniować odbiorców Do, DW oraz sformatowane treści HTML. Jednym skrótem (`Win + Shift + Z`) przygotowuje w **New Outlook** szkic przekazania zaznaczonej wiadomości z właściwymi odbiorcami i treścią. **Program nigdy nie wysyła poczty — sprawdzasz szkic i sam klikasz Wyślij.**
+W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo pominąć ważne osoby w DW albo skopiować niewłaściwą treść. Program pozwala wcześniej zdefiniować odbiorców Do, DW oraz sformatowane treści HTML. Jednym skrótem (`Win + Shift + Z`) przygotowuje w **nowym Outlooku** lub w **Outlooku w sieci Web w Edge** szkic przekazania zaznaczonej wiadomości z właściwymi odbiorcami i treścią. **Program nigdy nie wysyła poczty — sprawdzasz szkic i sam klikasz Wyślij.**
 
 > Interfejs programu jest dostępny po **polsku**, angielsku i koreańsku (zob. punkt 8). Nazwy przycisków podano tak, jak wyglądają w polskim interfejsie. Instrukcja instalacji krok po kroku: [docs/INSTALL.pl.md](docs/INSTALL.pl.md).
 
@@ -20,10 +20,11 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - `Win + Shift + Z` (1. naciśnięcie): otwiera menu akceptacji 1. etapu.
    - Przytrzymaj `Win + Shift` i naciśnij `Z` ponownie: przejście do menu 2. etapu i kolejnych, które zdefiniujesz.
    - Zwolnij klawisze modyfikujące, aby wyświetlić menu podręczne, sterowane strzałkami lub cyframi.
-2. **Szkice przekazania dla New Outlook**:
+2. **Szkice przekazania dla nowego Outlooka i Outlooka w sieci Web w Edge**:
    - Otwiera przekazanie zaznaczonej wiadomości i uzupełnia odbiorców `Do`, deduplikowanych odbiorców `DW` oraz treść HTML. Temat i UDW pozostają bez zmian; klawisze wysyłania nigdy nie są naciskane.
-   - Klasyczny Outlook nie jest obsługiwany.
-3. **Ustawienia edytuje się w programie (zasobnik → ⚙ Edytuj ustawienia)**:
+   - W Outlooku w sieci Web w Edge program podczas wypełniania sprawdza kartę poczty i każde pole, a gdy nie może ich potwierdzić, zatrzymuje się. Raz ustaw w Outlooku w sieci Web styl skrótów klawiaturowych **Outlook** ([jak](docs/INSTALL.pl.md)).
+   - Klasyczny Outlook i inne przeglądarki nie są obsługiwane.
+3. **Ustawienia edytuje się w programie (zasobnik → ⚙ Edytuj ustawienia (menedżer))**:
    - Na kartach **Układ menu** i **Grupy odbiorców** kliknij komórkę dwukrotnie, zmień ją i naciśnij **Zastosuj**. Excel nie jest potrzebny.
    - Wszystko jest sprawdzane, a zmieniane wiersze i menu, w których zmieniają się odbiorcy, są pokazywane *przed* podmianą. Błędne komórki są czerwone i dopóki ich nie poprawisz, nic nie zostanie zastosowane.
    - **Udostępnianie**: **Eksport ustawień…** → **Udostępnij komuś** zapisuje menu, adresy grup i treści w jednym pliku (`.otset`). Druga osoba wybiera go przyciskiem **Import ustawień…**. Import zastępuje cały jej komplet ustawień; poprzedni pozostaje w kopii automatycznej.
@@ -43,7 +44,7 @@ W codziennej pracy wielokrotnie wpisuje się te same listy odbiorców, łatwo po
    - Nie są usuwane podczas aktualizacji ani odinstalowywania (`uninsneveruninstall`).
 6. **Bezpieczny zapis**:
    - Pliki tymczasowe + `FlushFileBuffers` + atomowa podmiana przez API Windows zapobiegają częściowo zapisanym plikom.
-   - Nowa instalacja zaczyna się od **jednego** przykładowego wiersza menu. Adres jest pusty, a okno ustawień otwiera się na tej komórce.
+   - Nowa instalacja zaczyna się od **jednego** przykładowego wiersza menu. Adres jest pusty, a okno ustawień otwiera się na tej komórce. Jeśli masz plik ustawień (`.otset`) od współpracownika, możesz go zaimportować zamiast wpisywać adres.
 7. **Automatyczne aktualizacje (domyślnie wyłączone)**:
    - Aktualizacje pochodzą z wydań GitHub tego repozytorium. Jest publiczne, więc nie potrzeba tokenu ani żadnej konfiguracji. Pobrany instalator jest sprawdzany kolejno: rozmiar, SHA-256, podpis Authenticode — i nie zostanie zainstalowany, jeśli którykolwiek test zawiedzie.
    - Pobrany instalator musi być podpisany przez **tego samego wydawcę co uruchomiona aplikacja**. Program nie przechowuje odcisku certyfikatu, a zmiana wydawcy wstrzymuje automatyczne aktualizacje do czasu ręcznej instalacji.

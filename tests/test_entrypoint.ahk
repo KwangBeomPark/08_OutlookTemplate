@@ -1074,4 +1074,12 @@ CaseWaitingGroupsComeFirst() {
 }
 T.Case("★ 주소 없는 그룹 안내는 고칠 자리를 연다", "F-160", CaseWaitingGroupsComeFirst)
 
+; 1.6.7 까지: 건너뛴 본문 · 되돌리지 못한 클립보드를 어댑터가 알아도 여기서 버렸다.
+CaseSelectShowsNotice() {
+    body := FuncBody("EngineSelect")
+    T.True(RegExMatch(body, "notice := ComposeNoticeView\(spec\.Execute\(.*\), AppLang\)\s+if \(notice != `"`"\)\s+MsgBox\(notice,") > 0
+        , "★ 실행 결과의 알릴 것을 보이지 않습니다")
+}
+T.Case("★ 실행이 끝나고 알릴 것이 있으면 보인다", "F-160", CaseSelectShowsNotice)
+
 ExitApp T.Summary()

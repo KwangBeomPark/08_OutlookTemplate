@@ -59,6 +59,9 @@ class BodyLoader {
             throw I18n.Err("root.bodyFileNotFound", rel, base)
 
         html := store.ReadText(path)
+        ; 앱이 만든 빈 본문은 파일에 HTML 틀이 있다. 빈 채로 두어야 넣는 쪽이 "비었다" 고 말한다.
+        if HtmlTidy.IsEmptyDocument(html)
+            return true
         draft.HtmlBody := html
         if (Trim(String(draft.PlainBody)) = "")
             draft.PlainBody := HtmlTidy.ToText(html)     ; 줄바꿈을 살린 글자만 (1.4.2)
@@ -120,6 +123,8 @@ class ComposerBridge {
         if (html = "" && plain = "")
             throw I18n.Err("root.pasteEmpty")
 
+        failed := false
+        failure := ""
         session := this._clip.BeginSession()
         try {
             if (html != "")
@@ -130,12 +135,17 @@ class ComposerBridge {
             this._driver.Paste(hwnd)
             ; 붙여넣기가 끝나기 전에 클립보드를 되돌리면 빈 내용이 들어간다.
             this._driver.Wait(this._RestoreMs(), hwnd)
-        } finally {
-            ; 복원은 실패해도 작업을 깨지 않는다 (ClipboardService.Restore 가 안 던진다).
-            this._clip.Restore(session)
+        } catch Any as err {
+            failed := true
+            failure := err
         }
+        ; 복원은 실패해도 작업을 깨지 않는다 (ClipboardService.Restore 가 안 던진다).
+        this._clip.Restore(session)
+        notice := ClipboardRestoreNotice(session, this._lang)
+        if failed
+            throw (notice = "") ? failure : Error(this._lang.ErrText(failure) . "`n`n" . notice)
 
-        return { Ok: true, Stage: "Completed", Message: this._lang.Tr("root.pasted")
+        return { Ok: true, Stage: "Completed", Message: this._lang.Tr("root.pasted"), Notice: notice
             , ComposeHwnd: hwnd, DraftLeftOpen: false, Verified: false }
     }
 

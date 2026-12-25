@@ -126,6 +126,13 @@ class HtmlTidy {
         return HtmlTidy.WrapDocument("")
     }
 
+    ; 앱이 만든 채로 채우지 않은 본문인가: 빈 파일이거나 EmptyDocument 그대로다 (BOM · 줄바꿈 종류 · 앞뒤 공백만 무시).
+    ; ★ 다른 모양은 비어 보여도 거짓이다 - HTML 을 추측하다 틀리면 본문이 빠진다. 글자가 없는 것(ToText)과도 다르다.
+    static IsEmptyDocument(html) {
+        s := Trim(StrReplace(String(html), "`r`n", "`n"), " `t`n" . Chr(0xFEFF))
+        return s == "" || s == Trim(HtmlTidy.EmptyDocument(), "`n")
+    }
+
     ; 서식 없는 글자(메모장 등)를 본문 HTML 문서로. 줄바꿈만 살린다.
     ;
     ;   - CRLF · CR 은 LF 로 맞춘다

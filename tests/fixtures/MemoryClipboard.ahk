@@ -76,10 +76,12 @@ class MemoryClipboard {
             return false
         }
         if (this._restoreFails) {
+            session.RestoreError := Error("clipboard is busy")
             this._Mark("RestoreFailed", "")
-            return
+            return false
         }
         this._Mark("Restore", "")
+        return true
     }
 
     GetHtmlFragment() {

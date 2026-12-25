@@ -3,14 +3,14 @@
 # 📧 Outlook Template: Keyboard-First Forward Drafts with Standard To/CC/Body
 
 <p align="center">
-  <img src="assets/outlook_template_infographic.svg" width="950" alt="Outlook Template: keyboard-first forward drafts for New Outlook">
+  <img src="assets/outlook_template_infographic.svg" width="950" alt="Outlook Template: keyboard-first forward drafts for the new Outlook and Outlook on the web in Edge">
 </p>
 
 > **Pre-configured To/CC Recipients · Rich HTML Body Templates · Fast Keyboard-First Drafting**
 
 **Outlook Template** is a Windows desktop tool that helps team members prepare recurring emails, reports, and approval requests in Microsoft Outlook quickly and consistently.
 
-In routine administration, people retype the same recipient lists, forget mandatory CC contacts, and copy-paste standard email bodies. Outlook Template lets you pre-configure To addresses, CC recipients, and rich HTML bodies. With one shortcut (`Win + Shift + Z`) it prepares a forward draft of the selected mail in **New Outlook** with the right recipients and body. **The app never sends mail — you review the draft and press Send.**
+In routine administration, people retype the same recipient lists, forget mandatory CC contacts, and copy-paste standard email bodies. Outlook Template lets you pre-configure To addresses, CC recipients, and rich HTML bodies. With one shortcut (`Win + Shift + Z`) it prepares a forward draft of the selected mail in the **new Outlook**, or in **Outlook on the web in Edge**, with the right recipients and body. **The app never sends mail — you review the draft and press Send.**
 
 > The app's interface is available in **English**, Korean and Polish (see item 8). Button names below are given as they appear in the English interface. Step-by-step installation: [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -20,10 +20,11 @@ In routine administration, people retype the same recipient lists, forget mandat
    - `Win + Shift + Z` (1st press): opens the first-level approval menu.
    - Hold `Win + Shift` and press `Z` again: cycles to the second-level approval menu, and on through any further levels you define.
    - Release the modifiers to show the popup menu, selectable with arrow keys or numbers.
-2. **Forward Drafts for New Outlook**:
+2. **Forward Drafts for the New Outlook and Outlook on the Web in Edge**:
    - Opens Forward on the selected mail and fills the resolved `To` recipients, deduplicated `CC` recipients, and the rich HTML body. Subject and Bcc are left as Outlook made them; send keys are never pressed.
-   - Classic Outlook is not supported.
-3. **Settings Are Edited in the App (tray → ⚙ Edit settings)**:
+   - In Outlook on the web in Edge the app checks the mail tab and each field as it fills them, and stops if it cannot confirm them. Set the keyboard shortcuts in Outlook on the web to **Outlook** once ([how](docs/INSTALL.md)).
+   - Classic Outlook and other browsers are not supported.
+3. **Settings Are Edited in the App (tray → ⚙ Edit settings (manager))**:
    - On the **Menu layout** and **Recipient groups** tabs, double-click a cell, change it and press **Apply**. Excel is not required.
    - Everything is validated, and the changed rows and the menus whose recipients change are shown *before* anything is replaced. Wrong cells turn red and nothing is applied until they are fixed.
    - **Share with someone**: **Export settings…** → **Share with someone** puts the menus, group addresses and bodies into one file (`.otset`). The other person picks it with **Import settings…**. An import replaces their whole set; the settings from just before are kept as an automatic backup.
@@ -43,7 +44,7 @@ In routine administration, people retype the same recipient lists, forget mandat
    - They are never deleted by upgrades or uninstallation (`uninsneveruninstall`).
 6. **Safe Writes**:
    - Sibling temporary files + `FlushFileBuffers` + atomic Windows API replacement prevent half-written files.
-   - A fresh install starts with **one** example menu row. Its address is empty, and the settings window opens on that cell.
+   - A fresh install starts with **one** example menu row. Its address is empty, and the settings window opens on that cell. If a colleague gave you a settings file (`.otset`), you can import it instead of typing an address.
 7. **Opt-In Automatic Updates (off by default)**:
    - Updates come from this repository's GitHub releases. It is public, so there is no token and nothing to configure. A downloaded installer is checked for size, SHA-256 and Authenticode, in that order, and is not installed if any of them fails.
    - The downloaded installer must be signed by the **same publisher as the running app**. The app stores no certificate thumbprint; a publisher change stops automatic updates until a release is installed by hand.

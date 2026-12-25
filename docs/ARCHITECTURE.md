@@ -45,7 +45,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `ExcelBridge.ahk` | 엑셀 COM 경계. 통합문서 만들기 · 읽기. 엑셀을 아는 유일한 곳 (시험은 가짜 엑셀로 돈다) |
 | `HtmlClipboard.ahk` | Win32 CF_HTML 형식 읽기 · 쓰기 |
 | `ClipboardService.ahk` | 클립보드 경계 (세션 · 복원 · 읽기) |
-| `WindowDriver.ahk` | 창 · 키보드 · 대기 경계. **발송 키 차단 가드(INV-01)** 가 여기 있다 |
+| `WindowDriver.ahk` | 창 · 키보드 · 대기 경계, Edge 의 메일 문서와 입력 칸 조회(UI Automation). **발송 키 차단 가드(INV-01)** 가 여기 있다 |
 | `ShellRunner.ahk` | 외부 실행의 단일 경계. http(s) 주소와 설정 폴더 안의 파일만 열고, 명령 실행은 확인을 거친다 |
 | `HttpClient.ahk` | 네트워크로 나가는 유일한 길. https 만 쓰고, 자동 리다이렉트를 끈다 |
 | `FileHasher.ahk` | SHA-256 계산 (파일 · 메모리) |
@@ -77,7 +77,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `CandidateCheck.ahk` | 들여놓기 전 검사. 메뉴 적용 · 가져오기 · 되돌리기가 같은 검사를 지난다 |
 | `SnapshotRestore.ahk` | 자동 백업 한 벌을 되돌릴 계획과 요약 |
 | `UpdateManager.ahk` | 업데이트 순서: 채널 선택 → 받기 → 검증 사슬(크기 → SHA-256 → Authenticode). 설정 파일은 건드리지 않는다 |
-| `ComposeAdapter.ahk` | New Outlook 키 입력 순서 (`NewOutlookAdapter`), 창을 보고 어댑터를 고르는 `ComposeService` |
+| `ComposeAdapter.ahk` | 새 Outlook 키 입력 순서 (`NewOutlookAdapter`), 칸을 확인하며 넣는 Edge 웹 Outlook (`EdgeOutlookAdapter`), 창을 보고 어댑터를 고르는 `ComposeService` |
 | `Wiring.ahk` | `BodyLoader` (본문 파일 → 초안 HTML), `ComposerBridge` (레지스트리 계약 → `ComposeService`) |
 | **`ui/`** | |
 | `MenuPresenter.ahk` | `Win+Shift+Z` 상태 머신, 팝업, 트레이. 트레이의 유일한 주인이다 |

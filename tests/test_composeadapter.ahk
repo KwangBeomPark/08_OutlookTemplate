@@ -388,6 +388,45 @@ CaseRestoreEvenOnFailure() {
 }
 T.Case("중간에 실패해도 클립보드를 복원한다", "F-104", CaseRestoreEvenOnFailure)
 
+; 끝난 전달에서 사람에게 보일 글. "" 이면 창을 띄우지 않는다.
+NoticeOf(html := "<p>본문</p>", bodyId := "BODY1", restoreFails := false, overrides := "", copyDuring := false) {
+    s := MakeSetup(overrides)
+    s.Clip.SetRestoreFails(restoreFails)
+    if copyDuring      ; 본문을 붙여넣은 뒤 마지막으로 기다리는 사이에 사용자가 새로 복사했다
+        s.Drv.OnWait((d, n) => (CountKeys(d, "^v") = 2 ? s.Clip.SetText("new") : 0))
+    res := s.Service.Execute(MakeDraft(["a@corp.example"], [], html, bodyId))
+    T.True(res.Ok)
+    return { Text: ComposeNoticeView(res, Lang("ko")), Clip: s.Clip }
+}
+
+CaseNoticeOnlyWhenNeeded() {
+    off := Map()
+    off["RestoreClipboard"] := false
+    T.Equal(NoticeOf().Text, "", "★ 평소 성공에 창을 띄웁니다")
+    T.Equal(NoticeOf("", "NONE").Text, "", "★ 본문을 NONE 으로 둔 메뉴에 창을 띄웁니다")
+    T.Equal(NoticeOf(, , true, off).Text, "", "되돌리기를 껐는데 실패했다고 합니다")
+    copied := NoticeOf(, , true, "", true)
+    T.Equal(copied.Text, "", "★ 새로 복사한 것을 지킨 것을 실패라고 합니다")
+    T.Equal(copied.Clip.History[copied.Clip.History.Length].Op, "RestoreSkipped", "전제가 깨졌습니다")
+
+    T.Contains(NoticeOf("").Text, "BODY1.html", "★ 본문을 건너뛰고 말하지 않습니다")
+    T.Contains(NoticeOf(, , true).Text, "clipboard is busy", "★ 클립보드를 되돌리지 못하고 말하지 않습니다")
+    both := NoticeOf("", , true).Text
+    T.Contains(both, "BODY1.html")
+    T.Contains(both, "clipboard is busy")
+    for other in ["", true, 0, { Ok: true }]
+        T.Equal(ComposeNoticeView(other, Lang("ko")), "", "전달이 아닌 동작의 결과에 창을 띄웁니다")
+}
+T.Case("★ 전달이 끝난 뒤에는 알릴 것이 있을 때만 알린다", "F-104", CaseNoticeOnlyWhenNeeded)
+
+CaseFailureAlsoTellsRestoreFailure() {
+    s := MakeSetup()
+    s.Clip.SetRestoreFails(true)
+    s.Drv.OnWait((d, n) => (n >= 6 ? d.SetActive(9999) : 0))
+    T.Throws(() => s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"])), "clipboard is busy")
+}
+T.Case("전달이 멈췄을 때도 클립보드를 되돌리지 못한 것을 말한다", "F-104", CaseFailureAlsoTellsRestoreFailure)
+
 ; ------------------------------------------------------------------------------
 ; 6. 타이밍이 설정에서 온다 (계약 43~44)
 ; ------------------------------------------------------------------------------
