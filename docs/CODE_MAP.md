@@ -46,13 +46,14 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   copying and renaming rows, what changed since it was made, and which cells are wrong,
   `MenuTableView.ahk` what each menu-table row shows (texts, unused cells, repeated level 1,
   changed and wrong cells) and the one column order; colours and widths belong to the window,
-  `FirstSetup.ahk` whether the installed example row is still untouched. These three are the pure
-  part of the in-app menu editor (`docs/design/menu-editor.md`); **no window uses them yet**,
+  `FirstSetup.ahk` whether the installed example row is still untouched. These are the pure
+  part of the in-app menu editor (`docs/design/menu-editor.md`); the settings window draws them,
   `HtmlTidy.ahk` body HTML, pure: `Clean` drops only what does nothing in an email (comments,
   `data-` attributes, meta/script tags, CSS variables and app-only style properties) and keeps the
   formatting; `ToText` turns HTML into text with its line breaks (the plain-text alternative and
   the import confirm use it); `FromText` turns plain clipboard text into a body document (escapes,
-  paragraphs, `<br>`) and `EmptyDocument` is the blank file the Excel import can create;
+  paragraphs, `<br>`) and `EmptyDocument` is the blank file an import can create and
+  `IsEmptyDocument` recognises it, so an untouched blank file counts as "no body";
   `Readable` breaks long HTML into lines for display only,
   `TableDiff.ahk` what differs between two configs, in the user's words (order change vs
   content change, lost extra columns, mistakes validation does not block); `RecipientDiff` lists
@@ -106,8 +107,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   `SettingsChanges.ahk` the order of a settings change — publish (pending -> replace -> applied ->
   cleanup) and backup restore (plan, then publish); no screen of its own, it returns result
   objects the window turns into questions and messages,
-  `UpdateManager.ahk` the order of an update: pick the channel, fetch, then the **one**
-  verification chain both channels share — size, SHA-256, then Authenticode. Every boundary is
+  `UpdateManager.ahk` the order of an update: fetch, then the **one**
+  verification chain — size, SHA-256, then Authenticode. Every boundary is
   injected, so the refusals are tested with fakes. It never writes to `UserSetting` (the last
   check time goes to `%APPDATA%`), and checking never throws: a failed check is a status, not an
   interruption,
@@ -143,13 +144,13 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   1.4.1 there is one public repository to read from, so the source/repository/share/interval
   fields and the token buttons are not there.
 
-  > **Update path: unverified end to end.** The tray's **[Update...]** opens `UpdateWindow`,
+  > **Update path.** The tray's **ℹ About · Updates** opens `UpdateWindow`,
   > which falls back to the releases page only when the updater failed to start. The tray label
   > comes from the root (`UpdatePlan.TrayLabel`); the one-time question is `OfferUpdateCheck`;
   > the hourly schedule (`RunUpdateCheck`) only goes to the network after 24 hours;
-  > `InstallBlocker` holds the install while the settings window is open. The end-to-end check
-  > (signed old build -> signed new build, `UserSetting` unchanged, app back up afterwards)
-  > belongs to install acceptance.
+  > `InstallBlocker` holds the install while the settings window is open. Tests use fakes, so the
+  > end-to-end check (signed old build -> signed new build, `UserSetting` unchanged, app back up
+  > afterwards) is done by hand as part of install acceptance.
 
 A settings change therefore travels: `SettingsWindow` (the menu table's `[적용]`, `[설정 가져오기…]`
 or a backup restore) -> `SettingsChanges.PlanMenuEdit` / `PlanImport` (from `PackageService` or `WorkbookService`) /
@@ -192,7 +193,10 @@ loop variable into a local first, and give `T.Throws` a substring whenever you c
 - `scripts/release.ps1` signs and verifies the Windows installer. With `-Publish`, it also pushes the verified source commit and calls the publisher. A retry reuses a matching signed installer or resumes its draft.
 - `scripts/publish.ps1`: Explicit repository checks, verified draft upload and remote digest checks. Existing releases are preserved.
 - `scripts/test_release_safety.ps1`: Failure injection for hashes, source provenance, signed-component metadata and promotion preservation; signatures are mocked.
-- `scripts/Manage-UserData.ps1`: Backup, verification, and non-destructive restore engine.
+- `scripts/static-check.ps1`: Script syntax, line endings, mail domains in tracked files, version agreement, removed button names in the user guides, and the string rules above.
+- `scripts/Verify-UpdateInstaller.ps1`: Authenticode check of a downloaded update (same publisher as the running app). `SignatureVerifier.ahk` embeds it in the compiled app.
+- `scripts/Manage-UserData.ps1`: Backup, verification, and non-destructive restore engine (`user-data-profile.json` names the app and its folder).
+- `scripts/test_user_data_backup.ps1`, `scripts/test_native_timeout.ps1`: Checks for the backup engine and for the per-test time limit. `build.ps1` runs them with the other `scripts/test_*.ps1`.
 - `templates/default_data/` (plus `_ko`, `_pl`): one-row first-run seeds without addresses; the installer lays down the one for the chosen language. The larger example lives in `tests/fixtures/full_example/`. Installed `data/` is preserved when files already exist; active `UserSetting/` is excluded from Git.
 
 Certum approval, installed payload and uninstaller signatures, upgrade cancellation, and live Outlook forwarding are checked in the interactive Windows session.

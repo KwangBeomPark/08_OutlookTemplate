@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Outlook Template (App08) 현재 구조
 
-- 최초 작성: 2026-11-06 · 현재 코드 기준으로 고침: 2026-11-14
+- 최초 작성: 2026-11-06 · 현재 코드 기준으로 고침: 2026-12-26 (1.6.8)
 - 짝 문서: [SPEC.md](SPEC.md)(무엇을 만드는가) · [CODE_MAP.md](CODE_MAP.md)(파일 지도)
 - 이 문서는 지금 코드의 계층과 파일을 적는다. 옛 설계와 이행 과정의 기록은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.
 
@@ -63,7 +63,7 @@ src/app/     [L2] 응용 서비스       src/ui/      [L3] 화면
 | `WorkbookSchema.ahk` | 시트 ↔ 표 대응, 열 이름, 드롭다운 목록. 순수 자료 |
 | `RecipientMigration.ahk` | 옛 모양(받는 사람 칸 둘) 메뉴 표의 주소를 주소 칸으로 옮기고, 받는 사람이 같은지 확인한다. `Repository` · `WorkbookService` · `SnapshotRestore` 가 부른다 |
 | `TableDiff.ahk` | 들여놓기 전에 두 설정이 무엇이 다른지, 받는 사람이 누구에서 누구로 달라지는지(`RecipientDiff`) 사용자의 말로 보여준다 |
-| `HtmlTidy.ahk` | 본문 HTML 정리(`Clean`), 글자만 뽑기(`ToText`), 표시용 줄바꿈(`Readable`) |
+| `HtmlTidy.ahk` | 본문 HTML 정리(`Clean`), 글자만 뽑기(`ToText`), 표시용 줄바꿈(`Readable`), 앱이 만든 빈 본문과 그 판정(`EmptyDocument` · `IsEmptyDocument`) |
 | `UpdatePlan.ahk` | 업데이트 판단 전부. 버전 비교, 채널 값(`Off` · `GitHub`)과 옛 이름 별칭, 자산 선택, 확인 주기 |
 | `ReleaseJson.ahk` | 릴리즈 메타데이터용 엄격하고 크기가 정해진 JSON 읽기 (읽기만 한다) |
 | **`app/`** | |
@@ -182,9 +182,9 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 ```
 [설정 내보내기…]      SettingsChanges.Export → PackageService.Create (.otset) / WorkbookService.Create (.xlsx). 표는 바꾸지 않는다
 [설정 가져오기…]      PackageService / WorkbookService.ReadCandidate → SettingsChanges.PlanImport (명령 끄기 · CandidateCheck · TableDiff)
-                      → [예] → ApplyImport → PublishParts
-[메뉴 적용]           MenuDraft → SettingsChanges.PlanMenuEdit (지문 · 적용 번호 · 검증 · 차이) → [예] → ApplyMenuEdit
-[자동 백업 되돌리기]  SettingsChanges.PlanRestore (= SnapshotRestore.Plan) → Summary → [예] → SettingsChanges.Restore
+                      → [예, 반영한다] → ApplyImport → PublishParts
+[메뉴 적용]           MenuDraft → SettingsChanges.PlanMenuEdit (지문 · 적용 번호 · 검증 · 차이) → [예, 반영한다] → ApplyMenuEdit
+[자동 백업 되돌리기]  SettingsChanges.PlanRestore (= SnapshotRestore.Plan) → Summary → [예, 반영한다] → SettingsChanges.Restore
 ```
 
 `SettingsChanges.Publish` (위 길들이 함께 지나는 하나) 는 **덮어쓸 파일 전부**를 자동 백업(`SettingsSnapshots.Live`)한 뒤 `SettingsPublisher.Publish` 를 부른다. `SettingsPublisher` 는 네 표를 스테이징에 쓰고, 의도를 `pending.tsv` 에 먼저 적은 다음 파일을 하나씩 옮긴다. 해시를 확인하고 `applied.tsv` 를 남긴 뒤 `pending.tsv` 를 지운다.
@@ -203,7 +203,8 @@ FillDraft(draft)           받는 사람 · 참조 · 본문을 키 입력으로
 MenuPresenter            단축키 · 팝업. 고른 행을 루트 콜백으로 넘긴다
   → Catalog.BuildComposeDraft(행)     ← 미리보기도 같은 함수
   → ActionRegistry 의 Prepare · Execute
-  → ComposerBridge → ComposeService → NewOutlookAdapter.FillDraft
+  → ComposerBridge → ComposeService → NewOutlookAdapter / EdgeOutlookAdapter 의 FillDraft
+  → 결과의 알릴 것(건너뛴 빈 본문 · 되돌리지 못한 클립보드)을 ComposeNoticeView 가 글로 바꾸고, 있을 때만 루트가 창 하나로 보인다
 ```
 
 ### 3.3 시작할 때 설정이 깨진 경우
@@ -225,8 +226,8 @@ MenuPresenter            단축키 · 팝업. 고른 행을 루트 콜백으로 
 4. **플러그인 체계** — 액션과 어댑터는 명시적으로 등록한다
 5. **범용 워크플로 · 키보드 DSL** — 짧은 AHK 코드보다 이해·검증 비용이 크다
 6. **범용 CRUD · 폼 프레임워크 · 레이아웃 엔진** — 그 코드만 500줄이 넘고 새 버그의 온상이 된다.
-   리사이즈는 **30줄짜리 `BindAnchor(ctrl, "wh")` 헬퍼**로 끝낸다
-7. **DB · ORM · SQLite · JSON** — 사람이 엑셀로 보고 고치는 워크플로를 파괴한다.
+   창 크기를 바꿀 수 있는 미리보기는 짧은 함수 하나(`PreviewWindow._OnResize`)로 끝낸다
+7. **DB · ORM · SQLite · JSON** — 사람이 파일을 열어 읽고 비교할 수 없게 된다.
    앱이 읽는 표는 TSV, 한꺼번에 고칠 때 내보내는 것은 `.xlsx`(SPEC §6.5), 본문은 HTML,
    환경설정은 INI 가 이 규모의 최적 조합이다
 8. **"1 클래스 = 1 파일" 교조주의** — 파일 수를 늘려도 AI에게 수정을 지시할 때 열어야 할
@@ -251,9 +252,8 @@ MenuPresenter            단축키 · 팝업. 고른 행을 루트 콜백으로 
 컨트롤을 어디에 둘지는 탭 메서드에서 평범한 `gui.Add(...)`로 명시적으로 적는다.
 
 두 번째 위험은 **명세-코드 동기화 검사가 까다로워지는 것**이다. 함수 이름이나 줄 번호까지
-검사하면 조금만 고쳐도 형식적 오류가 나서 결국 검사를 꺼버린다. 검사는 딱 두 가지만
-느슨하게 한다 — ① `SPEC.md`의 활성 기능 ID가 `src/`·`tests/` 주석에 존재하는지,
-② 데이터 계약의 열 이름이 `Models.ahk`의 `Schema`와 일치하는지.
+검사하면 조금만 고쳐도 형식적 오류가 나서 결국 검사를 꺼버린다. 그래서 기능 ID 를 대조하는 검사는
+두지 않고(SPEC §10), 데이터 계약만 본다 — 시험이 `docs/schema-examples` 의 표를 `Models.ahk` 의 `Schema` 로 읽는다.
 
 ---
 ## 5. AHK v2 함정 — 코드 쓰기 전에 읽을 것
