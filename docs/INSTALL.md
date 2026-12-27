@@ -131,6 +131,7 @@ language, which then wins over the setup language. Delete that folder yourself i
 | The draft is filled in the wrong field | Settings → **General**: raise the waits of the step that misbehaves, or switch the input speed to *Safe*. |
 | In Outlook on the web in Edge, no draft opens | Check that the keyboard shortcuts in Outlook on the web are set to **Outlook** (step 3), and that a mail is selected in the message list. |
 | In Outlook on the web in Edge, it stops part-way | The message names the step. Check that the draft on the page is the forward draft the app just opened, close only that one and try again. If drafts open slowly: Settings → **General** → set **Input speed** to *Custom*, enter more than 3500 for **Window open** in **① Open forward window**, and press **Save settings**. |
+| It keeps stopping at the same place | Press **Copy diagnostics** in the message and paste the text when you report the problem. It holds details such as where it stopped, the keys pressed, how long it waited, the kind of window and the versions — no mail addresses, subject or body. |
 | “still in use or cannot be replaced” during setup | Exit the app from the tray (**× Exit**) and run the installer again. |
 | A menu does not forward because a group needs an address | Its group has no address yet. Press the button in the message, or add the address on the **Recipient groups** tab and press **Apply**. |
 | The interface is in the wrong language | Change it in step 5. A first install uses the setup language; an upgrade keeps your current setting. |

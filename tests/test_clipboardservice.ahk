@@ -109,7 +109,7 @@ T.Case("★ 복원 실패는 세션에 남고, 되돌릴 것이 없으면 남지
 
 CaseApiSurface() {
     src := FileRead(SrcPath, "UTF-8")
-    for name in ["BeginSession", "PublishText", "PublishHtml", "Restore", "GetHtmlFragment", "GetText", "ClearHistory"]
+    for name in ["BeginSession", "PublishText", "PublishHtml", "Restore", "GetHtmlFragment", "GetText", "CopyText", "ClearHistory"]
         T.True(RegExMatch(src, "m)^\s*" . name . "\(") > 0,
             "계약된 메서드가 없습니다: " . name)
 }

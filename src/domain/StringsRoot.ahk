@@ -108,6 +108,18 @@ class StringsRoot {
             , "입력 속도 설정"
             , "Input speed settings"
             , "Szybkość wprowadzania"],
+        ["root.btnCopyTrace"
+            , "진단 내용 복사"
+            , "Copy diagnostics"
+            , "Kopiuj diagnostykę"],
+        ["root.traceCopied"
+            , "진단 내용을 복사했습니다. 문제를 알릴 때 붙여 넣으세요.`n메일 주소, 제목, 본문은 들어 있지 않습니다. 복사한 내용은 아래와 같습니다."
+            , "The diagnostics were copied. Paste them when you report the problem.`nThey contain no mail addresses, subject or body. This is what was copied:"
+            , "Skopiowano diagnostykę. Wklej ją, zgłaszając problem.`nNie zawiera adresów e-mail, tematu ani treści. Skopiowano:"],
+        ["root.traceCopyFailed"
+            , "진단 내용을 클립보드에 복사하지 못했습니다. 아래 내용을 화면 사진으로 남겨 주세요.`n`n{1}"
+            , "The diagnostics could not be copied to the clipboard. Take a screenshot of the text below instead.`n`n{1}"
+            , "Nie udało się skopiować diagnostyki do schowka. Zrób zrzut ekranu poniższego tekstu.`n`n{1}"],
         ["root.noEngineSettings"
             , "설정을 읽지 못한 상태라 설정 화면을 열 수 없습니다.`n`n설정 폴더: {1}"
             , "The settings could not be read, so the settings window cannot be opened.`n`nSettings folder: {1}"

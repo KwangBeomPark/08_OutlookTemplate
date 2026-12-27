@@ -1082,4 +1082,19 @@ CaseSelectShowsNotice() {
 }
 T.Case("★ 실행이 끝나고 알릴 것이 있으면 보인다", "F-160", CaseSelectShowsNotice)
 
+; 진단 글은 사람이 단추를 눌렀을 때만 클립보드로 간다. 파일이나 네트워크로는 가지 않는다.
+CaseFailureTraceOnlyOnRequest() {
+    show := StripCommentLines(FuncBody("ShowActionFailure"))
+    T.True(RegExMatch(show, 'case "trace": CopyFailureTrace\(trace\)') > 0, "★ 단추가 진단을 복사하지 않습니다")
+    T.False(InStr(show, "CopyText") > 0, "★ 단추를 누르기 전에 복사합니다")
+    T.Contains(show, "labels, labels.Length, labels.Length)", "★ Enter 나 Esc 가 [닫기] 가 아닙니다")
+    copy := StripCommentLines(FuncBody("CopyFailureTrace"))
+    T.True(InStr(copy, "clip.CopyText(text)") > 0)
+    T.True(RegExMatch(copy, 'traceCopied"\) \. "``n``n" \. text') > 0, "★ 무엇을 복사했는지 보여 주지 않습니다")
+    T.Contains(copy, "root.traceCopyFailed", "복사하지 못했는데 말하지 않습니다")
+    for bad in ["FileAppend", "FileOpen", "Http", "Run("]
+        T.False(InStr(copy, bad) > 0, "★ 진단 글이 클립보드 밖으로 나갑니다: " . bad)
+}
+T.Case("★ 진단 내용은 단추를 눌렀을 때만 복사하고 그대로 보여 준다", "F-160", CaseFailureTraceOnlyOnRequest)
+
 ExitApp T.Summary()

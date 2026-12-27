@@ -188,7 +188,7 @@ class WindowDriver {
 
     EdgeEditors(hwnd, document) {
         if (!this.IsActive(hwnd) || this.WindowProcessName(hwnd) != "msedge.exe")
-            throw FocusLostError()
+            this._BlockFocus("EdgeEditors", hwnd, "")
         uia := this._EdgeAutomation()
         ComCall(16, uia, "Ptr*", &walker := 0) ; RawViewWalker
         walker := ComValue(13, walker, 1)

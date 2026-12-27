@@ -591,10 +591,12 @@ CaseFailureViewByStage() {
         v := ComposeFailureView({ Stage: stage, Message: msg, DraftLeftOpen: true }, SafetyError("x"), useLang)
         T.True(InStr(v.Text, useLang.Tr("root.stoppedAt", name)) = 1, stage . ": 첫 줄이 단계 이름이 아닙니다: " . v.Text)
         T.Contains(v.Text, "원인.", stage . ": 원래 메시지가 빠졌습니다")
+        T.True(v.OfferTrace, stage . ": 멈췄는데 진단 단추가 없습니다")
         T.Equal(StrSplit(v.Text, useLang.Tr("root.draftMayRemain")).Length, 2, stage . ": 초안 문장이 두 번 나옵니다")
     }
     v := ComposeFailureView({ Stage: "OpenCompose", Message: "m", DraftLeftOpen: true }, LateWindowCause(), useLang)
     T.True(v.OfferTiming, "전달 창이 안 떴는데 단추가 없습니다")
+    T.True(v.OfferTrace, "속도 단추가 있을 때 진단 단추가 없습니다")
     T.Contains(v.Text, "Safe", "속도 안내가 없습니다")
 }
 T.Case("멈춘 단계마다 이름 한 줄, 창이 안 뜬 경우에만 속도 설정 제안", "F-107", CaseFailureViewByStage)
@@ -648,11 +650,11 @@ CaseFailureViewNoOffer() {
     useLang := Lang("en")
     ; 사전 검사: 메시지만
     v := ComposeFailureView({ Stage: "Precheck", Message: "bad input", DraftLeftOpen: false }, "", useLang)
-    T.False(v.OfferTiming, "사전 검사 실패에 단추가 붙었습니다")
+    T.False(v.OfferTiming || v.OfferTrace, "사전 검사 실패에 단추가 붙었습니다")
     T.Equal(v.Text, "bad input", "사전 검사 실패의 글이 바뀌었습니다")
     ; 사용자가 Esc 로 멈춤: 취소 메시지만 - 단계 제목도 단추도 없다
     v := ComposeFailureView({ Stage: "To", Message: "cancelled", DraftLeftOpen: true }, CancelledError("x"), useLang)
-    T.False(v.OfferTiming, "취소에 단추가 붙었습니다")
+    T.False(v.OfferTiming || v.OfferTrace, "취소에 단추가 붙었습니다")
     T.Equal(v.Text, "cancelled", "★ 취소에 단계 제목이 붙었습니다")
 }
 T.Case("사전 검사 실패와 직접 취소는 단추 · 제목 없이 메시지만", "F-107", CaseFailureViewNoOffer)
@@ -1141,5 +1143,147 @@ CaseEdgeStopsIfClipboardChangesWhileWaitingToCommit() {
     T.Equal(s.Clip.GetText(), "new user clipboard")
 }
 T.Case("Edge 웹 Outlook: Enter 직전에 클립보드가 바뀌면 받는 사람을 확정하지 않는다", "F-100", CaseEdgeStopsIfClipboardChangesWhileWaitingToCommit)
+
+; ------------------------------------------------------------------------------
+; 멈춘 자리의 진단 글 (ComposeTrace): 사람이 복사해 붙여 넣는다
+; ------------------------------------------------------------------------------
+FailureOf(s, draft) {
+    try s.Service.Execute(draft)
+    catch ComposeError as err
+        return err
+    throw Error("멈춰야 하는데 끝났습니다")
+}
+
+; 1.6.8 까지: 서로 다른 자리가 같은 안내 글로 멈춰서 화면 사진으로는 어디인지 알 수 없었다.
+CaseTraceTellsStopsApart() {
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 3 ? d.ReplaceDraftTo() : 0))
+    gone := FailureOf(s, MakeDraft(["to@example.com"]))
+    s := MakeEdgeSetup()
+    s.Drv.OnWait((d, n) => (n = 2 ? d.AddToEditor("competing-draft-to") : 0))
+    other := FailureOf(s, MakeDraft(["to@example.com"]))
+    T.Equal(gone.Result.Message, other.Result.Message, "이 시험은 안내 글이 같은 두 자리를 견준다")
+    T.True(gone.Cause.Check != other.Cause.Check, "★ 다른 자리인데 진단이 같습니다: " . gone.Cause.Check)
+    T.Contains(other.Trace, "edge.otherDraft")
+
+    s := MakeEdgeSetup()
+    s.Drv.CcVisible := false
+    miss := FailureOf(s, MakeDraft(["to@example.com"], ["cc@example.com"]))
+    T.Contains(miss.Trace, "client: Edge web Outlook")
+    T.Contains(miss.Trace, "stage: Cc")
+    T.Contains(miss.Trace, "edge.tabMissedField | want=Cc path=To>unknownField>Body")
+
+    s := MakeEdgeSetup()
+    s.Drv.OpenForward := false
+    T.Contains(FailureOf(s, MakeDraft(["to@example.com"])).Trace
+        , "edge.toNotReady | tries=20 noFocus=0 scanFailed=0 lastToFields=0 lastUsable=0 existing=0 focus=notEditable")
+}
+T.Case("★ 안내 글이 같아도 진단은 멈춘 자리를 구분한다", "F-107", CaseTraceTellsStopsApart)
+
+; 이름 없는 자리가 하나라도 있으면 그 자리는 진단으로 찾을 수 없다.
+CaseEveryStopIsNamedOnce() {
+    src := FileRead(A_ScriptDir . "\..\src\app\ComposeAdapter.ahk", "UTF-8")
+    T.False(InStr(src, "throw FocusLostError("), "★ 자리 이름 없이 멈추는 곳이 있습니다 - StopError 를 쓰세요")
+    seen := Map(), pos := 1
+    while (pos := RegExMatch(src, '"((?:edge|new)\.\w+)"', &m, pos)) {
+        T.False(seen.Has(m[1]), "★ 같은 자리 이름을 두 곳에서 씁니다: " . m[1])
+        seen[m[1]] := true
+        pos += m.Len
+    }
+    T.True(seen.Count >= 20, "자리 이름을 찾지 못했습니다: " . seen.Count)
+}
+T.Case("★ 전달이 멈추는 자리마다 이름이 하나씩 있다", "F-107", CaseEveryStopIsNamedOnce)
+
+; ★ 진단 글은 회사 밖으로 붙여 넣는 글이다. 멈추는 단계마다 사람 · 메일의 내용이 없는지 본다.
+CaseTraceHoldsNoMailContent() {
+    draft := MakeDraft(["secret.to@example.com"], ["secret.cc@example.com"], "<p>SECRET-BODY</p>")
+    draft.PlainBody := "SECRET-BODY"
+    draft.BodyFileName := "SECRET-FILE.html"
+    draft.LevelName := "SECRET-GROUP"
+    draft.MenuPath := "SECRET-MENU"
+    stages := Map()
+    loop 12 {
+        changeAt := A_Index
+        for edge in [true, false] {
+            s := edge ? MakeEdgeSetup() : MakeSetup()
+            s.Drv._windows[1001].Title := "SECRET-SUBJECT"
+            if edge {
+                s.Drv.Url := "https://outlook.office.com/mail/inbox/id/SECRET-ID"
+                s.Drv.CcLabel := "Cc"
+            }
+            ; 창이 바뀐 것만이 아니라 접근성 오류와 옮겨 가지 않는 Tab 으로도 멈춰 본다
+            if (edge && Mod(changeAt, 3) = 0)
+                s.Drv.ScanError := 0, s.Drv.OnWait((d, n) => (n = changeAt ? d.ScanError := OSError(5, , "secret@example.com") : 0))
+            else if (edge && Mod(changeAt, 4) = 0)
+                s.Drv.CcVisible := false
+            else
+                s.Drv.OnWait((d, n) => (n = changeAt ? d.SetActive(9999) : 0))
+            try {
+                s.Service.Execute(draft)
+                continue
+            } catch ComposeError as err {
+                stages[(edge ? "edge " : "new ") . err.Result.Stage] := true
+                T.True(err.Trace != "", "진단 글이 없습니다: " . err.Result.Stage)
+                T.False(RegExMatch(err.Trace, "i)secret|@|https?:|outlook\.office"), "★ 진단 글에 메일 내용이 있습니다:`n" . err.Trace)
+            }
+        }
+    }
+    for want in ["edge OpenCompose", "edge To", "edge Cc", "edge NavigateBody", "edge Body", "new OpenCompose", "new To", "new Cc", "new NavigateBody", "new Body"]
+        T.True(stages.Has(want), "이 단계에서 멈춘 경우를 보지 못했습니다: " . want)
+}
+T.Case("★ 진단 글에 주소 · 제목 · 본문 · 메일 주소창이 없다", "F-107", CaseTraceHoldsNoMailContent)
+
+CaseTraceFormat() {
+    ; 진짜 드라이버의 기록 모양: Wait 의 Arg 가 기다린 시간, Ms 는 그때의 시각이다
+    history := [{ Op: "SendKeys", Hwnd: 1, Arg: "^f", Ms: 5000 }
+        , { Op: "Wait", Hwnd: 0, Arg: 175, Ms: 5010 }, { Op: "Wait", Hwnd: 0, Arg: 175, Ms: 5190 }
+        , { Op: "SendText", Hwnd: 1, Arg: "secret@example.com", Ms: 5400 }
+        , { Op: "Blocked:SendText", Hwnd: 1, Arg: "secret@example.com", Ms: 5500 }
+        , { Op: "Blocked:SendKeys", Hwnd: 1, Arg: "{Tab}", Ms: 5600 }]
+    cause := OSError(5)
+    text := ComposeTrace("New Outlook", { Stage: "To" }, cause, "Outlook Host", history)
+    T.Equal(text, "client: New Outlook`nstage: To`nerror: OSError | 5 | " . cause.What
+        . "`nactive window: Outlook Host`nsteps (ms from start):"
+        . "`n  0  SendKeys ^f`n  10  Wait 175 x2`n  400  SendText`n  500  Blocked:SendText`n  600  Blocked:SendKeys {Tab}")
+    ; 오류의 글은 넣지 않는다 (파일 경로나 주소가 섞일 수 있다)
+    T.False(InStr(ComposeTrace("x", { Stage: "To" }, Error("C:\Users\someone"), "", []), "someone"))
+}
+T.Case("진단 글: 순서 · 시간 · 반복 묶음, 친 글자와 오류 글은 빠진다", "F-107", CaseTraceFormat)
+
+; 진짜 드라이버의 기록을 그대로 넣는다 (키와 시간만 가짜다). 가짜 드라이버만 쓰면 기록 모양이 달라져도 모른다.
+class QuietDriver extends WindowDriver {
+    Clock := 0
+    Front := true
+    IsActive(hwnd) => this.Front
+    _Send(str) => 0
+    _Sleep(ms) => this.Clock += ms
+    _Now() => this.Clock
+    _KeyPressed(keyName) => false
+}
+
+CaseTraceReadsRealDriver() {
+    drv := QuietDriver()
+    drv.SendKeys(1, "^f"), drv.Wait(50, 1), drv.Wait(50, 1), drv.Wait(75, 1), drv.SendText(1, "secret text")
+    drv.Front := false
+    caught := ""
+    try drv.EdgeEditors(1, 0)
+    catch as err
+        caught := err
+    T.True(caught is FocusLostError && caught.Message != "", "★ 창이 바뀌어 멈췄는데 이유가 비었습니다")
+    text := RegExReplace(ComposeTrace("x", { Stage: "To" }, caught, "HwndWrapper[SomeApp.exe;;1]", drv.History), "m)^  \d+  ", "  ")
+    T.Equal(text, "client: x`nstage: To`nerror: FocusLostError | dom.wdFocusLostSend`nactive window: HwndWrapper"
+        . "`nsteps (ms from start):`n  SendKeys ^f`n  Wait 50 x2`n  Wait 75`n  SendText`n  Blocked:EdgeEditors")
+}
+T.Case("★ 진단 글은 진짜 드라이버의 기록을 읽고, 창이 바뀐 이유가 비지 않는다", "F-107", CaseTraceReadsRealDriver)
+
+CaseTraceCoversOneForward() {
+    s := MakeSetup()
+    s.Service.Execute(MakeDraft(["a@corp.example"], ["c@corp.example"]))
+    s.Drv.OnWait((d, n) => d.SetActive(0))
+    err := FailureOf(s, MakeDraft(["a@corp.example"]))
+    T.Contains(err.Trace, "new.noWindow")
+    T.Equal(StrSplit(err.Trace, "SendKeys").Length, 2, "★ 앞서 끝난 전달의 기록이 섞였습니다:`n" . err.Trace)
+}
+T.Case("진단 글에는 이번 전달의 기록만 담는다", "F-107", CaseTraceCoversOneForward)
 
 ExitApp T.Summary()

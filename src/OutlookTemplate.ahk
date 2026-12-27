@@ -1,6 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Off
-;@Ahk2Exe-SetVersion 1.6.8.0
+;@Ahk2Exe-SetVersion 1.6.9.0
 ; ==============================================================================
 ; OutlookTemplate (App08) - 결재 메일 전달 및 업무 액션 도크
 ;
@@ -735,13 +735,35 @@ ShowActionFailure(err) {
     cause := ""
     try cause := HasProp(err, "Cause") ? err.Cause : ""
     view := ComposeFailureView(result, cause, AppLang)
-    if !view.OfferTiming {
+    trace := (view.OfferTrace && HasProp(err, "Trace")) ? err.Trace : ""
+    if (!view.OfferTiming && trace = "") {
         MsgBox(view.Text, AppName, "Icon!")
         return
     }
-    labels := [AppLang.Tr("root.btnTimingSettings"), AppLang.Tr("settings.btnClose")]
-    if (AskDialog.Show(view.Text, AppName, labels, 2, 2) = 1)
-        ShowSettingsWindow(SettingsWindow.TabSettings)
+    labels := [], picks := []
+    if view.OfferTiming
+        labels.Push(AppLang.Tr("root.btnTimingSettings")), picks.Push("timing")
+    if (trace != "")
+        labels.Push(AppLang.Tr("root.btnCopyTrace")), picks.Push("trace")
+    labels.Push(AppLang.Tr("settings.btnClose")), picks.Push("close")
+    switch picks[AskDialog.Show(view.Text, AppName, labels, labels.Length, labels.Length)] {
+        case "timing": ShowSettingsWindow(SettingsWindow.TabSettings)
+        case "trace": CopyFailureTrace(trace)
+    }
+}
+
+; 진단 글을 클립보드에 담고, 무엇을 담았는지 그대로 보여 준다. 파일로 쓰거나 보내지 않는다.
+CopyFailureTrace(trace) {
+    global Engine
+    text := AppName . " " . AppVersion . " | " . AppLang.Code . " | Windows " . A_OSVersion . "`n" . trace
+    try {
+        clip := (Engine != 0) ? Engine.Clip : ClipboardService()
+        clip.CopyText(text)
+    } catch {
+        AskDialog.Show(AppLang.Tr("root.traceCopyFailed", text), AppName, [AppLang.Tr("settings.btnClose")], 1, 1)
+        return
+    }
+    AskDialog.Show(AppLang.Tr("root.traceCopied") . "`n`n" . text, AppName, [AppLang.Tr("settings.btnClose")], 1, 1)
 }
 
 ShowSettingsWindow(tabIndex := 0) {

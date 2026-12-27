@@ -36,35 +36,75 @@
 class ComposeError extends Error {
     Result := ""   ; { Ok, Stage, Message, Notice, ComposeHwnd, DraftLeftOpen, Verified }
     Cause := ""    ; 원래 던져진 값(SafetyError / FocusLostError / CancelledError 등)
+    ActiveClass := ""   ; 멈춘 순간 앞에 있던 창의 클래스
+    Trace := ""    ; 멈춘 자리의 진단 글 (ComposeTrace). 주소 · 제목 · 본문은 들어가지 않는다
+}
+
+; 멈춘 자리를 표시한 FocusLostError. 여러 자리가 같은 안내 글을 쓰므로 진단은 check 로 구분한다.
+;   check : 코드 안의 자리 이름. 자리마다 다르게 짓는다 (시험이 본다)
+;   detail: 개수와 칸 종류만. 메일 주소 · 제목 · 칸의 글자 · URL 은 넣지 않는다
+StopError(check, text, detail := "") {
+    e := FocusLostError(text)
+    e.Check := check
+    e.Detail := detail
+    return e
+}
+
+; 멈춘 전달의 진단 글. 사람이 [진단 내용 복사] 를 누를 때만 밖으로 나간다 - 파일로 쓰지 않는다.
+; ★ 오류의 글(Message)은 넣지 않는다 (경로 등이 섞일 수 있다). 키는 이 앱이 정한 조작 키만 적고,
+;   글자를 치는 연산(SendText)은 이름만 적는다.
+;   history: WindowDriver.History ({ Op, Arg, Ms }) - 이번 전달의 것만
+ComposeTrace(client, result, cause, activeClass, history) {
+    out := "client: " . client . "`nstage: " . result.Stage . "`nerror: " . (IsObject(cause) ? Type(cause) : "-")
+    for prop in ["Check", "Detail", "MsgKey", "Number"] {
+        if (IsObject(cause) && HasProp(cause, prop) && String(cause.%prop%) != "")
+            out .= " | " . cause.%prop%
+    }
+    if (cause is Error && !HasProp(cause, "Check") && !HasProp(cause, "MsgKey") && cause.What != "")
+        out .= " | " . cause.What
+    ; 창 클래스에 다른 프로그램의 이름이 붙는 형식(HwndWrapper[이름;...])은 앞부분만 적는다
+    activeClass := RegExReplace(activeClass, "\[.*")
+    out .= "`nactive window: " . (activeClass = "" ? "-" : activeClass) . "`nsteps (ms from start):"
+    i := 1
+    while (i <= history.Length) {
+        entry := history[i]
+        shown := RegExMatch(entry.Op, "^(?:Blocked:)?SendKeys$|^Wait$") ? " " . entry.Arg : ""
+        same := 1
+        while (i + same <= history.Length && history[i + same].Op = entry.Op && history[i + same].Arg == entry.Arg)
+            same += 1
+        out .= "`n  " . (entry.Ms - history[1].Ms) . "  " . entry.Op . shown . (same > 1 ? " x" . same : "")
+        i += same
+    }
+    return out
 }
 
 ; 멈춘 전달을 사람에게 어떻게 말할지 정한다. 화면은 없다 - 루트가 Text 를 보여 주고,
-; OfferTiming 이면 [입력 속도 설정] 단추를 덧붙인다.
+; OfferTiming 이면 [입력 속도 설정], OfferTrace 이면 [진단 내용 복사] 단추를 덧붙인다.
 ;   result: ComposeError.Result ({ Stage, Message, ... })
 ;   cause : ComposeError.Cause (던져진 원래 오류, 없으면 "")
 ; 규칙:
 ;   * 사전 검사 실패: 메시지만 (단계 이름 없음, 단추 없음)
 ;   * 사용자가 Esc 로 직접 멈춤 (CancelledError): 취소 메시지만 - "멈췄습니다" 제목도 단추도 없다
-;   * 그 밖의 단계: 첫 줄에 단계 이름. 단추는 원인이 **긍정적으로 표시된 경우에만** (TimingFix) -
+;   * 그 밖의 단계: 첫 줄에 단계 이름, 진단 복사 단추. 속도 단추는 원인이 **긍정적으로 표시된 경우에만** (TimingFix) -
 ;     OpenCompose 에서 전달 창이 제때 뜨지 않았다 (root.noWindowAfter). 사용자가 다른 창으로 옮겨 간 것(WindowDriver 의
 ;     초점 검사), 클립보드 사용 중 · 수정키 눌림 (SafetyError), Classic Outlook 같은 것은 시간을 늘려도 그대로다.
 ; 메시지에는 ComposeAdapter._Fail 이 이미 "초안이 남아 있을 수 있다" 를 붙여 두었다 - 다시 붙이지 않는다.
 ComposeFailureView(result, cause, useLang) {
     msg := String(result.Message)
     if (IsObject(cause) && cause is CancelledError)
-        return { Text: msg, OfferTiming: false }
+        return { Text: msg, OfferTiming: false, OfferTrace: false }
     switch String(result.Stage) {
         case "OpenCompose": step := useLang.Tr("root.stepOpenCompose")
         case "To": step := useLang.Tr("root.stepTo")
         case "Cc": step := useLang.Tr("root.stepCc")
         case "NavigateBody": step := useLang.Tr("root.stepNavigateBody")
         case "Body": step := useLang.Tr("root.stepBody")
-        default: return { Text: msg, OfferTiming: false }
+        default: return { Text: msg, OfferTiming: false, OfferTrace: false }
     }
     text := useLang.Tr("root.stoppedAt", step) . "`n`n" . msg
     if (IsObject(cause) && HasProp(cause, "TimingFix") && cause.TimingFix && String(result.Stage) = "OpenCompose")
-        return { Text: text . "`n`n" . useLang.Tr("root.timingHint"), OfferTiming: true }
-    return { Text: text, OfferTiming: false }
+        return { Text: text . "`n`n" . useLang.Tr("root.timingHint"), OfferTiming: true, OfferTrace: true }
+    return { Text: text, OfferTiming: false, OfferTrace: true }
 }
 
 ; 끝난 작업에서 사람에게 알릴 것이 있으면 그 글, 없으면 "". 성공할 때마다 창을 띄우지 않는다.
@@ -85,6 +125,7 @@ ClipboardRestoreNotice(session, useLang) {
 ; ------------------------------------------------------------------------------
 class NewOutlookAdapter {
     _lang := ""
+    Client => "New Outlook"      ; 진단 글에 적는 이름
     static WindowClass := "Outlook Host"
     static UnsupportedClasses := Map("rctrl_renwnd32", "Classic Outlook")
 
@@ -141,6 +182,7 @@ class NewOutlookAdapter {
         session := 0
         failure := ""
         failed := false
+        activeClass := ""
         note := ""
 
         ; ---- 1~3. 사전 검사 (키를 하나도 보내기 전) ----
@@ -222,6 +264,8 @@ class NewOutlookAdapter {
         } catch as err {
             failed := true
             failure := err
+            ; 클립보드를 되돌리는 동안 창이 또 바뀔 수 있어 멈춘 순간의 것을 적어 둔다
+            activeClass := this._driver.WindowClass(this._driver.ActiveWindow())
         }
 
         ; ---- 14. 성공이든 실패든 클립보드 복원을 시도한다 ----
@@ -235,7 +279,7 @@ class NewOutlookAdapter {
         ; ---- 15. 결과 ----
         if failed {
             reason := (failure is Error) ? this._lang.ErrText(failure) : String(failure)
-            this._Fail(stage, reason . (note = "" ? "" : "`n`n" . note), composeHwnd, draftLeftOpen, failure)
+            this._Fail(stage, reason . (note = "" ? "" : "`n`n" . note), composeHwnd, draftLeftOpen, failure, activeClass)
         }
 
         return this._Result(true, "Completed", this._lang.Tr("root.draftDone"), composeHwnd, false, note)
@@ -279,16 +323,16 @@ class NewOutlookAdapter {
         this._driver.Wait(waitMs)
         active := this._driver.ActiveWindow()
         if !active {
-            late := FocusLostError(this._lang.Tr("root.noWindowAfter"))
+            late := StopError("new.noWindow", this._lang.Tr("root.noWindowAfter"))
             late.TimingFix := true
             throw late
         }
         activeClass := this._driver.WindowClass(active)
         unsupportedName := this.UnsupportedName(activeClass)
         if (unsupportedName != "")
-            throw FocusLostError(this._lang.Tr("root.unsupportedAfter", unsupportedName))
+            throw StopError("new.unsupportedWindow", this._lang.Tr("root.unsupportedAfter", unsupportedName))
         if !this.Matches(activeClass)
-            throw FocusLostError(this._lang.Tr("root.notOutlookAfter", activeClass))
+            throw StopError("new.otherWindow", this._lang.Tr("root.notOutlookAfter", activeClass))
         return { Hwnd: active }
     }
 
@@ -324,13 +368,14 @@ class NewOutlookAdapter {
     }
 
     ; 실패 결과를 만들어 ComposeError 로 던진다.
-    _Fail(stage, reason, composeHwnd, draftLeftOpen, cause) {
+    _Fail(stage, reason, composeHwnd, draftLeftOpen, cause, activeClass := "") {
         msg := reason
         if draftLeftOpen
             msg .= this._lang.Tr("root.draftMayRemain")
         e := ComposeError(msg)
         e.Result := this._Result(false, stage, msg, composeHwnd, draftLeftOpen)
         e.Cause := cause
+        e.ActiveClass := activeClass
         throw e
     }
 
@@ -365,6 +410,8 @@ class NewOutlookAdapter {
 
 ; Outlook on the web uses a distinct shortcut and verifies the active document and field.
 class EdgeOutlookAdapter extends NewOutlookAdapter {
+    Client => "Edge web Outlook"
+
     Matches(winClass) {
         return winClass = "Chrome_WidgetWin_1"
             && this._driver.WindowProcessName(this._driver.ActiveWindow()) = "msedge.exe"
@@ -393,6 +440,16 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         return matched
     }
 
+    ; 진단용: 지금 초점이 있는 칸의 종류. 칸의 이름이나 내용은 돌려주지 않는다.
+    static FocusKind(focus) {
+        if !IsObject(focus)
+            return "unreadable"
+        if !focus.Editable
+            return "notEditable"
+        field := EdgeOutlookAdapter.FieldOf(focus)
+        return field = "" ? "unknownField" : field
+    }
+
     _ForwardKey() => "^+f"
 
     _InspectActive() {
@@ -406,34 +463,42 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
     _CheckForwardFocus(info) {
         focus := this._CheckDocument(info.Hwnd, info.Web)
         if focus.Editable
-            throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+            throw StopError("edge.editingBeforeForward", this._lang.Tr("root.edgeSelectMessage"))
         info.ExistingTo := this._FindToFields(info.Hwnd, focus.Document)
         for field in info.ExistingTo {
             if field.Visible
-                throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+                throw StopError("edge.draftAlreadyOpen", this._lang.Tr("root.edgeSelectMessage")
+                    , "toFields=" . info.ExistingTo.Length)
         }
         if this._CheckDocument(info.Hwnd, focus).Editable
-            throw FocusLostError(this._lang.Tr("root.edgeSelectMessage"))
+            throw StopError("edge.editingAtForward", this._lang.Tr("root.edgeSelectMessage"))
     }
 
     _InspectCompose(info, waitMs) {
         ; The draft can open without putting keyboard focus in To.
         waitBudget := Max(waitMs, 3500)
         remaining := waitBudget
+        tries := 0, noFocus := 0, scanFailed := 0, toFields := 0, usable := 0
+        lastFocus := "unreadable"
         while (remaining > 0) {
+            tries += 1
             delay := Min(remaining, 175)
             this._driver.Wait(delay, info.Hwnd)
             remaining -= delay
             focusUnconfirmed := false
             focus := this._CheckDocument(info.Hwnd, info.Web, false, true)
-            if !IsObject(focus)
+            lastFocus := EdgeOutlookAdapter.FocusKind(focus)
+            if !IsObject(focus) {
+                noFocus += 1
                 continue
+            }
             try {
                 fields := this._FindToFields(info.Hwnd, focus.Document)
             } catch OSError as err {
                 ; UIA_E_ELEMENTNOTAVAILABLE: discard the incomplete scan while the draft is opening.
                 if ((err.Number & 0xFFFFFFFF) != 0x80040201)
                     throw err
+                scanFailed += 1
                 continue
             }
             candidates := []
@@ -441,9 +506,13 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
                 if (field.Visible && field.Focusable)
                     candidates.Push(field)
             }
+            toFields := fields.Length, usable := candidates.Length
             focus := this._CheckDocument(info.Hwnd, focus, true, true)
-            if !IsObject(focus)
+            lastFocus := EdgeOutlookAdapter.FocusKind(focus)
+            if !IsObject(focus) {
+                noFocus += 1
                 continue
+            }
             if (EdgeOutlookAdapter.FieldOf(focus) = "To") {
                 ; GetFocusedElement can expose To before the document search lists it.
                 if (!this._WasPresent(info, focus)
@@ -457,8 +526,11 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
                 focusUnconfirmed := true
                 this._driver.FocusEdgeEditor(info.Hwnd, field.Element)
                 focus := this._CheckDocument(info.Hwnd, focus, true, true)
-                if !IsObject(focus)
+                lastFocus := EdgeOutlookAdapter.FocusKind(focus)
+                if !IsObject(focus) {
+                    noFocus += 1
                     continue
+                }
                 if (EdgeOutlookAdapter.FieldOf(focus) = "To" && this._SameRecipientControl(focus, field)
                     && !this._WasPresent(info, focus)) {
                     return { Hwnd: info.Hwnd, Web: focus, Fields: Map("To", focus) }
@@ -467,8 +539,10 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         }
         reason := focusUnconfirmed ? this._lang.Tr("root.edgeForwardFocusUnconfirmed")
             : this._lang.Tr("root.edgeForwardNotReady")
-        throw FocusLostError(reason
-            . "`n" . this._lang.Tr("root.edgeForwardWaitBudget", waitBudget))
+        throw StopError(focusUnconfirmed ? "edge.toFocusUnconfirmed" : "edge.toNotReady"
+            , reason . "`n" . this._lang.Tr("root.edgeForwardWaitBudget", waitBudget)
+            , "tries=" . tries . " noFocus=" . noFocus . " scanFailed=" . scanFailed . " lastToFields=" . toFields
+                . " lastUsable=" . usable . " existing=" . info.ExistingTo.Length . " focus=" . lastFocus)
     }
 
     _FindToFields(hwnd, document) {
@@ -518,11 +592,12 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         focus := this._driver.EdgeFocus(hwnd)
         if (!IsObject(focus) && allowUnavailable && this._driver.IsActive(hwnd))
             return ""
-        if (!IsObject(focus) || !EdgeOutlookAdapter.IsMailUrl(focus.Url)
-            || (sameUrl && focus.Url !== expected.Url)
-            || !this._driver.SameEdgeDocument(focus.Document, expected.Document)) {
-            throw FocusLostError(this._lang.Tr("root.edgeFocusChanged"))
-        }
+        check := !IsObject(focus) ? "edge.noFocus"
+            : !EdgeOutlookAdapter.IsMailUrl(focus.Url) ? "edge.notMail"
+            : (sameUrl && focus.Url !== expected.Url) ? "edge.urlChanged"
+            : !this._driver.SameEdgeDocument(focus.Document, expected.Document) ? "edge.documentChanged" : ""
+        if (check != "")
+            throw StopError(check, this._lang.Tr("root.edgeFocusChanged"))
         return focus
     }
 
@@ -531,25 +606,26 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         anchorFocused := EdgeOutlookAdapter.FieldOf(focus) = "To" && this._SameRecipientControl(anchor, focus)
         if (!anchorFocused && !this._driver.EdgeControlInDocument(anchor.Element, focus.Document)
             && !(IsObject(anchor.Container) && this._driver.EdgeControlInDocument(anchor.Container, focus.Document))) {
-            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+            throw StopError("edge.draftGone", this._lang.Tr("root.edgeDraftChanged"), "focus=" . EdgeOutlookAdapter.FocusKind(focus))
         }
         for candidate in this._FindToFields(compose.Hwnd, focus.Document) {
             if (candidate.Visible && candidate.Focusable && !this._SameRecipientControl(anchor, candidate))
-                throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+                throw StopError("edge.otherDraft", this._lang.Tr("root.edgeDraftChanged"), "focus=" . EdgeOutlookAdapter.FocusKind(focus))
         }
     }
 
     _CheckInput(compose, field) {
         focus := this._CheckDocument(compose.Hwnd, compose.Web)
         if (EdgeOutlookAdapter.FieldOf(focus) != field)
-            this._FailMissingField(field)
+            this._FailMissingField(field, "edge.fieldNotFocused", "want=" . field . " focus=" . EdgeOutlookAdapter.FocusKind(focus))
         if !this._SameRecipientControl(compose.Fields[field], focus)
-            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+            throw StopError("edge.fieldReplaced", this._lang.Tr("root.edgeDraftChanged"), "want=" . field)
         this._CheckDraft(compose, focus)
         ; Inspecting the draft and its controls can take time. Recheck actual input focus.
         focus := this._CheckDocument(compose.Hwnd, focus)
         if (EdgeOutlookAdapter.FieldOf(focus) != field || !this._SameRecipientControl(compose.Fields[field], focus))
-            throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+            throw StopError("edge.fieldLostOnRecheck", this._lang.Tr("root.edgeDraftChanged")
+                , "want=" . field . " focus=" . EdgeOutlookAdapter.FocusKind(focus))
     }
 
     _RecipientChipCount(compose, field) {
@@ -564,10 +640,9 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
         return this._driver.EdgeRecipientChipCount(recipient.Container)
     }
 
-    _FailMissingField(field) {
-        if (field = "Cc")
-            throw FocusLostError(this._lang.Tr("root.edgeCcMissing"))
-        throw FocusLostError(this._lang.Tr("root.edgeFieldMissing", field))
+    _FailMissingField(field, check, detail) {
+        throw StopError(check, field = "Cc" ? this._lang.Tr("root.edgeCcMissing")
+            : this._lang.Tr("root.edgeFieldMissing", field), detail)
     }
 
     _NavigateCc(compose, draft, t) {
@@ -582,24 +657,25 @@ class EdgeOutlookAdapter extends NewOutlookAdapter {
 
     _TabToField(compose, field, waitMs) {
         focus := this._CheckDocument(compose.Hwnd, compose.Web)
+        path := ""
         loop 13 {
             current := EdgeOutlookAdapter.FieldOf(focus)
             this._CheckDraft(compose, focus)
+            path .= (path = "" ? "" : ">") . EdgeOutlookAdapter.FocusKind(focus)
             if (current = field) {
                 compose.Fields[field] := focus
                 return
             }
             if ((field = "Cc" && current = "Body") || A_Index = 13)
-                break
+                this._FailMissingField(field, "edge.tabMissedField", "want=" . field . " path=" . path)
             before := this._CheckDocument(compose.Hwnd, focus)
             if !this._driver.SameEdgeElement(before.Element, focus.Element)
-                throw FocusLostError(this._lang.Tr("root.edgeDraftChanged"))
+                throw StopError("edge.focusMovedBeforeTab", this._lang.Tr("root.edgeDraftChanged"), "want=" . field . " path=" . path)
             this._driver.SendKeys(compose.Hwnd, "{Tab}")
             focus := this._WaitForTabFocus(compose, before, waitMs)
             if !IsObject(focus)
-                break
+                this._FailMissingField(field, "edge.tabDidNotMove", "want=" . field . " path=" . path)
         }
-        this._FailMissingField(field)
     }
 
     _WaitForTabFocus(compose, before, waitMs) {
@@ -664,7 +740,15 @@ class ComposeService {
             e.Result := { Ok: false, Stage: "Precheck", Message: msg, ComposeHwnd: 0, DraftLeftOpen: false, Verified: false }
             throw e
         }
-        return adapter.FillDraft(draft)
+        this._driver.ClearHistory()      ; 진단 글에는 이번 전달의 기록만 담는다
+        try
+            return adapter.FillDraft(draft)
+        catch ComposeError as err {
+            ; 진단을 만들다 실패해도 원래 오류를 그대로 알린다
+            try err.Trace := ComposeTrace(adapter.Client, err.Result, err.Cause
+                , err.ActiveClass, this._driver.History)
+            throw err
+        }
     }
 
     _Refuse(msg) {

@@ -64,6 +64,12 @@ class ClipboardService {
         this._Record("PublishHtml", StrLen(html))
     }
 
+    ; 사람이 [복사] 를 눌렀을 때. 세션이 아니므로 되돌리지 않는다. 클립보드를 열지 못하면 던진다.
+    CopyText(text) {
+        A_Clipboard := text
+        this._Record("CopyText", StrLen(text))
+    }
+
     AssertUnchanged(session) => HtmlClipboard.AssertUnchanged(session)
 
     ; 복원은 절대 던지지 않는다. 복원 실패가 전달 작업 자체를 깨면 안 된다.

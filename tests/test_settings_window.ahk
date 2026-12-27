@@ -2916,7 +2916,7 @@ CaseDialogButtonsFitTheirLabels() {
         for code in ["ko", "en", "pl"] {
             tr := Lang(code)
             ; AskDialog.Show: 속도 설정 질문 · 예/아니요 · 닫기 확인(예/아니요/취소)
-            for set in [[tr.Tr("root.btnTimingSettings"), tr.Tr("settings.btnClose")]
+            for set in [[tr.Tr("root.btnTimingSettings"), tr.Tr("root.btnCopyTrace"), tr.Tr("settings.btnClose")]
                 , AskDialog.YesNoLabels(tr), [tr.Tr("settings.btnYes"), tr.Tr("settings.btnNo"), tr.Tr("settings.btnCancel")]] {
                 title := "QZ-BTN-" . code . "-" . set.Length . "-" . StrLen(set[1])
                 found := { Buttons: [], ClientW: 0 }

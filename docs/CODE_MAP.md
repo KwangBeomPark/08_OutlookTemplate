@@ -113,7 +113,8 @@ and ignored. `ui/MenuPresenter.ahk` owns `Win+Shift+Z` and the tray outright.
   check time goes to `%APPDATA%`), and checking never throws: a failed check is a status, not an
   interruption,
   `ComposeAdapter.ahk` the keystroke sequence: `NewOutlookAdapter` (counts Tabs, cannot see the fields)
-  and `EdgeOutlookAdapter` for Outlook on the web in Edge (confirms the draft and each field, stops if it cannot), `Wiring.ahk` `BodyLoader` (body file -> draft HTML) and `ComposerBridge`
+  and `EdgeOutlookAdapter` for Outlook on the web in Edge (confirms the draft and each field, stops if it cannot); every stop carries its own name (`StopError`)
+  and `ComposeTrace` turns it into the text behind the copy-diagnostics button (no addresses, subject or body), `Wiring.ahk` `BodyLoader` (body file -> draft HTML) and `ComposerBridge`
   (registry's Composer contract -> `ComposeService`).
 - `src/ui/` (L3): `MenuPresenter.ahk` the `Win+Shift+Z` state machine and the tray — it is the
   tray's only owner, and the items the old tray had that no screen replaced (open the settings

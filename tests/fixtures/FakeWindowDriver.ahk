@@ -179,7 +179,7 @@ class FakeWindowDriver {
             throw Error("사용자가 Esc 로 취소했습니다")
 
         this.Waits.Push(ms)
-        this._Record("Wait", guardHwnd, "", ms)
+        this._Record("Wait", guardHwnd, ms, ms)      ; 진짜처럼 Arg 가 기다린 시간이다
     }
 
     WaitFor(conditionFn, timeoutMs, pollMs := 25) {

@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Outlook Template (App08) 현재 구조
 
-- 최초 작성: 2026-11-06 · 현재 코드 기준으로 고침: 2026-12-26 (1.6.8)
+- 최초 작성: 2026-11-06 · 현재 코드 기준으로 고침: 2026-12-27 (1.6.9)
 - 짝 문서: [SPEC.md](SPEC.md)(무엇을 만드는가) · [CODE_MAP.md](CODE_MAP.md)(파일 지도)
 - 이 문서는 지금 코드의 계층과 파일을 적는다. 옛 설계와 이행 과정의 기록은 [CHANGELOG.md](../CHANGELOG.md) 에 있다.
 
@@ -101,8 +101,10 @@ L4 조립 루트 → 전부
 L3 UI        → L2, L1
 L2 응용      → L1, L0
 L1 도메인    → (아무것도 참조하지 않음)
-L0 인프라    → (아무것도 참조하지 않음)
+L0 인프라    → (I18n 만)
 ```
+
+- L0 는 사용자에게 보일 오류를 글자 표의 키로 던지려고 `I18n.Err` · `Lang` 만 쓴다. 그 밖의 도메인은 모른다
 
 - **도메인은 GUI · 창 · 키보드 · 클립보드 · 파일 I/O 를 호출하지 않는다**
 - **응용 계층은 UI 를 모른다.** 설정 창은 `OnApplied` 콜백으로만 루트에 알린다
@@ -205,7 +207,10 @@ MenuPresenter            단축키 · 팝업. 고른 행을 루트 콜백으로 
   → ActionRegistry 의 Prepare · Execute
   → ComposerBridge → ComposeService → NewOutlookAdapter / EdgeOutlookAdapter 의 FillDraft
   → 결과의 알릴 것(건너뛴 빈 본문 · 되돌리지 못한 클립보드)을 ComposeNoticeView 가 글로 바꾸고, 있을 때만 루트가 창 하나로 보인다
+  → 멈추면 ComposeError 에 ComposeTrace 가 만든 진단 글이 실린다. 루트의 ShowActionFailure 가 [진단 내용 복사] 를 누를 때만 복사한다
 ```
+
+멈추는 자리마다 `StopError` 로 다른 이름을 붙인다. 안내 글이 같은 자리도 진단 글로 구분하기 위해서다 (`tests/test_composeadapter.ahk` 가 이름이 빠지거나 겹치는 것을 막는다).
 
 ### 3.3 시작할 때 설정이 깨진 경우
 
